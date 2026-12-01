@@ -1271,7 +1271,7 @@
         </div>
         <div class="settings-item">
           <label>每轮最多调用</label>
-          <input class="settings-num-input" type="number" min="1" max="10" value="${Math.min(10, Math.max(1, Number(settings.maxCallsPerTurn) || 5))}" data-mcp-permission-max>
+          <input class="settings-num-input" type="number" min="1" max="50" value="${Math.min(50, Math.max(1, Number(settings.maxCallsPerTurn) || 5))}" data-mcp-permission-max>
         </div>
         <div class="settings-item-block">
           <label>允许的连接与工具</label>
@@ -1322,7 +1322,7 @@
       allowedTools,
       confirmWrites: !!container.querySelector('[data-mcp-permission-confirm]')?.checked,
       showActivityCards: !!container.querySelector('[data-mcp-permission-cards]')?.checked,
-      maxCallsPerTurn: Math.min(10, Math.max(1, Number(container.querySelector('[data-mcp-permission-max]')?.value) || 5))
+      maxCallsPerTurn: Math.min(50, Math.max(1, Number(container.querySelector('[data-mcp-permission-max]')?.value) || 5))
     };
   }
 
