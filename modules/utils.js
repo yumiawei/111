@@ -237,7 +237,9 @@ console.log(`EPhone 设备ID: ${EPHONE_DEVICE_ID}`);
 // 全局 API 调用控制器
 let currentApiController = null;
 
-let isPinActivated = localStorage.getItem('ephonePinActivated') === 'true';
+// 本部署已移除 PIN 激活门：酒馆格式导入功能永久视为已激活
+localStorage.setItem('ephonePinActivated', 'true');
+let isPinActivated = true;
 
 
 // ========== 从 script.js 第 682~1061 行提取 ==========
