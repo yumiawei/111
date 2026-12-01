@@ -1140,6 +1140,7 @@ ${linkedContents}
           else if (msg.type === 'googleimag') content = `[${sender} 分享了一张Google Imagen图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'openaiimag') content = `[${sender} 分享了一张GPT图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'voice_message') content = `[${sender} 发送了一条语音，内容是：'${msg.content}']`;
+          else if (msg.type === 'user_file') content = `[${sender} 发送了文件：${msg.fileName || msg.content || '未命名文件'}，文件内容如下：\n${msg.fileText || ''}\n文件结束]`;
           else if (msg.type === 'transfer') {
             content = window.formatChatTransferEvent(chat, msg);
           }
@@ -1545,6 +1546,10 @@ ${enabledEntries}
               if (msg.type === 'voice_message') return {
                 role: 'user',
                 content: `${prefix}[你发送了一条语音消息，内容是：'${msg.content}']`
+              };
+              if (msg.type === 'user_file') return {
+                role: 'user',
+                content: `${prefix}【用户发送了文件：${msg.fileName || msg.content || '未命名文件'}】\n${msg.fileText || ''}\n【文件结束】`
               };
               if (msg.type === 'couple_invite' || msg.type === 'couple_invite_response') return null;
               if (msg.type === 'waimai_request') return {
@@ -2417,6 +2422,10 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 role: 'user',
                 content: `${prefix}[你发送了一条语音消息，内容是：'${msg.content}']`
               };
+              if (msg.type === 'user_file') return {
+                role: 'user',
+                content: `${prefix}【用户发送了文件：${msg.fileName || msg.content || '未命名文件'}】\n${msg.fileText || ''}\n【文件结束】`
+              };
               if (msg.type === 'reddit_share') {
                 const rData = msg.redditData;
                 return {
@@ -2724,6 +2733,10 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         throw new Error(errorMsg);
       }
 
+      const dedicatedMcpApi = window.mcpManager && typeof window.mcpManager.getDedicatedApiConfig === 'function'
+        ? window.mcpManager.getDedicatedApiConfig()
+        : null;
+
       async function sendToolAwareRequest(input) {
         let apiResponse;
         try {
@@ -2795,6 +2808,50 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         };
       }
 
+      async function sendDedicatedMcpRequest(input) {
+        let apiResponse;
+        try {
+          const reqBody = {
+            model: dedicatedMcpApi.model,
+            messages: [{ role: 'system', content: systemPrompt }, ...input.messages],
+            temperature: state.globalSettings.apiTemperature || 0.8,
+            stream: false,
+            ...(input.tools.length ? { tools: input.tools, tool_choice: input.forceFinal ? 'none' : 'auto' } : {}),
+            ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
+            ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
+            ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
+            ...(state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined ? { frequency_penalty: state.globalSettings.apiFrequencyPenalty } : {})
+          };
+          apiResponse = await fetch(`${dedicatedMcpApi.proxyUrl}/v1/chat/completions`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(dedicatedMcpApi.apiKey ? { 'Authorization': `Bearer ${dedicatedMcpApi.apiKey}` } : {})
+            },
+            body: JSON.stringify(reqBody),
+            signal: input.signal
+          });
+        } catch (networkError) {
+          if (networkError.name === 'AbortError') throw networkError;
+          throw new Error(`网络请求失败: ${networkError.message}`);
+        }
+        response = apiResponse;
+        if (!apiResponse.ok) await throwApiError(apiResponse);
+        const data = await apiResponse.json();
+        responsePayload = data;
+
+        const message = data?.choices?.[0]?.message || {};
+        return {
+          text: typeof message.content === 'string' ? message.content : '',
+          assistantMessage: message,
+          toolCalls: (message.tool_calls || []).map(call => ({
+            id: call.id,
+            name: call.function && call.function.name,
+            arguments: call.function && call.function.arguments
+          }))
+        };
+      }
+
       if (options.candidateContent) {
         aiResponseContent = options.candidateContent;
         response = { status: 200, statusText: 'Adopted candidate' };
@@ -2804,8 +2861,9 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           chat,
           messages: messagesPayload,
           signal: currentApiController.signal,
-          send: sendToolAwareRequest
+          send: dedicatedMcpApi ? sendDedicatedMcpRequest : sendToolAwareRequest
         });
+        if (dedicatedMcpApi) requestData.model = dedicatedMcpApi.model;
       } else {
         try {
           let reqBody = {
