@@ -186,7 +186,7 @@
     } else if (typeof rawContent === 'string' && rawContent.trim().startsWith('<') && rawContent.trim().endsWith('>')) {
       contentHtml = rawContent;
       bubble.classList.add('is-raw-html');
-    } else if (msg.type === 'offline_text' || msg.type === 'share_link' || msg.type === 'share_card' || msg.type === 'location_share' || msg.type === 'ai_image' || msg.type === 'user_photo' || msg.type === 'voice_message' || msg.type === 'transfer' || msg.type === 'waimai_request' || msg.type === 'waimai_order' || msg.type === 'red_packet' || msg.type === 'poll' || msg.type === 'gift' || msg.type === 'realimag' || msg.type === 'naiimag' || msg.type === 'googleimag' || msg.type === 'openaiimag' || msg.type === 'kinship_request' || msg.type === 'forwarded_email' || msg.type === 'reddit_share' || msg.type === 'playlist_share' || msg.type === 'couple_invite' || msg.type === 'couple_invite_response') {
+    } else if (msg.type === 'offline_text' || msg.type === 'share_link' || msg.type === 'share_card' || msg.type === 'location_share' || msg.type === 'ai_image' || msg.type === 'user_photo' || msg.type === 'voice_message' || msg.type === 'user_file' || msg.type === 'transfer' || msg.type === 'waimai_request' || msg.type === 'waimai_order' || msg.type === 'red_packet' || msg.type === 'poll' || msg.type === 'gift' || msg.type === 'realimag' || msg.type === 'naiimag' || msg.type === 'googleimag' || msg.type === 'openaiimag' || msg.type === 'kinship_request' || msg.type === 'forwarded_email' || msg.type === 'reddit_share' || msg.type === 'playlist_share' || msg.type === 'couple_invite' || msg.type === 'couple_invite_response') {
 
       if (msg.type === 'offline_text') {
 
@@ -321,6 +321,12 @@
 
 
         contentHtml = `<img src="${imageUrl}" class="ai-generated-image" alt="${altText}" data-description="${msg.content}">`;
+      } else if (msg.type === 'user_file') {
+        bubble.classList.add('is-user-file', 'is-card-like');
+        const fileBytes = msg.fileSize || 0;
+        const fileSizeText = fileBytes < 1024 ? fileBytes + ' B' : (fileBytes < 1024 * 1024 ? (fileBytes / 1024).toFixed(1) + ' KB' : (fileBytes / (1024 * 1024)).toFixed(2) + ' MB');
+        const snippetText = String(msg.fileText || '').replace(/\s+/g, ' ').trim().substring(0, 120);
+        contentHtml = `<div class="user-file-card"><div class="user-file-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg></div><div class="user-file-info"><div class="user-file-name">${escapeHTML(msg.fileName || msg.content || '未命名文件')}</div><div class="user-file-meta">${fileSizeText}${msg.fileTruncated ? ' · 内容已截断' : ''}</div>${snippetText ? `<div class="user-file-snippet">${escapeHTML(snippetText)}…</div>` : ''}</div></div>`;
       } else if (msg.type === 'naiimag') {
 
         bubble.classList.add('is-realimag', 'is-card-like');
