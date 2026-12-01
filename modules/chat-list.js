@@ -386,6 +386,8 @@
           lastMsgDisplay = '[照片]';
         } else if (lastMsgObj.type === 'voice_message') {
           lastMsgDisplay = '[语音]';
+        } else if (lastMsgObj.type === 'user_file') {
+          lastMsgDisplay = `[文件] ${lastMsgObj.fileName || ''}`;
         } else if (typeof lastMsgObj.content === 'string' && STICKER_REGEX.test(lastMsgObj.content)) {
           lastMsgDisplay = lastMsgObj.meaning ? `[表情: ${lastMsgObj.meaning}]` : '[表情]';
         } else if (Array.isArray(lastMsgObj.content)) {
