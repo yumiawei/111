@@ -58,7 +58,7 @@
     const definitions = toFunctionDefinitions(catalog);
     const byAlias = new Map(catalog.map(tool => [tool.alias, tool]));
     const messages = options.messages.slice();
-    const maxCalls = Math.min(10, Math.max(1, Number(settings.maxCallsPerTurn) || 5));
+    const maxCalls = Math.min(50, Math.max(1, Number(settings.maxCallsPerTurn) || 5));
     let callCount = 0;
 
     while (callCount < maxCalls) {
