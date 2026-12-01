@@ -682,6 +682,38 @@
     }
   }
 
+  // 【默认外观】载入随应用发布的 default-appearance.json（即一份导出的外观配置），
+  // 作为全新浏览器/设备首次运行时的初始外观。仅供 loadAllDataFromDB 在数据库里
+  // 还没有任何 globalSettings 记录时调用：返回可与内置默认值合并的外观数据对象，
+  // 之后走与手动导入完全相同的合并与保存路径；任何失败都返回 null，绝不阻断启动。
+  async function loadDefaultAppearanceSeed() {
+    try {
+      const response = await fetch('./default-appearance.json');
+      if (!response.ok) return null;
+      const data = await response.json();
+
+      // 与手动导入相同的有效性检查
+      if (!data || !(data.wallpaper || data.globalCss || data.appIcons || data.theme)) return null;
+
+      // 与手动导入相同的旧外观文件字体兼容处理（手动导入作用于 Object.assign
+      // 后的 globalSettings，这里作用于种子数据本身，合并后效果一致）
+      const seed = { ...data };
+      if (!Object.prototype.hasOwnProperty.call(seed, 'fontSourceMode') &&
+          ('fontUrl' in seed || 'fontLocalData' in seed)) {
+        seed.fontSourceMode = seed.fontLocalData ? 'local'
+          : seed.fontUrl ? 'url' : 'default';
+      }
+      if ('fontLocalData' in seed) {
+        seed.fontLocalName = seed.fontLocalName || '';
+        seed.fontLocalSize = seed.fontLocalSize || 0;
+      }
+      return seed;
+    } catch (error) {
+      console.warn('[默认外观] 载入 default-appearance.json 失败，使用内置默认外观:', error);
+      return null;
+    }
+  }
+
 // ========== 锁屏功能（从 script.js 补充拆分，原第 58784~59080 行） ==========
 
   let lockScreenState = {
@@ -983,6 +1015,7 @@
   window.toggleTheme = toggleTheme;
   window.importAppearanceSettings = importAppearanceSettings;
   window.exportAppearanceSettings = exportAppearanceSettings;
+  window.loadDefaultAppearanceSeed = loadDefaultAppearanceSeed;
 
   // ========== 从 script.js 迁移：handleEmergencyAppearanceReset ==========
   async function handleEmergencyAppearanceReset() {

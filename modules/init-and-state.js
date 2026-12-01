@@ -102,6 +102,25 @@ if (!window.__appBootstrapStarted) {
     ]);
 
 
+    // 【默认外观】数据库中尚无 globalSettings 记录（全新浏览器/设备）时，
+    // 载入随应用发布的默认外观配置作为初始值；已有记录则完全不介入，
+    // 用户在当前浏览器中的外观调整永远优先。种子数据随后走与手动导入
+    // 外观配置相同的合并路径（默认值打底 + 配置覆盖）。
+    let effectiveLoadedGlobalSettings = loadedGlobalSettings;
+    let usedDefaultAppearanceSeed = false;
+    if (!effectiveLoadedGlobalSettings && typeof window.loadDefaultAppearanceSeed === 'function') {
+      try {
+        const seedSettings = await window.loadDefaultAppearanceSeed();
+        if (seedSettings) {
+          effectiveLoadedGlobalSettings = seedSettings;
+          usedDefaultAppearanceSeed = true;
+        }
+      } catch (seedError) {
+        console.warn('[默认外观] 种子载入异常，使用内置默认外观:', seedError);
+      }
+    }
+
+
     state.presets = allPresets || [];
     state.quickReplies = allQuickReplies || [];
     await initUserWallet();
@@ -208,7 +227,7 @@ if (!window.__appBootstrapStarted) {
     };
     state.globalSettings = {
       ...defaultGlobalSettings,
-      ...(loadedGlobalSettings || {})
+      ...(effectiveLoadedGlobalSettings || {})
     };
     window.applyInterfaceZoomSettings?.();
 
@@ -246,6 +265,16 @@ if (!window.__appBootstrapStarted) {
       ...defaultGlobalSettings.myphoneAppIcons,
       ...(state.globalSettings.myphoneAppIcons || {})
     };
+
+    // 【默认外观】首次载入种子外观后立即落盘，保证种子只生效一次：
+    // 之后每次启动都能在数据库里读到这条记录，不会重复套用默认外观。
+    if (usedDefaultAppearanceSeed) {
+      try {
+        await db.globalSettings.put(state.globalSettings);
+      } catch (seedSaveError) {
+        console.warn('[默认外观] 种子外观保存失败:', seedSaveError);
+      }
+    }
 
     // 仅迁移明确的官方旧默认图标。其他 URL/Base64 均属于用户自定义内容，必须保留。
     const appIconDefaultsMigrationVersion = 1;
