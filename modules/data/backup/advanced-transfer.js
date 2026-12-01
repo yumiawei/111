@@ -855,7 +855,57 @@
     }
   }
 
+  // 静默版高级导入：与 executeAdvancedImport 相同的数据写入逻辑（按表 bulkPut
+  // 合并、跳过 mcpSecrets/chatMemories），但不弹任何界面，供首次运行的默认
+  // 配置种子使用。文件里没有的类别/表会被自然跳过，与手动导入行为一致。
+  async function importAdvancedDataSilently(data) {
+    let importedRecords = 0;
+    for (const tableName in data) {
+      if (tableName === 'mcpSecrets' || tableName === 'chatMemories') continue;
+      if (db[tableName]) {
+        const tableData = data[tableName];
+        if (Array.isArray(tableData) && tableData.length > 0) {
+          await db.table(tableName).bulkPut(tableData);
+          importedRecords += tableData.length;
+        }
+      }
+    }
+    return importedRecords;
+  }
+
+  // 【默认API骨架】全新浏览器/设备首次运行时，把随应用发布的 default-api.json
+  // 作为初始 API 与 MCP 配置写入数据库。该文件由用户的真实高级导出脱敏而来：
+  // 只保留地址、模型与连接骨架，所有密钥字段均为空，需用户事后在设置中补填；
+  // 文件中不含 globalSettings，外观仍由默认外观种子单独负责。
+  // 判定"尚未配置"的信号：apiConfig、apiPresets、mcpConnections 三张表全为空。
+  // 写入一次后表里便有记录，种子不会再次运行；已配置过的浏览器完全不介入。
+  // 任何失败都静默放弃，绝不阻断启动。
+  async function seedDefaultApiConfigIfUnconfigured() {
+    try {
+      if (!window.db || !db.apiConfig || !db.apiPresets || !db.mcpConnections) return false;
+      const [configCount, presetCount, connectionCount] = await Promise.all([
+        db.apiConfig.count(), db.apiPresets.count(), db.mcpConnections.count()
+      ]);
+      if (configCount > 0 || presetCount > 0 || connectionCount > 0) return false;
+
+      const response = await fetch('./default-api.json');
+      if (!response.ok) return false;
+      const seedData = await response.json();
+      if (!seedData || seedData.exportType !== 'advanced' || !seedData.data) return false;
+
+      const imported = await importAdvancedDataSilently(seedData.data);
+      if (imported > 0) {
+        console.log(`[默认API骨架] 已写入 ${imported} 条初始配置（密钥为空，请到设置中补填）`);
+      }
+      return imported > 0;
+    } catch (error) {
+      console.warn('[默认API骨架] 载入 default-api.json 失败，跳过:', error);
+      return false;
+    }
+  }
+
   // ========== 全局暴露 ==========
+  window.seedDefaultApiConfigIfUnconfigured = seedDefaultApiConfigIfUnconfigured;
   window.handleAdvancedImport = handleAdvancedImport;
   window.handleSmartImport = handleSmartImport;
   window.exportDataAsBlob = exportDataAsBlob;
