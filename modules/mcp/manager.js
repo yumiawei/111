@@ -7,7 +7,11 @@
     showChatCards: true,
     includeResultDetails: false,
     activityRetentionDays: 30,
-    timeoutMs: 20000
+    timeoutMs: 20000,
+    dedicatedApiEnabled: false,
+    dedicatedApiUrl: '',
+    dedicatedApiKey: '',
+    dedicatedApiModel: ''
   };
 
   const CONNECTION_TYPES = {
@@ -113,6 +117,22 @@
     const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
     if (text.length <= maxLength) return text;
     return `${text.slice(0, Math.max(0, maxLength - 1))}…`;
+  }
+
+  function normalizeApiBaseUrl(value) {
+    return String(value == null ? '' : value).trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+  }
+
+  function getDedicatedApiConfig() {
+    if (!state.settings.dedicatedApiEnabled) return null;
+    const proxyUrl = normalizeApiBaseUrl(state.settings.dedicatedApiUrl || '');
+    const model = String(state.settings.dedicatedApiModel || '').trim();
+    if (!proxyUrl || !model) return null;
+    return {
+      proxyUrl,
+      apiKey: String(state.settings.dedicatedApiKey || '').trim(),
+      model
+    };
   }
 
   function iconSvg(kind) {
@@ -386,6 +406,28 @@
             <option value="30" ${state.settings.activityRetentionDays === 30 ? 'selected' : ''}>30 天</option>
             <option value="90" ${state.settings.activityRetentionDays === 90 ? 'selected' : ''}>90 天</option>
           </select>
+        </div>
+      </div>
+      <div class="mcp-section-title">MCP 专用模型</div>
+      <div class="mcp-panel">
+        ${settingToggle('dedicatedApiEnabled', '使用 MCP 专用 API', '开启后，工具调用回合改用下方独立配置的 API 与模型（例如更便宜的模型），正常聊天仍用原来的聊天模型', state.settings.dedicatedApiEnabled)}
+        <div class="mcp-field" style="margin-top:12px;">
+          <label for="mcp-dedicated-url">API 地址</label>
+          <input id="mcp-dedicated-url" type="url" inputmode="url" data-mcp-setting="dedicatedApiUrl" value="${escapeHtml(state.settings.dedicatedApiUrl || '')}" placeholder="https://example.com" autocomplete="off">
+          <span class="mcp-field-note">填反代地址即可，带不带 /v1 都行，保存时会自动归一化。</span>
+        </div>
+        <div class="mcp-field">
+          <label for="mcp-dedicated-key">API Key</label>
+          <input id="mcp-dedicated-key" type="password" data-mcp-setting="dedicatedApiKey" value="${escapeHtml(state.settings.dedicatedApiKey || '')}" placeholder="sk-..." autocomplete="off">
+        </div>
+        <div class="mcp-field">
+          <label for="mcp-dedicated-model">模型</label>
+          <input id="mcp-dedicated-model" data-mcp-setting="dedicatedApiModel" list="mcp-dedicated-model-list" value="${escapeHtml(state.settings.dedicatedApiModel || '')}" placeholder="例如 gemini-2.0-flash" autocomplete="off">
+          <datalist id="mcp-dedicated-model-list"></datalist>
+          <span class="mcp-field-note">可手动填写，或点「拉取模型」从上面的地址获取列表后选择。</span>
+        </div>
+        <div style="display:flex;justify-content:flex-end;padding:2px 0 6px;">
+          <button type="button" class="mcp-small-btn" data-mcp-action="fetch-dedicated-models">拉取模型</button>
         </div>
       </div>
       <div class="mcp-section-title">数据</div>
@@ -1823,6 +1865,7 @@
     if (action === 'connections-tab') { state.activeTab = 'connections'; render(); }
     if (action === 'import') els.importInput.click();
     if (action === 'export') exportConnections();
+    if (action === 'fetch-dedicated-models') await fetchDedicatedModels();
     if (action === 'details') connectionDetails(getConnection(target.dataset.id));
     if (action === 'test') await testConnection(target.dataset.id);
     if (action === 'activity-details') {
@@ -1911,11 +1954,52 @@
     }
   }
 
+  async function fetchDedicatedModels() {
+    const urlInput = document.getElementById('mcp-dedicated-url');
+    const keyInput = document.getElementById('mcp-dedicated-key');
+    const modelInput = document.getElementById('mcp-dedicated-model');
+    const list = document.getElementById('mcp-dedicated-model-list');
+    const proxyUrl = normalizeApiBaseUrl(urlInput ? urlInput.value : state.settings.dedicatedApiUrl);
+    const apiKey = String(keyInput ? keyInput.value : state.settings.dedicatedApiKey || '').trim();
+    if (!proxyUrl) {
+      await showCustomAlert('缺少 API 地址', '请先填写 MCP 专用 API 地址，再拉取模型。');
+      return;
+    }
+    try {
+      const response = await fetch(`${proxyUrl}/v1/models`, {
+        headers: apiKey ? { 'Authorization': `Bearer ${apiKey}` } : {}
+      });
+      if (!response.ok) throw new Error(`服务器返回 ${response.status}`);
+      const data = await response.json();
+      const models = (Array.isArray(data && data.data) ? data.data : [])
+        .map(item => item && item.id)
+        .filter(Boolean);
+      if (!models.length) throw new Error('接口没有返回任何模型。');
+      state.settings.dedicatedApiUrl = proxyUrl;
+      state.settings.dedicatedApiKey = apiKey;
+      if (urlInput) urlInput.value = proxyUrl;
+      if (list) list.innerHTML = models.map(id => `<option value="${escapeHtml(id)}"></option>`).join('');
+      if (modelInput && !String(modelInput.value || '').trim()) {
+        modelInput.value = models[0];
+        state.settings.dedicatedApiModel = models[0];
+      }
+      await db.mcpSettings.put(state.settings);
+      showToast(`已拉取 ${models.length} 个模型`, 'success');
+    } catch (error) {
+      await showCustomAlert('拉取模型失败', error.message || String(error));
+    }
+  }
+
   async function handleSettingChange(event) {
     const target = event.target.closest('[data-mcp-setting]');
     if (!target) return;
     const name = target.dataset.mcpSetting;
-    state.settings[name] = target.type === 'checkbox' ? target.checked : Number(target.value);
+    let value;
+    if (target.type === 'checkbox') value = target.checked;
+    else if (target.tagName === 'SELECT' || target.type === 'number') value = Number(target.value);
+    else value = target.value;
+    if (name === 'dedicatedApiUrl') value = normalizeApiBaseUrl(value);
+    state.settings[name] = value;
     await db.mcpSettings.put(state.settings);
     showToast('MCP 设置已保存', 'success', 1600);
   }
@@ -1984,6 +2068,7 @@
     executeTool: executeToolForChat,
     getToolsForChat,
     getChatSettings: getChatMcpSettings,
+    getDedicatedApiConfig,
     renderPermissionEditor,
     readPermissionEditor,
     getConnections: () => state.connections.map(item => ({ ...item, secret: undefined, sessionId: undefined })),
