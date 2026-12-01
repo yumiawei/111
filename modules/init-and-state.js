@@ -84,6 +84,17 @@ if (!window.__appBootstrapStarted) {
   window.audioPlayer = audioPlayer;
 
   async function loadAllDataFromDB() {
+    // 【默认API骨架】数据库里尚无任何 API/MCP 配置（全新浏览器/设备）时，
+    // 先写入随应用发布的骨架配置（密钥为空），紧接着的读取便能直接读到它；
+    // 已配置过的浏览器完全不介入，任何异常都静默跳过，绝不阻断启动。
+    if (typeof window.seedDefaultApiConfigIfUnconfigured === 'function') {
+      try {
+        await window.seedDefaultApiConfigIfUnconfigured();
+      } catch (seedError) {
+        console.warn('[默认API骨架] 种子写入异常，跳过:', seedError);
+      }
+    }
+
     const [
       chatsArr, apiConfig, loadedGlobalSettings, userStickers, worldBooks,
       musicLib, personaPresets, qzoneSettings, initialFavorites,
