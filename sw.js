@@ -1,4 +1,9 @@
 // 一次安装对应一套完整、校验过的发布资源。活动页面不自动切换版本。
+// 【本部署调整】本站通过 GitHub 网页端直接推送文件、没有构建步骤，发布清单
+// (generated/pwa-assets.js) 的哈希与被改过的文件必然对不上，原版“整表校验+
+// 只读缓存”会让已激活的浏览器永远停在第一次安装的版本。故本文件改为：
+// 安装尽力而为不因校验失败中断、安装后立即接管、发布资源网络优先。
+// 只动 Cache Storage，不碰 IndexedDB / localStorage（聊天与设置都在那边）。
 importScripts('./generated/pwa-assets.js');
 const RELEASE = self.__EPHONE_RELEASE;
 const CACHE_NAME = `ephone-cache-${RELEASE.version}`;
@@ -22,37 +27,32 @@ async function fetchAsset(asset) {
 }
 
 self.addEventListener('install', event => {
+  // 【本部署调整】立即接管，不再等待页面发 ACTIVATE_UPDATE；预缓存改为尽力
+  // 而为：单个资源校验失败只跳过该资源（运行时会走网络优先补取），不让整次
+  // 安装失败——否则改过的文件永远装不上新 Worker，页面就永远停在旧版本。
+  self.skipWaiting();
   event.waitUntil((async () => {
-    const existed = (await caches.keys()).includes(CACHE_NAME);
     const cache = await caches.open(CACHE_NAME);
-    let next = 0, failure;
-    try {
-      // 限流，避免移动端同时下载数百个文件；安装不阻塞当前页面使用。
-      await Promise.all(Array.from({ length: 4 }, async () => {
-        while (!failure && next < RELEASE.assets.length) {
-          const asset = RELEASE.assets[next++];
-          try {
-            if (!await cache.match(assetUrl(asset))) await cache.put(assetUrl(asset), await fetchAsset(asset));
-          } catch (error) { failure = error; }
-        }
-      }));
-      if (failure) throw failure;
-    } catch (error) {
-      if (!existed) await caches.delete(CACHE_NAME);
-      // 让更新入口能收到安装失败原因，旧页面仍由旧 Worker 服务。
-      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      windows.forEach(client => client.postMessage?.({ type: 'EPHONE_UPDATE_FAILED', message: error.message }));
-      throw error;
-    }
-    // 不 skipWaiting：旧网页和桌面窗口继续使用完整旧版本。
+    let next = 0;
+    // 限流，避免移动端同时下载数百个文件；安装不阻塞当前页面使用。
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (next < RELEASE.assets.length) {
+        const asset = RELEASE.assets[next++];
+        try {
+          if (!await cache.match(assetUrl(asset))) await cache.put(assetUrl(asset), await fetchAsset(asset));
+        } catch (error) { /* 校验未通过：跳过预缓存，运行时网络优先。 */ }
+      }
+    }));
   })());
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const versions = (await caches.keys()).filter(name => name.startsWith('ephone-cache-') && name !== CACHE_NAME);
-    // 留下一版完整资源用于恢复；不删除其他应用缓存、媒体或 IndexedDB。
-    await Promise.all(versions.slice(0, -1).map(name => caches.delete(name)));
+    // 【本部署调整】旧版本缓存全部删除并立即接管已打开的页面；不删除媒体/
+    // 依赖缓存，更不碰 IndexedDB / localStorage。
+    await Promise.all(versions.map(name => caches.delete(name)));
+    await self.clients.claim();
   })());
 });
 
@@ -64,18 +64,28 @@ self.addEventListener('fetch', event => {
   const asset = own ? byPath.get(url.pathname) : null;
   if (asset) {
     event.respondWith((async () => {
-      const requestedVersion = url.searchParams.get('v');
-      if (requestedVersion && requestedVersion !== RELEASE.version) {
-        // 从旧页面来的资源只能使用精确旧缓存，不能悄悄返回当前代码。
-        return (await caches.match(event.request)) || Response.error();
-      }
+      // 【本部署调整】网络优先：页面里的 ?v= 是冻结的旧版本标记，服务器按路径
+      // 返回当前文件，所以始终先取线上最新版，成功后顺手刷新缓存；断网时才
+      // 回退缓存。原版的“只读缓存、永不校验网络”正是旧代码赖着不走的原因。
       const cache = await caches.open(CACHE_NAME);
-      return (await cache.match(assetUrl(asset))) || Response.error();
+      try {
+        const response = await fetch(event.request);
+        if (response.ok) event.waitUntil(cache.put(assetUrl(asset), response.clone()).catch(() => {}));
+        return response;
+      } catch (error) {
+        return (await cache.match(assetUrl(asset))) || (await caches.match(event.request)) || Response.error();
+      }
     })());
     return;
   }
   if (own && event.request.mode === 'navigate' && url.pathname.startsWith(new URL(self.registration.scope).pathname) && !/\.[a-z0-9]+$/i.test(url.pathname)) {
-    event.respondWith(caches.open(CACHE_NAME).then(cache => cache.match(assetUrl(byPath.get(new URL('index.html', self.registration.scope).pathname)))));
+    event.respondWith((async () => {
+      // 【本部署调整】文档同样网络优先，断网才回退缓存的 index.html。
+      try { return await fetch(event.request); } catch (error) {
+        const cache = await caches.open(CACHE_NAME);
+        return cache.match(assetUrl(byPath.get(new URL('index.html', self.registration.scope).pathname)));
+      }
+    })());
     return;
   }
   // API 请求继续由页面直连；这里只缓存浏览器实际加载的图片和字体。
