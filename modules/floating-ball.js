@@ -906,7 +906,7 @@
     // 拉取模型列表
     document.getElementById('role-api-fetch-models').addEventListener('click', async function() {
       const btn = this;
-      const proxyUrl = document.getElementById('role-api-proxy').value.trim();
+      const proxyUrl = document.getElementById('role-api-proxy').value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
       const apiKey = document.getElementById('role-api-key').value.trim();
       
       if (!proxyUrl || !apiKey) {
@@ -926,7 +926,7 @@
       `;
       
       try {
-        const response = await fetch(`${proxyUrl}/models`, {
+        const response = await fetch(`${proxyUrl}/v1/models`, {
           method: 'GET',
           headers: {
             'Authorization': `Bearer ${apiKey}`,
@@ -1010,7 +1010,7 @@
     }
     
     chat.apiOverride.enabled = enabled;
-    chat.apiOverride.proxyUrl = document.getElementById('role-api-proxy').value.trim();
+    chat.apiOverride.proxyUrl = document.getElementById('role-api-proxy').value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
     chat.apiOverride.apiKey = document.getElementById('role-api-key').value.trim();
     
     // 优先使用手动输入的模型名称
