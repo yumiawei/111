@@ -1288,33 +1288,47 @@ window.initEventBindingsB = function(state, db) {
     }
 
     // 工具栏“发送文件”按钮与隐藏的文件选择框（聊天界面 HTML 由构建生成，这里动态注入，避免改动生成文件）
-    const uploadImageBtnForFile = document.getElementById('upload-image-btn');
-    if (uploadImageBtnForFile && !document.getElementById('send-file-btn')) {
-      const sendFileBtn = document.createElement('button');
-      sendFileBtn.id = 'send-file-btn';
-      sendFileBtn.className = uploadImageBtnForFile.className;
-      sendFileBtn.title = '发送文件';
-      sendFileBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    // 做成可重复调用的 ensure 函数：按钮与选择框分别判存，重复调用不会造出第二个按钮/选择框，
+    // 也不会重复绑事件。button-order.js 的 applyButtonOrder() 会在每次套用排序时再调一次，
+    // 保证初始化那一次注入万一没落地，按钮也能被补回来，并回到“上传图片”正后方。
+    function ensureSendFileButton() {
+      const uploadImageBtnForFile = document.getElementById('upload-image-btn');
+      if (!uploadImageBtnForFile) return;
+
+      let fileUploadInput = document.getElementById('file-upload-input');
+      if (!fileUploadInput) {
+        fileUploadInput = document.createElement('input');
+        fileUploadInput.type = 'file';
+        fileUploadInput.id = 'file-upload-input';
+        fileUploadInput.accept = '.txt,.md,.markdown,.json,.csv,.tsv,.log,.xml,.html,.htm,.css,.js,.mjs,.cjs,.ts,.jsx,.tsx,.vue,.py,.java,.c,.h,.cpp,.hpp,.cs,.go,.rs,.rb,.php,.sh,.bash,.yml,.yaml,.toml,.ini,.cfg,.sql,.pdf,.docx';
+        fileUploadInput.multiple = true;
+        fileUploadInput.style.display = 'none';
+        document.body.appendChild(fileUploadInput);
+
+        fileUploadInput.addEventListener('change', async (event) => {
+          const files = event.target.files;
+          if (!files || files.length === 0) return;
+          for (const selectedFile of Array.from(files)) {
+            await sendUserFile(selectedFile);
+          }
+          event.target.value = '';
+        });
+      }
+
+      let sendFileBtn = document.getElementById('send-file-btn');
+      if (!sendFileBtn) {
+        sendFileBtn = document.createElement('button');
+        sendFileBtn.id = 'send-file-btn';
+        sendFileBtn.className = uploadImageBtnForFile.className;
+        sendFileBtn.title = '发送文件';
+        sendFileBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        sendFileBtn.addEventListener('click', () => document.getElementById('file-upload-input')?.click());
+      }
+      // 保证位置：始终紧贴在“上传图片”后面（已在 DOM 里时 .after() 只移动、不复制）
       uploadImageBtnForFile.after(sendFileBtn);
-
-      const fileUploadInput = document.createElement('input');
-      fileUploadInput.type = 'file';
-      fileUploadInput.id = 'file-upload-input';
-      fileUploadInput.accept = '.txt,.md,.markdown,.json,.csv,.tsv,.log,.xml,.html,.htm,.css,.js,.mjs,.cjs,.ts,.jsx,.tsx,.vue,.py,.java,.c,.h,.cpp,.hpp,.cs,.go,.rs,.rb,.php,.sh,.bash,.yml,.yaml,.toml,.ini,.cfg,.sql,.pdf,.docx';
-      fileUploadInput.multiple = true;
-      fileUploadInput.style.display = 'none';
-      document.body.appendChild(fileUploadInput);
-
-      sendFileBtn.addEventListener('click', () => fileUploadInput.click());
-      fileUploadInput.addEventListener('change', async (event) => {
-        const files = event.target.files;
-        if (!files || files.length === 0) return;
-        for (const selectedFile of Array.from(files)) {
-          await sendUserFile(selectedFile);
-        }
-        event.target.value = '';
-      });
     }
+    window.ensureSendFileButton = ensureSendFileButton;
+    ensureSendFileButton();
 
     // 拍照按钮事件处理
     document.getElementById('camera-capture-btn').addEventListener('click', () => {
