@@ -2861,9 +2861,10 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           chat,
           messages: messagesPayload,
           signal: currentApiController.signal,
-          send: dedicatedMcpApi ? sendDedicatedMcpRequest : sendToolAwareRequest
+          send: dedicatedMcpApi ? sendDedicatedMcpRequest : sendToolAwareRequest,
+          // 启用专用 API 时它只驱动工具调用，最终回复通过 finalSend 交回聊天模型撰写。
+          ...(dedicatedMcpApi ? { finalSend: sendToolAwareRequest } : {})
         });
-        if (dedicatedMcpApi) requestData.model = dedicatedMcpApi.model;
       } else {
         try {
           let reqBody = {
