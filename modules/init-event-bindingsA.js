@@ -2355,7 +2355,7 @@ window.initEventBindingsA = async function(state, db) {
         window.EmbeddingApiSettings.validate(nextApiConfig.embeddingConfig);
       }
 
-      nextApiConfig.proxyUrl = document.getElementById('proxy-url').value.trim();
+      nextApiConfig.proxyUrl = document.getElementById('proxy-url').value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
       nextApiConfig.apiKey = document.getElementById('api-key').value.trim();
       // 优先使用手写输入框的值，如果为空则使用下拉框的值
       const modelInput = document.getElementById('model-input').value.trim();
@@ -2372,26 +2372,26 @@ window.initEventBindingsA = async function(state, db) {
       saveLegacySetting('minimax-group-id', nextApiConfig.minimaxGroupId);
       saveLegacySetting('minimax-api-key', nextApiConfig.minimaxApiKey);
       saveLegacySetting('minimax-model', nextApiConfig.minimaxModel);
-      nextApiConfig.secondaryProxyUrl = document.getElementById('secondary-proxy-url').value.trim();
+      nextApiConfig.secondaryProxyUrl = document.getElementById('secondary-proxy-url').value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
       nextApiConfig.secondaryApiKey = document.getElementById('secondary-api-key').value.trim();
       // 优先使用手写输入框的值，如果为空则使用下拉框的值
       const secondaryModelInput = document.getElementById('secondary-model-input').value.trim();
       nextApiConfig.secondaryModel = secondaryModelInput || document.getElementById('secondary-model-select').value;
       
-      nextApiConfig.backgroundProxyUrl = document.getElementById('background-proxy-url').value.trim();
+      nextApiConfig.backgroundProxyUrl = document.getElementById('background-proxy-url').value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
       nextApiConfig.backgroundApiKey = document.getElementById('background-api-key').value.trim();
       // 优先使用手写输入框的值，如果为空则使用下拉框的值
       const backgroundModelInput = document.getElementById('background-model-input').value.trim();
       nextApiConfig.backgroundModel = backgroundModelInput || document.getElementById('background-model-select').value;
       
       // 识图API
-      nextApiConfig.visionProxyUrl = document.getElementById('vision-proxy-url').value.trim();
+      nextApiConfig.visionProxyUrl = document.getElementById('vision-proxy-url').value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
       nextApiConfig.visionApiKey = document.getElementById('vision-api-key').value.trim();
       const visionModelInput = document.getElementById('vision-model-input').value.trim();
       nextApiConfig.visionModel = visionModelInput || document.getElementById('vision-model-select').value;
       
       // 情侣空间API
-      nextApiConfig.couplespaceProxyUrl = document.getElementById('couplespace-proxy-url').value.trim();
+      nextApiConfig.couplespaceProxyUrl = document.getElementById('couplespace-proxy-url').value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
       nextApiConfig.couplespaceApiKey = document.getElementById('couplespace-api-key').value.trim();
       const couplespaceModelInput = document.getElementById('couplespace-model-input').value.trim();
       nextApiConfig.couplespaceModel = couplespaceModelInput || document.getElementById('couplespace-model-select').value;
@@ -2664,7 +2664,7 @@ window.initEventBindingsA = async function(state, db) {
 
 
     async function fetchModels(urlInputId, keyInputId, selectId) {
-      const url = document.getElementById(urlInputId).value.trim();
+      const url = document.getElementById(urlInputId).value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
       const key = document.getElementById(keyInputId).value.trim();
       if (!url || !key) return alert('请先填写对应的反代地址和密钥');
 
