@@ -95,6 +95,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function requirePinActivation() {
 
+    // 本部署已移除 PIN 激活门：直接放行，不再弹出「功能激活」窗
+    return Promise.resolve(true);
+
     return new Promise(async (resolve, reject) => {
 
       if (isPinActivated) {
