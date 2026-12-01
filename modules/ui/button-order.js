@@ -1,6 +1,6 @@
 // Shared, row-aware ordering for chat controls. Existing saved toolbar orders are retained.
 const DEFAULT_BUTTON_ORDER = [
-  'open-sticker-panel-btn', 'send-photo-btn', 'camera-capture-btn', 'upload-image-btn', 'send-video-btn',
+  'open-sticker-panel-btn', 'send-photo-btn', 'camera-capture-btn', 'upload-image-btn', 'send-file-btn', 'send-video-btn',
   'transfer-btn', 'voice-message-btn', 'voice-record-btn', 'send-waimai-request-btn',
   'video-call-btn', 'group-video-call-btn', 'voice-call-btn', 'group-voice-call-btn', 'send-poll-btn',
   'share-link-btn', 'share-location-btn', 'gomoku-btn', 'open-shopping-btn', 'pat-btn',
@@ -30,8 +30,20 @@ const CHAT_BUTTON_ORDER_GROUPS = [
 
 function getChatButtonOrder(group) {
   const saved = state.globalSettings[group.key];
-  return [...new Set([...(Array.isArray(saved) ? saved : []), ...group.defaults])]
+  const savedList = Array.isArray(saved) ? saved : [];
+  const order = [...new Set([...savedList, ...group.defaults])]
     .filter(id => group.defaults.includes(id));
+  // “发送文件”(send-file-btn) 是后加的按钮，旧的已保存排序里不会有它：
+  // 只要用户没有亲自排过它，就把它固定在“上传图片”正后方，
+  // 免得它被合并逻辑甩到队尾、在菜单里等于缺席。
+  if (group.defaults.includes('send-file-btn') && !savedList.includes('send-file-btn')) {
+    const fileIndex = order.indexOf('send-file-btn');
+    if (fileIndex >= 0 && order.includes('upload-image-btn') && fileIndex !== order.indexOf('upload-image-btn') + 1) {
+      order.splice(fileIndex, 1);
+      order.splice(order.indexOf('upload-image-btn') + 1, 0, 'send-file-btn');
+    }
+  }
+  return order;
 }
 
 function renderButtonOrderEditor() {
@@ -66,6 +78,11 @@ function applyButtonOrder() {
   CHAT_BUTTON_ORDER_GROUPS.forEach(group => {
     const container = document.querySelector(group.container);
     if (!container) return;
+    // 每次套用排序前，先确保“发送文件”按钮存在（由 init-event-bindingsB.js 提供）：
+    // 它是动态注入的按钮，若初始化时那一次注入没落地，这里在每次打开聊天时补回来。
+    if (group.key === 'chatActionButtonsOrder' && typeof window.ensureSendFileButton === 'function') {
+      window.ensureSendFileButton();
+    }
     getChatButtonOrder(group).forEach(id => {
       const button = document.getElementById(id);
       if (button && button.parentElement === container) container.appendChild(button);
