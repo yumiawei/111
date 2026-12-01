@@ -18,7 +18,7 @@
       : '';
     const directive = latestUserMessage && latestUserMessage.mcpDirective;
     return window.mcpManager.getToolsForChat(chat, { userText, directive })
-      .slice(0, 30)
+      .slice(0, 200)
       .map((tool, index) => ({
         ...tool,
         alias: `mcp_tool_${index + 1}`
