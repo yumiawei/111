@@ -1005,6 +1005,28 @@ window.initEventBindingsB = function(state, db) {
       }
     });
 
+    document.getElementById('clear-chat-files-btn')?.addEventListener('click', async () => {
+      if (!state.activeChatId) return;
+      const chat = state.chats[state.activeChatId];
+      if (!chat) return;
+      const files = (chat.history || []).filter(m => m.type === 'user_file');
+      if (!files.length) {
+        await showCustomAlert('清除已发送的文件', '本聊天没有已发送的文件。');
+        return;
+      }
+      const totalChars = files.reduce((sum, m) => sum + (m.fileText ? m.fileText.length : 0), 0);
+      const confirmed = await showCustomConfirm('清除已发送的文件', `将删除本聊天中 ${files.length} 个已发送的文件（正文约 ${totalChars} 字），文件卡片也会一并消失，无法恢复。其他聊天消息不受影响。确定要清除吗？`, {
+        confirmButtonClass: 'btn-danger'
+      });
+      if (!confirmed) return;
+      chat.history = chat.history.filter(m => m.type !== 'user_file');
+      await db.chats.put(chat);
+      renderChatInterface(state.activeChatId);
+      renderChatList();
+      const chatSettingsModal = document.getElementById('chat-settings-modal');
+      if (chatSettingsModal) chatSettingsModal.classList.remove('visible');
+    });
+
     const setupFileUpload = (inputId, callback) => {
       document.getElementById(inputId).addEventListener('change', async (event) => {
         const file = event.target.files[0];
