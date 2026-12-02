@@ -373,6 +373,7 @@
           else if (msg.type === 'googleimag') content = `[${sender} 分享了一张Google Imagen图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'openaiimag') content = `[${sender} 分享了一张GPT图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'voice_message') content = `[${sender} 发送了一条语音，内容是：'${msg.content}']`;
+          else if (msg.type === 'user_file') content = `[${sender} 发送了文件：${msg.fileName || msg.content || '未命名文件'}，文件内容如下：\n${msg.fileText || ''}\n文件结束]`;
           else if (msg.type === 'transfer') {
             content = window.formatChatTransferEvent(chat, msg);
           }
@@ -778,6 +779,10 @@ ${enabledEntries}
               if (msg.type === 'voice_message') return {
                 role: 'user',
                 content: `${prefix}[你发送了一条语音消息，内容是：'${msg.content}']`
+              };
+              if (msg.type === 'user_file') return {
+                role: 'user',
+                content: `${prefix}【用户发送了文件：${msg.fileName || msg.content || '未命名文件'}】\n${msg.fileText || ''}\n【文件结束】`
               };
               if (msg.type === 'couple_invite' || msg.type === 'couple_invite_response') return null;
               if (msg.type === 'waimai_request') return {
