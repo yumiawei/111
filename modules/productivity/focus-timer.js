@@ -373,7 +373,14 @@ async function callFocusCompanionAuto(stage, stateOverride = focusActiveState, m
 
 async function callFocusCompanion() { if (!focusCompanionId) { showFocusToast('请先选择陪伴角色', 'error'); return; } if (focusAiPending) return; showFocusToast('正在呼叫…'); await callFocusCompanionAuto(focusActiveState?.status === 'running' ? 'during' : 'idle', focusActiveState || { companionId: focusCompanionId, goal: document.getElementById('focus-goal-input')?.value || '' }, true); }
 
-function getFocusApiConfig(chat, stored) { const globalConfig = window.state?.apiConfig || stored || {}, override = chat?.apiOverride?.enabled ? chat.apiOverride : {}; return { proxyUrl: override.proxyUrl || globalConfig.proxyUrl, apiKey: override.apiKey || globalConfig.apiKey, model: override.model || globalConfig.model }; }
+function getFocusApiConfig(chat, stored) {
+  const globalConfig = window.state?.apiConfig || stored || {};
+  // 番茄钟优先用后台活动 API（配全了才生效，和后台活动/群组动作的判定一致），其次角色独立 API（须开启），最后主 API。
+  const useBackgroundApi = globalConfig.backgroundProxyUrl && globalConfig.backgroundApiKey && globalConfig.backgroundModel;
+  if (useBackgroundApi) return { proxyUrl: globalConfig.backgroundProxyUrl, apiKey: globalConfig['background' + 'ApiKey'], model: globalConfig.backgroundModel };
+  const override = chat?.apiOverride?.enabled ? chat.apiOverride : {};
+  return { proxyUrl: override.proxyUrl || globalConfig.proxyUrl, apiKey: override.apiKey || globalConfig.apiKey, model: override.model || globalConfig.model };
+}
 
 async function callFocusAPI(prompt, companionId = focusCompanionId) {
   const chat = await db.chats.get(companionId), stored = await db.apiConfig.get('main'), { proxyUrl, apiKey, model } = getFocusApiConfig(chat, stored);
