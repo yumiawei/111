@@ -480,9 +480,9 @@
           chat,
           messages: messagesPayload,
           signal: currentApiController.signal,
-          send: dedicatedMcpApi ? sendDedicatedMcpRequest : sendToolAwareRequest,
-          // 启用专用 API 时它只驱动工具调用，最终回复通过 finalSend 交回聊天模型撰写。
-          ...(dedicatedMcpApi ? { finalSend: sendToolAwareRequest } : {})
+          send: sendToolAwareRequest,
+          // 启用专用 API 时它只接管工具循环：第一轮与最终回复仍走聊天模型，专用模型出错自动退回聊天模型。
+          ...(dedicatedMcpApi ? { toolSend: sendDedicatedMcpRequest, finalSend: sendToolAwareRequest } : {})
         });
       } else {
         try {
