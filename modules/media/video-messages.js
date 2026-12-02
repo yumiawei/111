@@ -28,6 +28,23 @@
     if (url.protocol !== 'https:' || url.username || url.password) throw new Error('视频链接需要是 HTTPS 直链，不能包含登录账号。');
     return url.href;
   }
+  function isBiliShareText(text) {
+    const value = String(text || '');
+    if (/\.(mp4|m3u8)(\?|#|$)/i.test(value)) return false;
+    return /b23\.tv|bilibili\.com|BV[0-9A-Za-z]{10}/i.test(value);
+  }
+  async function resolveBiliVideoMedia(id, chatId, text, view) {
+    const bridge = (localStorage.getItem('ephone-bili-resolve-url') || '').trim();
+    if (!bridge) throw new Error('还没填B站解析桥地址：请在下方「B站解析桥地址」里粘贴解析桥地址（和一起看共用，填一次即可）。');
+    view.notice('正在解析B站链接…');
+    let data;
+    try {
+      const resp = await fetch(bridge, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+      data = await resp.json();
+    } catch (_) { throw new Error('连不上B站解析桥，请检查地址或稍后再试。'); }
+    if (!data || !data.ok || !data.streamUrl) throw new Error('B站链接解析失败：' + ((data && data.error) || '没有拿到播放地址'));
+    return { id, chatId, url: data.streamUrl, name: String(data.title || data.bvid || 'B站视频').slice(0, 120), mime: 'video/mp4' };
+  }
   function time(value) {
     const n = Math.max(0, Math.floor(Number(value) || 0));
     return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
@@ -372,8 +389,10 @@
   async function openComposer() {
     const chat = state.chats[state.activeChatId]; if (!chat) return;
     try { validate(getConfig()); } catch (_) { return openSettings(); }
-    const view = panel('发送视频', '把这一刻，分享给对方', `<div class="cv-source-tabs"><button aria-pressed="true" data-source="local">本地视频</button><button aria-pressed="false" data-source="url">视频 URL</button></div><div data-local><input type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden><button class="cv-dropzone" data-pick><span class="cv-upload-icon" aria-hidden="true">${icon}</span><strong>选择一段视频</strong><span>MP4 / WebM · 最多 50 MB、5 分钟</span></button></div><div data-url hidden><label class="cv-field">视频直链<input type="url" name="videoUrl" placeholder="https://example.com/video.mp4" spellcheck="false"></label><p class="cv-settings-note">填写视频文件地址，分享页面无法直接解析。URL 需能被 Google 访问；部分来源不支持在本机预览。</p></div><div class="cv-preview" hidden><div class="cv-player-host"></div><div class="cv-file-info"></div></div><div class="cv-label">这次如何理解</div>${modeOptions(getConfig().mode)}<button class="cv-settings-link" data-settings>视频理解设置 ↗</button>`, '<button class="cv-secondary" data-cancel>取消</button><button class="cv-primary" data-send>发送到聊天</button>');
+    const view = panel('发送视频', '把这一刻，分享给对方', `<div class="cv-source-tabs"><button aria-pressed="true" data-source="local">本地视频</button><button aria-pressed="false" data-source="url">视频 URL</button></div><div data-local><input type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden><button class="cv-dropzone" data-pick><span class="cv-upload-icon" aria-hidden="true">${icon}</span><strong>选择一段视频</strong><span>MP4 / WebM · 最多 50 MB、5 分钟</span></button></div><div data-url hidden><label class="cv-field">视频直链<input type="url" name="videoUrl" placeholder="https://example.com/video.mp4" spellcheck="false"></label><p class="cv-settings-note">填写视频文件地址，分享页面无法直接解析。URL 需能被 Google 访问；部分来源不支持在本机预览。</p><label class="cv-field">B站解析桥地址<input type="text" name="biliBridgeUrl" placeholder="粘贴B站链接时填，填一次即可" spellcheck="false"></label><p class="cv-settings-note">粘贴 B 站分享链接（b23.tv 短链或 BV 号）到上方直链框即可自动解析，无需直链。</p></div><div class="cv-preview" hidden><div class="cv-player-host"></div><div class="cv-file-info"></div></div><div class="cv-label">这次如何理解</div>${modeOptions(getConfig().mode)}<button class="cv-settings-link" data-settings>视频理解设置 ↗</button>`, '<button class="cv-secondary" data-cancel>取消</button><button class="cv-primary" data-send>发送到聊天</button>');
     let source = 'local', file = null, info = null, previewController = null;
+    const bridgeField = view.find('[name=biliBridgeUrl]');
+    if (bridgeField) bridgeField.value = localStorage.getItem('ephone-bili-resolve-url') || '';
     const mode = bindModes(view, getConfig().mode);
     view.find('[data-settings]').onclick = () => { view.close(); openSettings(); };
     view.find('[data-cancel]').onclick = view.close;
@@ -415,10 +434,17 @@
           const mime = ['video/mp4', 'video/webm'].includes(file.type) ? file.type : (/\.webm$/i.test(file.name) ? 'video/webm' : 'video/mp4');
           media = { id, chatId: chat.id, name: file.name, dataUrl: await readData(new Blob([file], { type: mime }), view.signal), mime, size: file.size, duration: info.duration, poster: info.poster };
         } else {
-          const url = videoUrl(view.find('[name=videoUrl]').value.trim());
-          const path = new URL(url).pathname;
-          if (/\.(?:html?|php)$/i.test(path)) throw new Error('请填写视频文件直链，而不是网页地址。');
-          media = { id, chatId: chat.id, url, name: decodeURIComponent(path.split('/').pop() || '链接视频').slice(0, 120), mime: /\.webm$/i.test(path) ? 'video/webm' : 'video/mp4' };
+          const rawInput = view.find('[name=videoUrl]').value.trim();
+          const bridgeInput = view.find('[name=biliBridgeUrl]');
+          if (bridgeInput && bridgeInput.value.trim()) localStorage.setItem('ephone-bili-resolve-url', bridgeInput.value.trim());
+          if (isBiliShareText(rawInput)) {
+            media = await resolveBiliVideoMedia(id, chat.id, rawInput, view);
+          } else {
+            const url = videoUrl(rawInput);
+            const path = new URL(url).pathname;
+            if (/\.(?:html?|php)$/i.test(path)) throw new Error('请填写视频文件直链，而不是网页地址。');
+            media = { id, chatId: chat.id, url, name: decodeURIComponent(path.split('/').pop() || '链接视频').slice(0, 120), mime: /\.webm$/i.test(path) ? 'video/webm' : 'video/mp4' };
+          }
         }
         aborted(view.signal);
         const timestamp = Math.max(Date.now(), ...chat.history.slice(-1).map(m => Number(m.timestamp) + 1));
