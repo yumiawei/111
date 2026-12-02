@@ -101,6 +101,167 @@
       event.target.value = '';
     });
 
+    // ===== 发送文件（新增功能）：文本文件 / PDF / Word(docx)，提取文字后角色可直接阅读 =====
+    const USER_FILE_TEXT_EXTENSIONS = ['txt', 'md', 'markdown', 'json', 'csv', 'tsv', 'log', 'xml', 'html', 'htm', 'css', 'js', 'mjs', 'cjs', 'ts', 'jsx', 'tsx', 'vue', 'py', 'java', 'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'sh', 'bash', 'yml', 'yaml', 'toml', 'ini', 'cfg', 'sql'];
+    const USER_FILE_MAX_SIZE = 10 * 1024 * 1024; // 文件大小上限 10MB
+    const USER_FILE_MAX_TEXT_LENGTH = 30000; // 注入上下文的正文上限（字符数）
+
+    const userFileScriptPromises = {};
+    function loadUserFileScript(src, globalKey) {
+      if (window[globalKey]) return Promise.resolve();
+      if (!userFileScriptPromises[src]) {
+        userFileScriptPromises[src] = new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = src;
+          script.onload = () => resolve();
+          script.onerror = () => reject(new Error('组件加载失败: ' + src));
+          document.head.appendChild(script);
+        });
+      }
+      return userFileScriptPromises[src];
+    }
+
+    function formatUserFileSize(bytes) {
+      if (bytes === null || bytes === undefined) return '';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    async function extractUserFileText(file) {
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (ext === 'pdf') {
+        // 懒加载 pdf.js：仅在首次发送 PDF 时才加载，不影响平时启动速度
+        await loadUserFileScript('modules/vendor/pdf.min.js', 'pdfjsLib');
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'modules/vendor/pdf.worker.min.js';
+        const buffer = await file.arrayBuffer();
+        const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+        let text = '';
+        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+          const page = await pdf.getPage(pageNum);
+          const textContent = await page.getTextContent();
+          text += textContent.items.map(item => item.str).join(' ') + '\n';
+          if (text.length > USER_FILE_MAX_TEXT_LENGTH * 2) break; // 提前止损，避免超大 PDF 全量解析
+        }
+        return text;
+      }
+      if (ext === 'docx') {
+        // 懒加载 mammoth.js：提取 Word(.docx) 正文
+        await loadUserFileScript('modules/vendor/mammoth.browser.min.js', 'mammoth');
+        const buffer = await file.arrayBuffer();
+        const result = await window.mammoth.extractRawText({ arrayBuffer: buffer });
+        return result.value || '';
+      }
+      // 文本类文件：按 UTF-8 直接读取，并做二进制乱码校验
+      const text = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target.result);
+        reader.onerror = () => reject(new Error('文件读取失败'));
+        reader.readAsText(file);
+      });
+      if (text.includes('\u0000')) throw new Error('BINARY_FILE');
+      const replacementCount = (text.match(/\uFFFD/g) || []).length;
+      if (text.length > 100 && replacementCount / text.length > 0.05) throw new Error('BINARY_FILE');
+      return text;
+    }
+
+    async function sendUserFile(file) {
+      if (!file || !state.activeChatId) return;
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (ext === 'doc') {
+        await showCustomAlert('暂不支持 .doc', '这是旧版 Word 格式，没法直接读取。请在 Word/WPS 里另存为 .docx，或导出为 PDF / txt 后再发送。');
+        return;
+      }
+      if (!USER_FILE_TEXT_EXTENSIONS.includes(ext) && ext !== 'pdf' && ext !== 'docx') {
+        await showCustomAlert('不支持的文件类型', `暂时只能发送文本文件（txt/md/json/csv/代码等）、PDF 和 Word(.docx) 文件。\n你选择的是：${file.name}`);
+        return;
+      }
+      if (file.size > USER_FILE_MAX_SIZE) {
+        await showCustomAlert('文件太大', `文件大小不能超过 10MB（当前 ${formatUserFileSize(file.size)}）。`);
+        return;
+      }
+      let text;
+      try {
+        text = await extractUserFileText(file);
+      } catch (err) {
+        if (err && err.message === 'BINARY_FILE') {
+          await showCustomAlert('无法读取', '这个文件看起来是二进制文件（不是纯文本），没法提取文字内容。');
+        } else {
+          console.error('文件解析失败:', err);
+          await showCustomAlert('读取失败', '这个文件没能解析出文字，可能是文件损坏或格式特殊。换个文件试试吧。');
+        }
+        return;
+      }
+      if (!text || !text.trim()) {
+        await showCustomAlert('没有可读内容', '没能从文件中提取到文字（可能是扫描版 PDF 或空文件）。');
+        return;
+      }
+      let fileTruncated = false;
+      if (text.length > USER_FILE_MAX_TEXT_LENGTH) {
+        text = text.substring(0, USER_FILE_MAX_TEXT_LENGTH);
+        fileTruncated = true;
+        text += '\n[注：文件内容过长，已截断，仅包含前 30000 个字符]';
+      }
+      const chat = state.chats[state.activeChatId];
+      const msg = {
+        role: 'user',
+        type: 'user_file',
+        content: file.name,
+        fileName: file.name,
+        fileSize: file.size,
+        fileText: text,
+        fileTruncated: fileTruncated,
+        timestamp: Date.now()
+      };
+      chat.history.push(msg);
+      await db.chats.put(chat);
+      appendMessage(msg, chat);
+      renderChatList();
+    }
+
+    // 工具栏“发送文件”按钮与隐藏的文件选择框（聊天界面 HTML 由构建生成，这里动态注入，避免改动生成文件）
+    // 做成可重复调用的 ensure 函数：按钮与选择框分别判存，重复调用不会造出第二个按钮/选择框，
+    // 也不会重复绑事件。button-order.js 的 applyButtonOrder() 会在每次套用排序时再调一次，
+    // 保证初始化那一次注入万一没落地，按钮也能被补回来，并回到“上传图片”正后方。
+    function ensureSendFileButton() {
+      const uploadImageBtnForFile = document.getElementById('upload-image-btn');
+      if (!uploadImageBtnForFile) return;
+
+      let fileUploadInput = document.getElementById('file-upload-input');
+      if (!fileUploadInput) {
+        fileUploadInput = document.createElement('input');
+        fileUploadInput.type = 'file';
+        fileUploadInput.id = 'file-upload-input';
+        fileUploadInput.accept = '.txt,.md,.markdown,.json,.csv,.tsv,.log,.xml,.html,.htm,.css,.js,.mjs,.cjs,.ts,.jsx,.tsx,.vue,.py,.java,.c,.h,.cpp,.hpp,.cs,.go,.rs,.rb,.php,.sh,.bash,.yml,.yaml,.toml,.ini,.cfg,.sql,.pdf,.docx';
+        fileUploadInput.multiple = true;
+        fileUploadInput.style.display = 'none';
+        document.body.appendChild(fileUploadInput);
+
+        fileUploadInput.addEventListener('change', async (event) => {
+          const files = event.target.files;
+          if (!files || files.length === 0) return;
+          for (const selectedFile of Array.from(files)) {
+            await sendUserFile(selectedFile);
+          }
+          event.target.value = '';
+        });
+      }
+
+      let sendFileBtn = document.getElementById('send-file-btn');
+      if (!sendFileBtn) {
+        sendFileBtn = document.createElement('button');
+        sendFileBtn.id = 'send-file-btn';
+        sendFileBtn.className = uploadImageBtnForFile.className;
+        sendFileBtn.title = '发送文件';
+        sendFileBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        sendFileBtn.addEventListener('click', () => document.getElementById('file-upload-input')?.click());
+      }
+      // 保证位置：始终紧贴在“上传图片”后面（已在 DOM 里时 .after() 只移动、不复制）
+      uploadImageBtnForFile.after(sendFileBtn);
+    }
+    window.ensureSendFileButton = ensureSendFileButton;
+    ensureSendFileButton();
+
     // 拍照按钮事件处理
     document.getElementById('camera-capture-btn').addEventListener('click', () => {
       document.getElementById('camera-capture-input').click();
