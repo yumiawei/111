@@ -61,16 +61,25 @@
     const maxCalls = Math.min(50, Math.max(1, Number(settings.maxCallsPerTurn) || 5));
     let callCount = 0;
 
-    // 交接（可选）：options.finalSend 存在时（启用 MCP 专用 API 的场景），
-    // options.send 只负责驱动工具调用，最终回复交回聊天模型根据完整上下文
-    // （原始对话 + 助手工具调用消息 + 工具结果）撰写；交接失败时回退到
-    // 专用模型的文本，不让整轮回复因此报错（用户主动中止除外）。
+    // 模型分工（启用 MCP 专用 API 时）：第一轮和最终回复永远走聊天模型
+    // （options.send / options.finalSend）；专用模型（options.toolSend）只在
+    // 真的发生工具调用之后接管工具循环，不碰正常聊天；它一旦出错，立刻
+    // 退回聊天模型继续，绝不让整轮回复因此失败（用户主动中止除外）。
+    const chatSend = options.send;
     const finalSend = typeof options.finalSend === 'function' ? options.finalSend : null;
+    const toolSend = typeof options.toolSend === 'function' ? options.toolSend : null;
+    let toolSendFailed = false;
+
     async function handoffToChatModel(fallbackText) {
       if (!finalSend) return fallbackText;
       try {
+        // 交接时保证上下文以用户/工具结果结尾（Gemini 不接受以 AI 消息结尾的请求）
+        const handoffMessages = messages.slice();
+        if (handoffMessages.length && handoffMessages[handoffMessages.length - 1].role === 'assistant') {
+          handoffMessages.push({ role: 'user', content: '请结合以上信息回复用户。' });
+        }
         const finalResponse = await finalSend({
-          messages,
+          messages: handoffMessages,
           tools: [],
           signal: options.signal,
           forceFinal: true
@@ -83,18 +92,31 @@
       }
     }
 
+    let isFirstCall = true;
     while (callCount < maxCalls) {
-      const response = await options.send({
-        messages,
-        tools: definitions,
-        signal: options.signal
-      });
+      // 第一轮永远是聊天模型；之后若已发生工具调用且专用模型可用，工具循环交给它
+      const useToolSend = !isFirstCall && toolSend && !toolSendFailed;
+      let response;
+      try {
+        response = await (useToolSend ? toolSend : chatSend)({
+          messages,
+          tools: definitions,
+          signal: options.signal
+        });
+      } catch (error) {
+        if (error && error.name === 'AbortError') throw error;
+        if (!useToolSend) throw error;
+        console.warn('[MCP] 专用模型调用失败，退回聊天模型继续工具循环:', error);
+        toolSendFailed = true;
+        continue;
+      }
+      isFirstCall = false;
       const toolCalls = Array.isArray(response.toolCalls) ? response.toolCalls : [];
       if (!toolCalls.length) {
-        // 专用模型决定不再调用工具（哪怕一个工具都没调用过）——它的文本不作数，
-        // 把已积累的完整上下文交给聊天模型写最终回复。
-        if (!finalSend) return response.text || '';
-        return handoffToChatModel(response.text || '');
+        // 专用模型给出最终文本时不作数，交回聊天模型结合完整上下文撰写最终回复；
+        // 聊天模型自己给出的文本就是最终回复。
+        if (useToolSend) return handoffToChatModel(response.text || '');
+        return response.text || '';
       }
 
       messages.push(response.assistantMessage || {
@@ -145,13 +167,12 @@
       }
     }
 
-    // 调用次数到顶：优先交接聊天模型收尾；交接失败或无文本时沿用旧行为，
-    // 让专用模型自己强制收尾。
-    if (finalSend) {
+    // 调用次数到顶：专用模型参与过就优先交接聊天模型收尾；否则让聊天模型强制收尾。
+    if (toolSend && !toolSendFailed) {
       const handedOff = await handoffToChatModel('');
       if (handedOff) return handedOff;
     }
-    const finalResponse = await options.send({
+    const finalResponse = await chatSend({
       messages,
       tools: [],
       signal: options.signal,
