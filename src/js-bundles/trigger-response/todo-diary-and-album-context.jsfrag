@@ -150,6 +150,12 @@
         }
       }
 
+      // ========== 结尾轮次兜底 ==========
+      // Gemini（包括经桥转换的请求）不接受以 AI 消息结尾的上下文（续写/重生成/主动触发时会撞上），补一条用户消息兜底
+      if (messagesPayload.length && messagesPayload[messagesPayload.length - 1].role === 'assistant') {
+        messagesPayload.push({ role: 'user', content: '（请继续）' });
+      }
+
       // ========== 识图API预处理 ==========
       // 如果配置了独立的识图API，先用识图API识别图片，再把描述文本替代图片发给主API
       const hasVisionApi = !options.candidateContent && state.apiConfig.visionProxyUrl && state.apiConfig.visionApiKey && state.apiConfig.visionModel;
