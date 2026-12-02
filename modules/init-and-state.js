@@ -582,7 +582,8 @@ if (!window.__appBootstrapStarted) {
       githubUsername: '',
       githubRepo: '',
       githubToken: '',
-      githubFilename: 'ephone_backup.json'
+      githubFilename: 'ephone_backup.json',
+      imageContextLimit: 3
     };
     
     // 合并默认配置和数据库配置，确保新增字段不会丢失
