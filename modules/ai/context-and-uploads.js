@@ -201,6 +201,13 @@
     })
     ];
 
+    // Gemini 不接受以 model 轮次结尾的请求（续写/重生成/主动消息时上下文最后一条常是 AI 消息），补一个用户轮次兜底
+    if (contents.length && contents[contents.length - 1].role === 'model') {
+      contents.push({
+        role: 'user',
+        parts: [{ text: '（请继续）' }]
+      });
+    }
 
     return {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${getRandomValue(apiKey)}`,
