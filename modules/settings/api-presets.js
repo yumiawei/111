@@ -118,6 +118,10 @@
       const savedImageTokenOptimize = localStorage.getItem('image-token-optimize');
       if (savedImageTokenOptimize !== null) state.apiConfig.imageTokenOptimize = (savedImageTokenOptimize === 'true');
 
+      // 上下文图片保留数量
+      const savedImageContextLimit = localStorage.getItem('image-context-limit');
+      if (savedImageContextLimit !== null) state.apiConfig.imageContextLimit = parseInt(savedImageContextLimit);
+
       const savedMinimaxGroupId = localStorage.getItem('minimax-group-id');
       const savedMinimaxApiKey = localStorage.getItem('minimax-api-key');
       const savedMinimaxModel = localStorage.getItem('minimax-model');
@@ -861,6 +865,14 @@
     if (savedImageTokenOptimize !== null) state.apiConfig.imageTokenOptimize = (savedImageTokenOptimize === 'true');
     if (imageTokenOptimizeSwitch) {
       imageTokenOptimizeSwitch.checked = state.apiConfig.imageTokenOptimize || false;
+    }
+
+    // 上下文图片保留数量
+    const imageContextLimitInput = document.getElementById('image-context-limit-input');
+    const savedImageContextLimitOnApply = localStorage.getItem('image-context-limit');
+    if (savedImageContextLimitOnApply !== null) state.apiConfig.imageContextLimit = parseInt(savedImageContextLimitOnApply);
+    if (imageContextLimitInput) {
+      imageContextLimitInput.value = state.apiConfig.imageContextLimit ?? 3;
     }
 
     const ghSwitch = document.getElementById('github-enable-switch');
