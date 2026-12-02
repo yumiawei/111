@@ -355,7 +355,7 @@ async function buildFocusPrompt(stage, focusData, companionId = focusCompanionId
 
 function buildFocusData(stateOverride = focusActiveState) { const duration = Number(stateOverride?.duration || focusSettings.focusMinutes * 60), elapsed = stateOverride?.elapsedSeconds ?? currentElapsedSeconds(); return { duration: Math.max(1, Math.round(duration / 60)), elapsedMinutes: Math.max(0, Math.floor(elapsed / 60)), remainingMinutes: Math.max(0, Math.ceil((duration - elapsed) / 60)), goal: stateOverride?.goal || focusGoal, round: stateOverride?.round || 1 }; }
 
-async function callFocusCompanionAuto(stage, stateOverride = focusActiveState) {
+async function callFocusCompanionAuto(stage, stateOverride = focusActiveState, manual = false) {
   const companionId = stateOverride?.companionId ?? focusCompanionId;
   const eventKey = `${stateOverride?.sessionId || 'idle'}:${stage}`;
   if (!companionId || focusAiPendingKeys.has(eventKey)) return;
@@ -367,11 +367,11 @@ async function callFocusCompanionAuto(stage, stateOverride = focusActiveState) {
     const messageId = await saveFocusMessage(stage, response, { sessionId: stateOverride?.sessionId || focusSessionId, companionId }); displayFocusMessage(response, { stage, timestamp: new Date().toISOString(), id: messageId });
     if (focusSettings.syncToChat) await syncFocusMessageToChat(companionId, response, stage, stateOverride?.sessionId || focusSessionId);
     if (focusActiveState && stage !== 'during' && stage !== 'idle') { focusActiveState.eventKeys = [...new Set([...(focusActiveState.eventKeys || []), eventKey])]; await saveActiveState(); }
-  } catch (error) { console.error('[番茄钟] 呼叫角色失败:', error); if (stage === 'idle') showFocusToast(error.message || '呼叫失败，请重试', 'error'); }
+  } catch (error) { console.error('[番茄钟] 呼叫角色失败:', error); if (stage === 'idle' || manual) showFocusToast(error.message || '呼叫失败，请重试', 'error'); }
   finally { focusAiPendingKeys.delete(eventKey); focusAiPending = focusAiPendingKeys.size > 0; updateFocusCallButton(); }
 }
 
-async function callFocusCompanion() { if (!focusCompanionId) { showFocusToast('请先选择陪伴角色', 'error'); return; } if (focusAiPending) return; showFocusToast('正在呼叫…'); await callFocusCompanionAuto(focusActiveState?.status === 'running' ? 'during' : 'idle', focusActiveState || { companionId: focusCompanionId, goal: document.getElementById('focus-goal-input')?.value || '' }); }
+async function callFocusCompanion() { if (!focusCompanionId) { showFocusToast('请先选择陪伴角色', 'error'); return; } if (focusAiPending) return; showFocusToast('正在呼叫…'); await callFocusCompanionAuto(focusActiveState?.status === 'running' ? 'during' : 'idle', focusActiveState || { companionId: focusCompanionId, goal: document.getElementById('focus-goal-input')?.value || '' }, true); }
 
 function getFocusApiConfig(chat, stored) { const globalConfig = window.state?.apiConfig || stored || {}, override = chat?.apiOverride || {}; return { proxyUrl: override.proxyUrl || globalConfig.proxyUrl, apiKey: override.apiKey || globalConfig.apiKey, model: override.model || globalConfig.model }; }
 
@@ -381,8 +381,9 @@ async function callFocusAPI(prompt, companionId = focusCompanionId) {
   const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 45000);
   try {
     const isGemini = /generativelanguage\.googleapis\.com/i.test(proxyUrl); let url, body, headers = { 'Content-Type': 'application/json' };
-    if (isGemini) { const base = proxyUrl.replace(/\/+$/, ''); url = `${base}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`; body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.8 } }; }
-    else { url = `${proxyUrl.replace(/\/+$/, '')}/v1/chat/completions`; headers.Authorization = `Bearer ${apiKey}`; body = { model, messages: [{ role: 'user', content: prompt }], temperature: 0.8 }; }
+    const base = proxyUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+    if (isGemini) { url = `${base}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`; body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.8 } }; }
+    else { url = `${base}/v1/chat/completions`; headers.Authorization = `Bearer ${apiKey}`; body = { model, messages: [{ role: 'user', content: prompt }], temperature: 0.8 }; }
     const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal }); if (!response.ok) throw new Error(`API 调用失败（${response.status}）`);
     const data = await response.json(); return isGemini ? data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') : data.choices?.[0]?.message?.content;
   } catch (error) { if (error.name === 'AbortError') throw new Error('呼叫超时，请稍后重试'); throw error; } finally { clearTimeout(timeout); }
