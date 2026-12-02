@@ -29,17 +29,20 @@
     return url.href;
   }
   function isBiliShareText(text) {
-    const value = String(text || '');
+    const value = String(text || '').trim();
     if (/\.(mp4|m3u8)(\?|#|$)/i.test(value)) return false;
-    return /b23\.tv|bilibili\.com|BV[0-9A-Za-z]{10}/i.test(value);
+    if (/b23\.tv|bilibili\.com|BV[0-9A-Za-z]{10}/i.test(value)) return true;
+    return /^[0-9A-Za-z]{5,12}$/.test(value);
   }
   async function resolveBiliVideoMedia(id, chatId, text, view) {
     const bridge = (localStorage.getItem('ephone-bili-resolve-url') || '').trim();
     if (!bridge) throw new Error('还没填B站解析桥地址：请在下方「B站解析桥地址」里粘贴解析桥地址（和一起看共用，填一次即可）。');
     view.notice('正在解析B站链接…');
+    const trimmed = String(text || '').trim();
+    const payloadText = /^[0-9A-Za-z]{5,12}$/.test(trimmed) && !/^BV/i.test(trimmed) ? 'https://b23.tv/' + trimmed : text;
     let data;
     try {
-      const resp = await fetch(bridge, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+      const resp = await fetch(bridge, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: payloadText }) });
       data = await resp.json();
     } catch (_) { throw new Error('连不上B站解析桥，请检查地址或稍后再试。'); }
     if (!data || !data.ok || !data.streamUrl) throw new Error('B站链接解析失败：' + ((data && data.error) || '没有拿到播放地址'));
