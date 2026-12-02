@@ -4611,3 +4611,5 @@ ${allowRandom ? "- 允许生成随机路人/系统通知/垃圾邮件 (如: 银�
     mailSearchInput.addEventListener('input', renderEmailList);
   }
   }
+
+// ephone-build-refresh: 2026-12-02 (force fresh deploy of the send-file feature code)
