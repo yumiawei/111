@@ -369,6 +369,12 @@
       nextApiConfig.imageTokenOptimize = imageTokenOptimize;
       saveLegacySetting('image-token-optimize', imageTokenOptimize);
 
+      // 上下文图片保留数量（0 = 不限制）
+      let imageContextLimit = parseInt(document.getElementById('image-context-limit-input')?.value);
+      if (isNaN(imageContextLimit) || imageContextLimit < 0) imageContextLimit = 3;
+      nextApiConfig.imageContextLimit = imageContextLimit;
+      saveLegacySetting('image-context-limit', imageContextLimit);
+
       const githubEnable = document.getElementById('github-enable-switch').checked;
       const githubAutoBackup = document.getElementById('github-auto-backup-switch').checked;
       let backupInterval = parseInt(document.getElementById('github-backup-interval').value);
