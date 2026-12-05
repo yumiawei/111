@@ -1005,6 +1005,28 @@ window.initEventBindingsB = function(state, db) {
       }
     });
 
+    document.getElementById('clear-chat-files-btn')?.addEventListener('click', async () => {
+      if (!state.activeChatId) return;
+      const chat = state.chats[state.activeChatId];
+      if (!chat) return;
+      const files = (chat.history || []).filter(m => m.type === 'user_file');
+      if (!files.length) {
+        await showCustomAlert('清除已发送的文件', '本聊天没有已发送的文件。');
+        return;
+      }
+      const totalChars = files.reduce((sum, m) => sum + (m.fileText ? m.fileText.length : 0), 0);
+      const confirmed = await showCustomConfirm('清除已发送的文件', `将删除本聊天中 ${files.length} 个已发送的文件（正文约 ${totalChars} 字），文件卡片也会一并消失，无法恢复。其他聊天消息不受影响。确定要清除吗？`, {
+        confirmButtonClass: 'btn-danger'
+      });
+      if (!confirmed) return;
+      chat.history = chat.history.filter(m => m.type !== 'user_file');
+      await db.chats.put(chat);
+      renderChatInterface(state.activeChatId);
+      renderChatList();
+      const chatSettingsModal = document.getElementById('chat-settings-modal');
+      if (chatSettingsModal) chatSettingsModal.classList.remove('visible');
+    });
+
     const setupFileUpload = (inputId, callback) => {
       document.getElementById(inputId).addEventListener('change', async (event) => {
         const file = event.target.files[0];
@@ -1129,6 +1151,75 @@ window.initEventBindingsB = function(state, db) {
       event.target.value = null;
     });
 
+
+    // ===== 聊天发图/拍照自动压缩：长边 ≤1280px、质量 0.82，省 token 与存储 =====
+    // 仅用于聊天图片消息（上传图片 + 相机拍照），不影响头像/壁纸/表情等其他上传。
+    // GIF（动图）与 SVG（矢量）原样保留；PNG/WebP 输出 WebP 以保留透明通道，避免转 JPEG 黑底；
+    // 其余（JPEG/HEIC 等照片）输出 JPEG。任何失败都回退原图，绝不阻断发送。
+    function readChatImageAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target.result);
+        reader.onerror = () => reject(new Error('图片读取失败'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function compressChatImageToDataUrl(file) {
+      try {
+        if (!file || !file.type || !file.type.startsWith('image/')) {
+          return await readChatImageAsDataUrl(file);
+        }
+        if (file.type === 'image/gif' || file.type === 'image/svg+xml') {
+          return await readChatImageAsDataUrl(file);
+        }
+        if (typeof createImageBitmap !== 'function') {
+          return await readChatImageAsDataUrl(file);
+        }
+        let bitmap;
+        try {
+          // imageOrientation: 'from-image' 按 EXIF 方向解码，竖拍照片不会躺倒
+          bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        } catch (e) {
+          bitmap = await createImageBitmap(file);
+        }
+        try {
+          const MAX_EDGE = 1280;
+          const longEdge = Math.max(bitmap.width, bitmap.height);
+          const scale = Math.min(1, MAX_EDGE / longEdge);
+          // 小图（尺寸已达标且体积不大）原样保留，不做无谓重编码
+          if (scale === 1 && file.size <= 512 * 1024) {
+            return await readChatImageAsDataUrl(file);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return await readChatImageAsDataUrl(file);
+          const keepAlpha = (file.type === 'image/png' || file.type === 'image/webp');
+          if (!keepAlpha) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+          }
+          ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL(keepAlpha ? 'image/webp' : 'image/jpeg', 0.82);
+          if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+            return await readChatImageAsDataUrl(file);
+          }
+          // 未缩放时若重编码反而更大，保留原图；已缩放则以尺寸达标为准（视觉 token 主要由尺寸决定）
+          if (scale === 1 && dataUrl.length >= Math.ceil(file.size / 3) * 4) {
+            return await readChatImageAsDataUrl(file);
+          }
+          return dataUrl;
+        } finally {
+          if (bitmap && typeof bitmap.close === 'function') bitmap.close();
+        }
+      } catch (e) {
+        console.warn('[图片压缩] 压缩失败，回退原图:', e);
+        return await readChatImageAsDataUrl(file);
+      }
+    }
+
     document.getElementById('upload-image-btn').addEventListener('click', () => document.getElementById('image-upload-input').click());
     document.getElementById('image-upload-input').addEventListener('change', async (event) => {
       const files = event.target.files;
@@ -1136,16 +1227,10 @@ window.initEventBindingsB = function(state, db) {
 
       const chat = state.chats[state.activeChatId];
       
-      // 并发读取所有图片
-      const readPromises = Array.from(files).map(file => {
-        return new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onload = (e) => resolve(e.target.result);
-          reader.readAsDataURL(file);
-        });
-      });
-
-      const base64Urls = await Promise.all(readPromises);
+      // 并发读取并自动压缩所有图片（长边 ≤1280px，失败回退原图）
+      const base64Urls = (await Promise.all(
+        Array.from(files).map(file => compressChatImageToDataUrl(file).catch(() => null))
+      )).filter(Boolean);
 
       // 为每张图片创建一条消息
       for (let i = 0; i < base64Urls.length; i++) {
@@ -1338,27 +1423,25 @@ window.initEventBindingsB = function(state, db) {
     document.getElementById('camera-capture-input').addEventListener('change', async (event) => {
       const file = event.target.files[0];
       if (!file || !state.activeChatId) return;
-      const reader = new FileReader();
-      reader.onload = async (e) => {
-        const base64Url = e.target.result;
-        const chat = state.chats[state.activeChatId];
-        const msg = {
-          role: 'user',
-          content: [{
-            type: 'image_url',
-            image_url: {
-              url: base64Url
-            }
-          }],
-          timestamp: Date.now()
-        };
-        chat.history.push(msg);
-        await db.chats.put(chat);
-        appendMessage(msg, chat);
-        renderChatList();
-      };
-      reader.readAsDataURL(file);
       event.target.value = null;
+      // 拍照自动压缩（长边 ≤1280px，失败回退原图），再进入聊天记录/上下文
+      const base64Url = await compressChatImageToDataUrl(file).catch(() => null);
+      if (!base64Url) return;
+      const chat = state.chats[state.activeChatId];
+      const msg = {
+        role: 'user',
+        content: [{
+          type: 'image_url',
+          image_url: {
+            url: base64Url
+          }
+        }],
+        timestamp: Date.now()
+      };
+      chat.history.push(msg);
+      await db.chats.put(chat);
+      appendMessage(msg, chat);
+      renderChatList();
     });
     document.getElementById('voice-message-btn').addEventListener('click', async () => {
       if (!state.activeChatId) return;
@@ -4611,5 +4694,4 @@ ${allowRandom ? "- 允许生成随机路人/系统通知/垃圾邮件 (如: 银�
     mailSearchInput.addEventListener('input', renderEmailList);
   }
   }
-
 // ephone-build-refresh: 2026-12-02 (force fresh deploy of the send-file feature code)
