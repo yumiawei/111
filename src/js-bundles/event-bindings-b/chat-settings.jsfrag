@@ -103,8 +103,8 @@
 
     // ===== 发送文件（新增功能）：文本文件 / PDF / Word(docx)，提取文字后角色可直接阅读 =====
     const USER_FILE_TEXT_EXTENSIONS = ['txt', 'md', 'markdown', 'json', 'csv', 'tsv', 'log', 'xml', 'html', 'htm', 'css', 'js', 'mjs', 'cjs', 'ts', 'jsx', 'tsx', 'vue', 'py', 'java', 'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'sh', 'bash', 'yml', 'yaml', 'toml', 'ini', 'cfg', 'sql'];
-    const USER_FILE_MAX_SIZE = 10 * 1024 * 1024; // 文件大小上限 10MB
-    const USER_FILE_MAX_TEXT_LENGTH = 30000; // 注入上下文的正文上限（字符数）
+    const USER_FILE_MAX_SIZE = 25 * 1024 * 1024; // 文件大小上限 25MB
+    const USER_FILE_MAX_TEXT_LENGTH = 120000; // 注入上下文的正文上限（字符数）
 
     const userFileScriptPromises = {};
     function loadUserFileScript(src, globalKey) {
@@ -177,7 +177,7 @@
         return;
       }
       if (file.size > USER_FILE_MAX_SIZE) {
-        await showCustomAlert('文件太大', `文件大小不能超过 10MB（当前 ${formatUserFileSize(file.size)}）。`);
+        await showCustomAlert('文件太大', `文件大小不能超过 25MB（当前 ${formatUserFileSize(file.size)}）。`);
         return;
       }
       let text;
@@ -200,7 +200,7 @@
       if (text.length > USER_FILE_MAX_TEXT_LENGTH) {
         text = text.substring(0, USER_FILE_MAX_TEXT_LENGTH);
         fileTruncated = true;
-        text += '\n[注：文件内容过长，已截断，仅包含前 30000 个字符]';
+        text += '\n[注：文件内容过长，已截断，仅包含前 ' + USER_FILE_MAX_TEXT_LENGTH + ' 个字符]';
       }
       const chat = state.chats[state.activeChatId];
       const msg = {
