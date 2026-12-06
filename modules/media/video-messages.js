@@ -298,6 +298,9 @@
     for (const item of history) if (item.type === 'video_message') {
       const original = chat.history.find(m => m.timestamp === item.timestamp && m.type === 'video_message');
       if (!original) continue;
+      // 直接发送的视频（无需视频理解配置）：不触发解析，直接用消息自带的提示语；
+      // 否则没有配密钥也会在每次回复时报错，导致整轮回复失败。
+      if (original.video?.direct) { item.content = original.content || content(original); continue; }
       if (!original.video.analysis) {
         if (options.preview) throw new Error('请先在视频卡片中完成解析，再预览角色回复。');
         const stop = document.getElementById('stop-api-call-btn');
@@ -485,7 +488,7 @@
   function renderCard(message) {
     const v = message.video;
     const poster = /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(v.poster || '') ? v.poster : '';
-    return `<div class="cv-card"><div class="cv-card-poster" style="${poster ? `background-image:url('${poster}')` : ''}"><button class="cv-card-open" aria-label="播放视频">${icon}<span>${v.duration ? time(v.duration) : '视频'}</span></button></div><div class="cv-card-body"><strong>${esc(v.name || '视频')}</strong><div class="cv-card-meta">${v.mode === 'frames' ? '仅画面' : '画面与声音'}${v.size ? ' · ' + size(v.size) : ''}</div><div class="cv-card-status" aria-live="polite">${esc(v.analysis ? '已解析' : '待解析')}</div><div class="cv-card-actions"><button data-cv-action="analyze">${v.analysis ? '查看解析' : '解析视频'}</button><button data-cv-action="settings" aria-label="视频理解设置">设置</button></div></div></div>`;
+    return `<div class="cv-card"><div class="cv-card-poster" style="${poster ? `background-image:url('${poster}')` : ''}"><button class="cv-card-open" aria-label="播放视频">${icon}<span>${v.duration ? time(v.duration) : '视频'}</span></button>${v.livePhoto ? '<span class="cv-live-badge">实况</span>' : ''}</div><div class="cv-card-body"><strong>${esc(v.name || '视频')}</strong><div class="cv-card-meta">${v.livePhoto ? '实况照片' : (v.mode === 'frames' ? '仅画面' : '画面与声音')}${v.size ? ' · ' + size(v.size) : ''}</div><div class="cv-card-status" aria-live="polite">${esc(v.analysis ? '已解析' : (v.status || '待解析'))}</div><div class="cv-card-actions"><button data-cv-action="analyze">${v.analysis ? '查看解析' : '解析视频'}</button><button data-cv-action="settings" aria-label="视频理解设置">设置</button></div></div></div>`;
   }
   function bindCard(bubble, chat, message) {
     const status = bubble.querySelector('.cv-card-status');
@@ -540,7 +543,7 @@
     const imported = [], mapping = new Map();
     for (const row of rows || []) {
       if (!row || typeof row.id !== 'string') continue;
-      if (row.dataUrl && (!/^data:video\/(?:mp4|webm);base64,[a-zA-Z0-9+/=]+$/.test(row.dataUrl) || row.dataUrl.length > LIMIT * 1.4)) throw new Error('备份中的视频文件格式或大小无效。');
+      if (row.dataUrl && (!/^data:video\/(?:mp4|webm|quicktime|x-m4v|3gpp);base64,[a-zA-Z0-9+/=]+$/.test(row.dataUrl) || row.dataUrl.length > LIMIT * 1.4)) throw new Error('备份中的视频文件格式或大小无效。');
       if (row.url) videoUrl(row.url);
       const id = chat ? crypto.randomUUID() : row.id;
       mapping.set(row.id, id); imported.push({ ...row, id, ...(chat ? { chatId: chat.id } : {}) });

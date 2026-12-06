@@ -325,6 +325,212 @@
     window.ensureSendFileButton = ensureSendFileButton;
     ensureSendFileButton();
 
+    // ===== 直接发视频 / 录视频 / 实况照片（无需视频理解配置）=====
+    // 与工具栏「发送视频」不同：那个走 Google 视频理解，必须先配地址+密钥+模型；
+    // 这里直接把视频存进本机 db.videoAttachments（与视频消息同一张表），
+    // 用同一张视频卡片播放，失败回退、绝不阻断发送。
+    // 角色只收到一句“用户发了一段视频（未解析）”，不会声称看过内容。
+    // 实况照片：iOS Live Photo 本质是一张照片 + 一段 ≤3 秒的 MOV 短视频；
+    // 选到 MOV 且时长 ≤3 秒时按实况处理，卡片上打「实况」标记、循环播放。
+    const USER_VIDEO_MAX_SIZE = 50 * 1024 * 1024; // 50MB，与视频理解一致
+    const USER_VIDEO_WARN_SIZE = 25 * 1024 * 1024; // 超过 25MB 先提示再发送
+    const USER_VIDEO_MAX_DURATION = 300; // 5 分钟
+    const USER_VIDEO_EXTS = ['mp4', 'webm', 'mov', 'm4v', '3gp'];
+    const USER_VIDEO_LIVE_MAX_DURATION = 3; // 实况照片的视频部分一般 ≤3 秒
+
+    // 读视频时长 + 截一帧做封面（失败返回空封面，不阻断发送）
+    function inspectUserVideo(file) {
+      return new Promise((resolve) => {
+        const url = URL.createObjectURL(file);
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        video.muted = true;
+        video.playsInline = true;
+        let done = false;
+        const finish = (result) => {
+          if (done) return;
+          done = true;
+          try { video.pause(); } catch (e) {}
+          video.removeAttribute('src');
+          try { video.load(); } catch (e) {}
+          URL.revokeObjectURL(url);
+          resolve(result);
+        };
+        const timer = setTimeout(() => finish({ duration: 0, poster: '' }), 15000);
+        video.onerror = () => { clearTimeout(timer); finish({ duration: 0, poster: '' }); };
+        video.onloadedmetadata = () => {
+          const duration = Number.isFinite(video.duration) ? video.duration : 0;
+          const grabPoster = () => {
+            try {
+              const scale = Math.min(1, 640 / Math.max(1, video.videoWidth || 640));
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.round((video.videoWidth || 640) * scale));
+              canvas.height = Math.max(1, Math.round((video.videoHeight || 360) * scale));
+              const ctx = canvas.getContext('2d');
+              if (!ctx) return finish({ duration, poster: '' });
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              finish({ duration, poster: canvas.toDataURL('image/jpeg', 0.8) });
+            } catch (e) {
+              finish({ duration, poster: '' });
+            }
+          };
+          // 有画面就截 0.5 秒处的一帧；seek 失败直接用无封面
+          try {
+            video.currentTime = Math.min(0.5, Math.max(0, duration / 2));
+            video.onseeked = () => { clearTimeout(timer); grabPoster(); };
+            setTimeout(() => { if (!done) { clearTimeout(timer); grabPoster(); } }, 3000);
+          } catch (e) {
+            clearTimeout(timer);
+            finish({ duration, poster: '' });
+          }
+        };
+        video.src = url;
+      });
+    }
+
+    function readUserVideoAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target.result);
+        reader.onerror = () => reject(new Error('视频读取失败'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function sendUserVideo(file) {
+      if (!file || !state.activeChatId) return;
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      const isVideo = (file.type && file.type.startsWith('video/')) || USER_VIDEO_EXTS.includes(ext);
+      if (!isVideo) {
+        await showCustomAlert('不是视频', `请选择视频文件（MP4 / WebM / MOV 等）。\n你选择的是：${file.name}`);
+        return;
+      }
+      if (file.size > USER_VIDEO_MAX_SIZE) {
+        await showCustomAlert('视频太大', `视频不能超过 50MB（当前 ${formatUserFileSize(file.size)}）。\n请先在相册里裁剪 / 压缩后再发送。`);
+        return;
+      }
+      if (file.size > USER_VIDEO_WARN_SIZE) {
+        await showCustomAlert('视频较大', `这个视频有 ${formatUserFileSize(file.size)}，发送后会占用本机存储空间。\n点确定继续发送，也可以先压缩再发。`);
+      }
+      let info = { duration: 0, poster: '' };
+      try { info = await inspectUserVideo(file); } catch (e) { console.warn('[发视频] 读取时长失败，继续发送:', e); }
+      // MOV 在部分安卓浏览器上播不了：读不到时长就提醒一句，仍可发送（iOS / 电脑上一般能播）
+      if ((ext === 'mov' || ext === 'm4v') && !info.duration) {
+        await showCustomAlert('提醒', '这台设备似乎读不到这个 MOV 视频的时长，在这里可能播不了；但视频本身已保存，换 iOS / 电脑打开一般能播。\n点确定继续发送。');
+      }
+      if (info.duration > USER_VIDEO_MAX_DURATION) {
+        await showCustomAlert('视频太长', `视频不能超过 5 分钟（当前约 ${Math.round(info.duration / 60)} 分钟）。\n请先裁剪后再发送。`);
+        return;
+      }
+      // 实况照片：MOV 短视频（≤3 秒）——iOS Live Photo / 安卓动态照片的视频部分
+      const isLivePhoto = (ext === 'mov' || file.type === 'video/quicktime') && info.duration > 0 && info.duration <= USER_VIDEO_LIVE_MAX_DURATION;
+      let dataUrl;
+      try {
+        dataUrl = await readUserVideoAsDataUrl(file);
+      } catch (err) {
+        console.error('[发视频] 读取失败:', err);
+        await showCustomAlert('读取失败', '这个视频没能读取，可能是文件损坏或格式特殊。换个视频试试吧。');
+        return;
+      }
+      const chat = state.chats[state.activeChatId];
+      const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'video_' + Date.now() + '_' + Math.floor(Math.random() * 1e9);
+      const mime = (file.type && file.type.startsWith('video/')) ? file.type : (ext === 'webm' ? 'video/webm' : ext === 'mov' ? 'video/quicktime' : 'video/mp4');
+      const media = { id, chatId: chat.id, name: file.name, dataUrl, mime, size: file.size, duration: info.duration, poster: info.poster || '', livePhoto: isLivePhoto };
+      const timestamp = Math.max(Date.now(), ...chat.history.slice(-1).map(m => Number(m.timestamp) + 1));
+      const msg = {
+        role: 'user',
+        type: 'video_message',
+        timestamp,
+        video: { mediaId: id, name: file.name, mode: 'frames', duration: info.duration, size: file.size, poster: info.poster || '', status: '直接发送', direct: true, livePhoto: isLivePhoto },
+        content: isLivePhoto
+          ? '[用户发送了一张实况照片（Live Photo / 动态照片），视频部分未经过视频理解解析，不要声称已经看过或听过。]'
+          : '[用户发送了一段视频（直接发送，未经过视频理解解析，不要声称已经看过或听过）。]'
+      };
+      try {
+        await db.transaction('rw', db.videoAttachments, db.chats, async () => {
+          await db.videoAttachments.put(media);
+          await db.chats.put({ ...chat, history: [...chat.history, msg] });
+        });
+      } catch (err) {
+        console.error('[发视频] 保存失败:', err);
+        await showCustomAlert('发送失败', '视频没能保存，可能是本机存储空间不足。清理空间后重试。');
+        return;
+      }
+      chat.history.push(msg);
+      appendMessage(msg, chat);
+      renderChatList();
+    }
+
+    // 工具栏「发视频」「录视频」按钮与隐藏的选择框（与“发送文件”按钮同样的动态注入方式）
+    function ensureSendVideoButtons() {
+      const anchorBtn = document.getElementById('send-file-btn') || document.getElementById('upload-image-btn');
+      if (!anchorBtn) return;
+
+      let videoUploadInput = document.getElementById('video-upload-input');
+      if (!videoUploadInput) {
+        videoUploadInput = document.createElement('input');
+        videoUploadInput.type = 'file';
+        videoUploadInput.id = 'video-upload-input';
+        videoUploadInput.accept = 'video/*,.mov,.mp4,.webm,.m4v,.3gp';
+        videoUploadInput.multiple = true;
+        videoUploadInput.style.display = 'none';
+        document.body.appendChild(videoUploadInput);
+        videoUploadInput.addEventListener('change', async (event) => {
+          const files = event.target.files;
+          if (!files || files.length === 0) return;
+          for (const selectedFile of Array.from(files)) {
+            await sendUserVideo(selectedFile);
+          }
+          event.target.value = '';
+        });
+      }
+
+      let videoRecordInput = document.getElementById('video-record-input');
+      if (!videoRecordInput) {
+        videoRecordInput = document.createElement('input');
+        videoRecordInput.type = 'file';
+        videoRecordInput.id = 'video-record-input';
+        videoRecordInput.accept = 'video/*';
+        videoRecordInput.setAttribute('capture', 'environment');
+        videoRecordInput.style.display = 'none';
+        document.body.appendChild(videoRecordInput);
+        videoRecordInput.addEventListener('change', async (event) => {
+          const files = event.target.files;
+          if (!files || files.length === 0) return;
+          for (const selectedFile of Array.from(files)) {
+            await sendUserVideo(selectedFile);
+          }
+          event.target.value = '';
+        });
+      }
+
+      let sendVideoFileBtn = document.getElementById('send-video-file-btn');
+      if (!sendVideoFileBtn) {
+        sendVideoFileBtn = document.createElement('button');
+        sendVideoFileBtn.id = 'send-video-file-btn';
+        sendVideoFileBtn.className = anchorBtn.className;
+        sendVideoFileBtn.title = '发视频';
+        sendVideoFileBtn.setAttribute('aria-label', '发视频');
+        sendVideoFileBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m7 9 5 3-5 3z" fill="currentColor" stroke="none"/><path d="M17 9v6"/></svg>';
+        sendVideoFileBtn.addEventListener('click', () => document.getElementById('video-upload-input')?.click());
+      }
+      let recordVideoBtn = document.getElementById('record-video-btn');
+      if (!recordVideoBtn) {
+        recordVideoBtn = document.createElement('button');
+        recordVideoBtn.id = 'record-video-btn';
+        recordVideoBtn.className = anchorBtn.className;
+        recordVideoBtn.title = '录视频';
+        recordVideoBtn.setAttribute('aria-label', '录视频');
+        recordVideoBtn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/><circle cx="17.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/></svg>';
+        recordVideoBtn.addEventListener('click', () => document.getElementById('video-record-input')?.click());
+      }
+      // 保证位置：紧贴在“发送文件”后面（已在 DOM 里时 .after() 只移动、不复制）
+      anchorBtn.after(sendVideoFileBtn);
+      sendVideoFileBtn.after(recordVideoBtn);
+    }
+    window.ensureSendVideoButtons = ensureSendVideoButtons;
+    ensureSendVideoButtons();
+
     // 拍照按钮事件处理
     document.getElementById('camera-capture-btn').addEventListener('click', () => {
       document.getElementById('camera-capture-input').click();

@@ -94,6 +94,7 @@ body:has(#phone-screen.dark-mode) .cv-error { color:#f0a49d!important; }
 .cv-card-open { display:flex; align-items:center; justify-content:center; width:100%; height:100%; padding:0; background:linear-gradient(transparent,#18181e38); border:0; color:white; cursor:pointer; }
 .cv-card-open svg { width:42px; height:42px; padding:8px; border:1px solid #ffffff85; background:#28283033; border-radius:50%; backdrop-filter:blur(5px); }
 .cv-card-open span { position:absolute; right:10px; bottom:9px; font-size:10px; padding:3px 7px; background:#22222a55; border-radius:6px; font-variant-numeric:tabular-nums; }
+.cv-live-badge { position:absolute; left:10px; top:9px; font-size:10px; padding:3px 7px; background:#ff6b9d; color:#fff; border-radius:6px; font-weight:600; }
 .cv-card-body { padding:13px 14px 10px; }
 .cv-card-body>strong { display:block; font-size:13px; font-weight:550; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cv-card-meta { color:var(--cv-muted, #74747e); font-size:10px; margin-top:6px; }

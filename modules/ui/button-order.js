@@ -1,6 +1,6 @@
 // Shared, row-aware ordering for chat controls. Existing saved toolbar orders are retained.
 const DEFAULT_BUTTON_ORDER = [
-  'open-sticker-panel-btn', 'send-photo-btn', 'camera-capture-btn', 'upload-image-btn', 'send-file-btn', 'send-video-btn',
+  'open-sticker-panel-btn', 'send-photo-btn', 'camera-capture-btn', 'upload-image-btn', 'send-file-btn', 'send-video-btn', 'send-video-file-btn', 'record-video-btn',
   'transfer-btn', 'voice-message-btn', 'voice-record-btn', 'send-waimai-request-btn',
   'video-call-btn', 'group-video-call-btn', 'voice-call-btn', 'group-voice-call-btn', 'send-poll-btn',
   'share-link-btn', 'share-location-btn', 'gomoku-btn', 'open-shopping-btn', 'pat-btn',
@@ -82,6 +82,9 @@ function applyButtonOrder() {
     // 它是动态注入的按钮，若初始化时那一次注入没落地，这里在每次打开聊天时补回来。
     if (group.key === 'chatActionButtonsOrder' && typeof window.ensureSendFileButton === 'function') {
       window.ensureSendFileButton();
+    }
+    if (group.key === 'chatActionButtonsOrder' && typeof window.ensureSendVideoButtons === 'function') {
+      window.ensureSendVideoButtons();
     }
     getChatButtonOrder(group).forEach(id => {
       const button = document.getElementById(id);
