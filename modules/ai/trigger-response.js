@@ -2537,6 +2537,31 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       systemPrompt += characterTodoContext.prompt;
       systemPrompt += window.CharacterIdentity.buildContext(chat);
 
+      // ========== 上下文图片保留上限 ==========
+      // 只把最近 N 张图片发给 AI，更早的图片换成文字占位，节省 Token（聊天界面与历史记录不受影响）
+      {
+        const imageLimit = parseInt(state.apiConfig.imageContextLimit);
+        if (Number.isFinite(imageLimit) && imageLimit > 0) {
+          let seenImages = 0;
+          for (let i = messagesPayload.length - 1; i >= 0; i--) {
+            const entry = messagesPayload[i];
+            if (Array.isArray(entry.content) && entry.content.some(p => p.type === 'image_url')) {
+              seenImages++;
+              if (seenImages > imageLimit) {
+                const keptText = entry.content.filter(p => p.type === 'text').map(p => p.text).filter(Boolean).join(' ');
+                entry.content = (keptText ? keptText + ' ' : '') + '[图片已省略：一张较早的图片，为节省Token未发送]';
+              }
+            }
+          }
+        }
+      }
+
+      // ========== 结尾轮次兜底 ==========
+      // Gemini（包括经桥转换的请求）不接受以 AI 消息结尾的上下文（续写/重生成/主动触发时会撞上），补一条用户消息兜底
+      if (messagesPayload.length && messagesPayload[messagesPayload.length - 1].role === 'assistant') {
+        messagesPayload.push({ role: 'user', content: '（请继续）' });
+      }
+
       // ========== 识图API预处理 ==========
       // 如果配置了独立的识图API，先用识图API识别图片，再把描述文本替代图片发给主API
       const hasVisionApi = !options.candidateContent && state.apiConfig.visionProxyUrl && state.apiConfig.visionApiKey && state.apiConfig.visionModel;
@@ -2588,6 +2613,12 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       // 按用户在思维链 APP 中配置的位置、深度、顺序和预填开关注入。
       if (typeof ThoughtChainManager !== 'undefined' && ThoughtChainManager.enabled) {
           messagesPayload = ThoughtChainManager.injectIntoMessages(messagesPayload);
+      }
+      // pg 桥 / Gemini 拒绝以 model 回合结尾的请求：发出去的 messages
+      // 最后一项必须是 user。思维链默认追加的 assistant 预填（<thinking>）
+      // 正好落在末尾，就是这次报错的来源，这里统一修掉。
+      if (typeof ThoughtChainManager !== 'undefined' && typeof ThoughtChainManager.ensureEndsWithUser === 'function') {
+          messagesPayload = ThoughtChainManager.ensureEndsWithUser(messagesPayload);
       }
 
       if (window.GenerationAdjustments && !options.candidateContent) {
@@ -2861,9 +2892,9 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           chat,
           messages: messagesPayload,
           signal: currentApiController.signal,
-          send: dedicatedMcpApi ? sendDedicatedMcpRequest : sendToolAwareRequest,
-          // 启用专用 API 时它只驱动工具调用，最终回复通过 finalSend 交回聊天模型撰写。
-          ...(dedicatedMcpApi ? { finalSend: sendToolAwareRequest } : {})
+          send: sendToolAwareRequest,
+          // 启用专用 API 时它只接管工具循环：第一轮与最终回复仍走聊天模型，专用模型出错自动退回聊天模型。
+          ...(dedicatedMcpApi ? { toolSend: sendDedicatedMcpRequest, finalSend: sendToolAwareRequest } : {})
         });
       } else {
         try {

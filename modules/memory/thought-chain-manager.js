@@ -1532,6 +1532,24 @@ const ThoughtChainManager = {
         return result;
     },
 
+    // pg 桥 / Gemini 原生接口会拒绝以 model 回合结尾的请求
+    // （"Requests ending with a model turn are not supported."）。
+    // 但思维链默认会在末尾追加一条 assistant 预填（<thinking>），
+    // 正常聊天也可能在“重新生成”等场景下以 assistant 结尾，
+    // 而 OpenAI 兼容的 Qwen 等渠道又容忍这种写法——
+    // 这就是 EPhone 用 pg 桥报错、别的小手机不报错的原因。
+    // 发给 /v1/chat/completions 前统一过一遍这里：
+    // 去掉末尾多余的非 user 消息；如果整段里没有 user，
+    // 就补一句中性占位，不要凭空编用户原话。
+    ensureEndsWithUser(messages) {
+        const result = (Array.isArray(messages) ? messages : []).slice();
+        while (result.length > 0 && (!result[result.length - 1] || result[result.length - 1].role !== 'user')) result.pop();
+        if (!result.some(msg => msg && msg.role === 'user')) {
+            result.push({ role: 'user', content: '继续' });
+        }
+        return result;
+    },
+
     getPayloadChunks() {
         if (!this.enabled) return { head: [], middle: [], bottom: [], before_history: [], in_chat: [], after_history: [] };
 

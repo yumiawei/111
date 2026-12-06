@@ -3951,6 +3951,7 @@ ${truthGameHistoryContext}
       speechApi: 'none', // 默认不识别
       whisperKey: '',
       whisperUrl: 'https://api.openai.com/v1/audio/transcriptions',
+      biliBridgeUrl: localStorage.getItem('ephone-bili-resolve-url') || '', // B站解析桥地址
       maxScreenshots: 10, // 记住历史截图数量
       maxAudios: 10, // 记住历史声音数量
       maxMessages: 20, // 记住最近对话条数
@@ -4187,6 +4188,8 @@ ${truthGameHistoryContext}
     document.getElementById('watch-together-upload-url')?.addEventListener('click', () => {
       document.getElementById('watch-together-upload-modal').classList.remove('visible');
       document.getElementById('watch-together-url-modal').classList.add('visible');
+      const bridgeInput = document.getElementById('watch-together-bridge-input');
+      if (bridgeInput) bridgeInput.value = watchTogetherState.biliBridgeUrl || '';
     });
 
     // 在线搜索
@@ -4216,11 +4219,21 @@ ${truthGameHistoryContext}
 
     // URL确认
     document.getElementById('confirm-watch-together-url-btn')?.addEventListener('click', () => {
-      const url = document.getElementById('watch-together-url-input').value.trim();
-      if (url) {
-        loadWatchTogetherVideoFromUrl(url);
-        document.getElementById('watch-together-url-modal').classList.remove('visible');
-        document.getElementById('watch-together-url-input').value = '';
+      const urlInput = document.getElementById('watch-together-url-input');
+      const raw = urlInput.value.trim();
+      const bridgeInput = document.getElementById('watch-together-bridge-input');
+      if (bridgeInput && bridgeInput.value.trim()) {
+        watchTogetherState.biliBridgeUrl = bridgeInput.value.trim();
+        localStorage.setItem('ephone-bili-resolve-url', watchTogetherState.biliBridgeUrl);
+      }
+      if (!raw) return;
+      document.getElementById('watch-together-url-modal').classList.remove('visible');
+      urlInput.value = '';
+      if (isBiliShareText(raw)) {
+        resolveBiliForWatchTogether(raw);
+      } else {
+        const urlMatch = raw.match(/https?:\/\/[^\s]+/);
+        loadWatchTogetherVideoFromUrl(urlMatch ? urlMatch[0] : raw);
       }
     });
 
@@ -4478,6 +4491,66 @@ ${truthGameHistoryContext}
           promptSaveVideoToPlaylist(fileName);
         }, 1000);
       }
+    }
+
+    // ========== B站链接解析（经解析桥） ==========
+    function isBiliShareText(text) {
+      if (/\.m3u8(\?|$)/i.test(text) || /\.mp4(\?|$)/i.test(text)) return false;
+      return /(b23\.tv|bilibili\.com|BV[0-9A-Za-z]{10})/i.test(text);
+    }
+
+    async function resolveBiliForWatchTogether(text) {
+      const bridge = (watchTogetherState.biliBridgeUrl || '').trim();
+      if (!bridge) {
+        addWatchTogetherSystemMessage('⚠️ 还没填B站解析桥地址：重新打开“输入视频URL”，把解析桥地址填到下方输入框，再粘贴一次链接');
+        return;
+      }
+      addWatchTogetherSystemMessage('正在解析B站链接…');
+      try {
+        const resp = await fetch(bridge, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })
+        });
+        const data = await resp.json();
+        if (!data || !data.ok) throw new Error((data && data.error) || '解析服务没有返回结果');
+        addWatchTogetherSystemMessage(`已解析：《${data.title}》${data.author ? ' — ' + data.author : ''}`);
+        const subs = Array.isArray(data.subtitles) ? data.subtitles : [];
+        if (subs.length && subs[0].text) {
+          let subText = subs.map(x => x.text).join('\n');
+          if (subText.length > 12000) subText = subText.slice(0, 12000) + '\n（字幕太长，后面截断了）';
+          addWatchTogetherContextMessage('语音识别', `《${data.title}》的字幕：\n${subText}`);
+          addWatchTogetherSystemMessage(`字幕已加载（${subs[0].cueCount}条），角色能看懂视频内容了`);
+        } else {
+          addWatchTogetherSystemMessage('这个视频没有可用的字幕，只能陪看画面');
+        }
+        if (data.streamUrl) {
+          loadWatchTogetherVideoFromUrl(data.streamUrl, true);
+          watchBiliStreamHealth();
+        } else {
+          addWatchTogetherSystemMessage('没拿到这个视频的播放地址，只加载了信息和字幕');
+        }
+      } catch (err) {
+        console.error('[一起看] B站解析失败:', err);
+        addWatchTogetherSystemMessage('⚠️ B站链接解析失败：' + err.message);
+      }
+    }
+
+    function watchBiliStreamHealth() {
+      const video = document.getElementById('watch-together-video');
+      if (!video) return;
+      let warned = false;
+      const warn = () => {
+        if (warned) return;
+        warned = true;
+        addWatchTogetherSystemMessage('⚠️ 播放源没能加载出来（可能被拦截或地址已过期），信息和字幕不受影响；可以重新粘贴一次链接试试');
+      };
+      const onErr = () => { setTimeout(() => { if (video.readyState < 2) warn(); }, 3000); };
+      video.addEventListener('error', onErr);
+      setTimeout(() => {
+        video.removeEventListener('error', onErr);
+        if (video.readyState < 2) warn();
+      }, 15000);
     }
 
     // ========== 播放列表功能 ==========

@@ -296,6 +296,10 @@ ${linkedContents}
       if (typeof ThoughtChainManager !== 'undefined' && ThoughtChainManager.enabled) {
           messagesForApi = ThoughtChainManager.injectIntoMessages(messagesForApi);
       }
+      // pg 桥 / Gemini 拒绝以 model 回合结尾的请求：末尾必须是 user。
+      if (typeof ThoughtChainManager !== 'undefined' && typeof ThoughtChainManager.ensureEndsWithUser === 'function') {
+          messagesForApi = ThoughtChainManager.ensureEndsWithUser(messagesForApi);
+      }
 
       let isGemini = proxyUrl === GEMINI_API_URL;
       const propelGuidance = window.GenerationAdjustments ? await window.GenerationAdjustments.prepare(chat, { manual: true }) : null;
