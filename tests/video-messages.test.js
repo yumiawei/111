@@ -9,10 +9,32 @@ function fixture(options = {}) {
   let confirmResult = true, sharedDeleteCancelled = false;
   const chat = { id: 'a', history: [], settings: {} };
   const state = { activeChatId: 'a', chats: { a: chat }, apiConfig: { videoUnderstanding: { endpoint: 'https://generativelanguage.googleapis.com/v1beta', apiKey: 'private-test-key', model: 'models/test-video' } } };
+  if (options.config) state.apiConfig.videoUnderstanding = options.config;
   const response = (data, status = 200, headers) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+  // Minimal <video>/<canvas> stand-ins so inspect() can run: 4 秒视频，
+  // 每 seek 一次就触发 seeked，toDataURL 按当前时间返回不同的帧。
+  let lastVideo = null;
+  const makeVideo = () => {
+    const videoListeners = {};
+    const video = { duration: options.videoDuration || 4, videoWidth: 640, videoHeight: 360, _currentTime: 0,
+      addEventListener(event, callback) { (videoListeners[event] ||= []).push(callback); },
+      removeEventListener(event, callback) { videoListeners[event] = (videoListeners[event] || []).filter(fn => fn !== callback); },
+      pause() {}, load() {}, removeAttribute() {},
+      get currentTime() { return video._currentTime; },
+      set currentTime(value) { video._currentTime = value; setTimeout(() => (videoListeners.seeked || []).forEach(fn => fn()), 0); },
+      set src(value) { setTimeout(() => (videoListeners.loadeddata || []).forEach(fn => fn()), 0); }
+    };
+    lastVideo = video;
+    return video;
+  };
+  const makeCanvas = () => ({ width: 0, height: 0,
+    getContext: () => ({ drawImage() {} }),
+    toDataURL: () => 'data:image/jpeg;base64,' + Buffer.from('frame-' + (lastVideo?.currentTime ?? 0).toFixed(2)).toString('base64')
+  });
   const sandbox = { state, window: {}, console, URL, Blob, DOMException, AbortController, AbortSignal, crypto: require('node:crypto').webcrypto, setTimeout, clearTimeout,
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
-    document: { readyState: 'loading', addEventListener(name, callback) { (listeners[name] ||= []).push(callback); }, getElementById() { return null; }, dispatchEvent(event) { events.push(event); } },
+    document: { readyState: 'loading', addEventListener(name, callback) { (listeners[name] ||= []).push(callback); }, getElementById() { return null; }, dispatchEvent(event) { events.push(event); },
+      createElement(tag) { return tag === 'canvas' ? makeCanvas() : makeVideo(); } },
     FileReader: class {
       async readAsDataURL(blob) { this.result = `data:${blob.type};base64,${Buffer.from(await blob.arrayBuffer()).toString('base64')}`; this.onload(); }
       abort() { this.onabort(); }
@@ -287,4 +309,91 @@ test('删除正在解析的视频先取消解析任务，再删消息与附件',
   await assert.rejects(analyzing, /已取消视频解析/);
   assert.equal(f.chat.history.includes(message), false);
   assert.deepEqual(f.attachmentDeletes, [message.video.mediaId]);
+});
+
+const gatewayConfig = { provider: 'gateway', endpoint: 'https://api.yuangu.dpdns.org', apiKey: 'gw-test-key', model: 'Qwen/Qwen3.5-35B-A3B', mode: 'frames' };
+const openAiReply = text => ({ choices: [{ message: { content: text }, finish_reason: 'stop' }] });
+test('网关配置校验：模型可带斜杠，地址归一化去掉 /v1/chat/completions', () => {
+  const f = fixture();
+  const valid = f.api.validate({ ...gatewayConfig, endpoint: 'https://api.yuangu.dpdns.org/v1/chat/completions' });
+  assert.equal(valid.provider, 'gateway');
+  assert.equal(valid.endpoint, 'https://api.yuangu.dpdns.org');
+  assert.equal(valid.model, 'Qwen/Qwen3.5-35B-A3B');
+  assert.equal(f.api.gatewayEndpoint('https://api.yuangu.dpdns.org/v1/'), 'https://api.yuangu.dpdns.org');
+  assert.throws(() => f.api.validate({ ...gatewayConfig, apiKey: '' }), /网关密钥/);
+  assert.throws(() => f.api.validate({ ...gatewayConfig, model: 'bad model!' }), /模型名称格式/);
+  assert.throws(() => f.api.validate({ ...gatewayConfig, endpoint: 'https://api.yuangu.dpdns.org/?key=secret' }), /密钥参数/);
+  // 旧配置没有 provider 时仍默认走 Google，不影响已有用户。
+  assert.equal(f.api.getConfig().provider, 'google');
+});
+test('帧分批：6 张一批，48 帧分 8 批；OpenAI 文本解析支持字符串与数组', () => {
+  const f = fixture();
+  const lens = [];
+  for (const batch of f.api.frameBatches([1, 2, 3, 4, 5, 6, 7], 6)) lens.push(batch.length);
+  assert.deepEqual(lens, [6, 1]);
+  assert.equal(f.api.frameBatches(Array.from({ length: 48 }, (_, i) => i)).length, 8);
+  assert.equal(f.api.frameBatches([]).length, 0);
+  assert.equal(f.api.gatewayResponseText(openAiReply('画面描述')), '画面描述');
+  assert.equal(f.api.gatewayResponseText({ choices: [{ message: { content: [{ type: 'text', text: '第一' }, { type: 'text', text: '第二' }] }, finish_reason: 'stop' }] }), '第一第二');
+  assert.throws(() => f.api.gatewayResponseText(openAiReply('')), /没有返回/);
+  assert.throws(() => f.api.gatewayResponseText({ choices: [{ message: { content: '一半' }, finish_reason: 'length' }] }), /截断/);
+});
+test('网关解析：抽帧发给 /v1/chat/completions，Bearer 密钥，上下文只写仅画面观察', async () => {
+  const f = fixture({ config: gatewayConfig, fetch: (row, response) => response(openAiReply('0:01 有人走进房间，0:03 拿起水杯。')) });
+  const message = f.message({ dataUrl: 'data:video/mp4;base64,AQID', mime: 'video/mp4' });
+  await f.api.analyzeMessage(f.chat, message);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].url, 'https://api.yuangu.dpdns.org/v1/chat/completions');
+  assert.equal(f.requests[0].request.headers.Authorization, 'Bearer gw-test-key');
+  assert.equal(f.requests[0].body.model, 'Qwen/Qwen3.5-35B-A3B');
+  const parts = f.requests[0].body.messages[0].content;
+  assert.equal(parts.filter(p => p.type === 'image_url').length, 2);
+  assert.ok(parts.every(p => p.type !== 'image_url' || p.image_url.url.startsWith('data:image/jpeg;base64,')));
+  assert.match(message.video.analysis.text, /走进房间/);
+  assert.equal(message.video.analysis.provider, 'gateway');
+  assert.equal(message.video.analysis.sampled, 2);
+  assert.match(f.api.content(message), /仅画面采样，无音轨/);
+  assert.ok(!JSON.stringify(f.writes).includes('data:video'));
+});
+test('网关主模型 502 时换 122B 重试一次；401 不重试直接报错', async () => {
+  let calls = 0;
+  const f = fixture({ config: gatewayConfig, fetch: (row, response) => {
+    calls++;
+    if (row.body.model === 'Qwen/Qwen3.5-35B-A3B') return response({ error: { message: 'bad gateway' } }, 502);
+    return response(openAiReply('备用模型看到的画面。'));
+  } });
+  const message = f.message({ dataUrl: 'data:video/mp4;base64,AQID', mime: 'video/mp4' });
+  await f.api.analyzeMessage(f.chat, message);
+  assert.equal(calls, 2);
+  assert.equal(f.requests[1].body.model, 'Qwen/Qwen3.5-122B-A10B');
+  assert.match(message.video.analysis.text, /备用模型/);
+
+  const g = fixture({ config: gatewayConfig, fetch: (row, response) => response({ error: { message: 'invalid key' } }, 401) });
+  const denied = g.message({ dataUrl: 'data:video/mp4;base64,AQID', mime: 'video/mp4' });
+  await assert.rejects(g.api.analyzeMessage(g.chat, denied), /401/);
+  assert.equal(g.requests.length, 1);
+  assert.equal(denied.video.analysis, undefined);
+  assert.match(g.api.content(denied), /不能声称已经看过/);
+});
+test('网关多批描述会汇总成一段；单批不调汇总', async () => {
+  // 28 秒视频约 14 帧 → 3 批（6/6/2）→ 3 次描述 + 1 次汇总。
+  const seen = [];
+  const f = fixture({ config: gatewayConfig, videoDuration: 28, fetch: (row, response) => {
+    seen.push(row.body);
+    const isSummary = typeof row.body.messages[0].content === 'string' && row.body.messages[0].content.includes('合并成一段');
+    return response(openAiReply(isSummary ? '汇总后的完整视频记录。' : `第 ${seen.length} 批画面描述。`));
+  } });
+  const message = f.message({ dataUrl: 'data:video/mp4;base64,AQID', mime: 'video/mp4' });
+  await f.api.analyzeMessage(f.chat, message);
+  assert.equal(message.video.analysis.sampled, 14);
+  assert.equal(seen.length, 4);
+  assert.equal(seen.filter(b => b.messages[0].content.some?.(p => p.type === 'image_url')).length, 3);
+  assert.match(seen[3].messages[0].content, /合并成一段/);
+  assert.match(message.video.analysis.text, /汇总后的完整视频记录/);
+  // 4 秒视频只有 2 帧，单批，不汇总。
+  const g = fixture({ config: gatewayConfig, fetch: (row, response) => response(openAiReply('单批画面描述。')) });
+  const short = g.message({ dataUrl: 'data:video/mp4;base64,AQID', mime: 'video/mp4' });
+  await g.api.analyzeMessage(g.chat, short);
+  assert.equal(g.requests.length, 1);
+  assert.match(short.video.analysis.text, /单批画面描述/);
 });
