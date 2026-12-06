@@ -5,6 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 function fixture(options = {}) {
   const requests = [], writes = [], events = [], records = new Map(), listeners = {}, hooks = {};
+  const confirms = [], sharedDeletes = [], attachmentDeletes = [];
+  let confirmResult = true, sharedDeleteCancelled = false;
   const chat = { id: 'a', history: [], settings: {} };
   const state = { activeChatId: 'a', chats: { a: chat }, apiConfig: { videoUnderstanding: { endpoint: 'https://generativelanguage.googleapis.com/v1beta', apiKey: 'private-test-key', model: 'models/test-video' } } };
   const response = (data, status = 200, headers) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
@@ -17,6 +19,7 @@ function fixture(options = {}) {
     },
     db: { chats: { hook(name, callback) { hooks[name] = callback; }, async put(value) { writes.push(structuredClone(value)); }, async toArray() { return Object.values(state.chats); }, async bulkGet(ids) { return ids.map(id => state.chats[id]); } }, videoAttachments: {
       async get(id) { return records.get(id); }, async toArray() { return [...records.values()]; },
+      async delete(id) { attachmentDeletes.push(id); records.delete(id); },
       async bulkPut(rows) { rows.forEach(row => records.set(row.id, row)); },
       toCollection() { return { async primaryKeys() { return [...records.keys()]; } }; },
       async bulkDelete(ids) { ids.forEach(id => records.delete(id)); }
@@ -28,10 +31,73 @@ function fixture(options = {}) {
       return response({ candidates: [{ content: { parts: [{ text: '蓝色 FIRST，然后红色 SECOND，最后绿色 THIRD。有提示音。' }] }, finishReason: 'STOP' }] });
     }
   };
+  // Stand-ins for the shared delete path (modules/message-actions.js) and the
+  // global confirm modal (modules/ui-modals.js): the card confirm runs first,
+  // then the shared delete runs its own confirm and persists the chat.
+  sandbox.showCustomConfirm = async (title, message, opts) => { confirms.push({ title, message, options: opts }); return confirmResult; };
+  sandbox.window.showCustomConfirm = sandbox.showCustomConfirm;
+  sandbox.window.deleteChatMessages = async (timestamps, erase) => {
+    sharedDeletes.push({ timestamps: [...timestamps], erase });
+    if (sharedDeleteCancelled) return;
+    const targets = new Set(timestamps);
+    chat.history = chat.history.filter(m => !targets.has(m.timestamp));
+    await sandbox.db.chats.put(chat);
+  };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../modules/media/video-messages.js'), 'utf8'), sandbox);
   const api = sandbox.window.ChatVideo;
   function message(extra = {}) { const msg = { role: 'user', type: 'video_message', timestamp: chat.history.length + 1, video: { mediaId: 'media-' + chat.history.length, mode: 'full', name: '视频' }, content: '[待解析]' }; chat.history.push(msg); records.set(msg.video.mediaId, { id: msg.video.mediaId, chatId: 'a', url: 'https://cdn.example/video.mp4', ...extra }); return msg; }
-  return { api, sandbox, state, chat, requests, writes, records, events, message, response, hooks, initialize: () => listeners.DOMContentLoaded.forEach(callback => callback()) };
+  return { api, sandbox, state, chat, requests, writes, records, events, message, response, hooks, confirms, sharedDeletes, attachmentDeletes,
+    setConfirmResult(value) { confirmResult = value; }, setSharedDeleteCancelled(value) { sharedDeleteCancelled = value; },
+    initialize: () => listeners.DOMContentLoaded.forEach(callback => callback()) };
+}
+function fakeElement(tagName, attrs = {}) {
+  const classes = new Set((attrs.class || '').split(/\s+/).filter(Boolean));
+  const el = {
+    tagName: tagName.toUpperCase(), children: [], parent: null, attributes: attrs, _text: '',
+    classList: { contains: name => classes.has(name), toggle: (name, force) => { if (force === undefined) force = !classes.has(name); force ? classes.add(name) : classes.delete(name); } },
+    get textContent() { return this._text + this.children.map(child => child.textContent).join(''); },
+    set textContent(value) { this._text = String(value); this.children = []; },
+    isConnected: true, onclick: null,
+    getAttribute: name => el.attributes[name] ?? null,
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; },
+    querySelectorAll(selector) {
+      const out = [];
+      const walk = node => { for (const child of node.children) { if (matchesSelector(child, selector)) out.push(child); walk(child); } };
+      walk(this);
+      return out;
+    },
+    click(event = {}) { return this.onclick?.({ stopPropagation() {}, ...event }); }
+  };
+  return el;
+}
+function matchesSelector(el, selector) {
+  if (selector.startsWith('.')) return el.classList.contains(selector.slice(1));
+  const attr = selector.match(/^\[([a-z-]+)(?:=([^\]]+))?\]$/);
+  if (attr) { const value = el.attributes[attr[1]]; return attr[2] === undefined ? value !== undefined : value === attr[2]; }
+  return el.tagName.toLowerCase() === selector.toLowerCase();
+}
+// Minimal parser for the fixed renderCard markup: nested tags, self-closing
+// tags (svg shapes) and text nodes. Only what bindCard queries is supported.
+function parseCard(html) {
+  const root = fakeElement('div');
+  const stack = [root];
+  const token = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:\s+[a-zA-Z-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g;
+  let match;
+  while ((match = token.exec(html))) {
+    if (match[5] !== undefined) { stack.at(-1)._text += match[5]; continue; }
+    if (match[1] === '/') { stack.pop(); continue; }
+    const attrs = {};
+    for (const [, name, value] of match[3].matchAll(/([a-zA-Z-]+)(?:="([^"]*)")?/g)) attrs[name] = value ?? '';
+    const el = fakeElement(match[2], attrs);
+    el.parent = stack.at(-1); stack.at(-1).children.push(el);
+    if (!match[4]) stack.push(el);
+  }
+  return root;
+}
+function renderBubble(f, message) {
+  const bubble = parseCard(f.api.renderCard(message));
+  f.api.bindCard(bubble, f.chat, message);
+  return bubble;
 }
 test('配置必须独立选择模型，地址归一化不泄露密钥', () => {
   const f = fixture();
@@ -160,4 +226,65 @@ test('仅删除视频引用时安排媒体清理，普通聊天和解析保存�
   assert.equal(scheduled, 1);
   f.hooks.deleting('a', f.chat, transaction);
   assert.equal(scheduled, 2);
+});
+test('视频卡片自带删除入口：操作区红字按钮与海报右上角 ×，确认后彻底删除并清附件', async () => {
+  const f = fixture(); const message = f.message();
+  const bubble = renderBubble(f, message);
+  const buttons = bubble.querySelectorAll('[data-cv-action=delete]');
+  assert.equal(buttons.length, 2);
+  assert.equal(buttons.find(b => b.tagName === 'BUTTON' && b.textContent.trim() === '删除视频')?.getAttribute('aria-label'), null);
+  assert.equal(bubble.querySelector('.cv-card-delete')?.getAttribute('aria-label'), '删除视频');
+  assert.match(f.api.renderCard(message), /删除视频/);
+  await buttons.find(b => b.textContent.trim() === '删除视频').click();
+  assert.equal(f.confirms.length, 1);
+  assert.equal(f.confirms[0].title, '删除视频');
+  assert.match(f.confirms[0].message, /视频文件都会一起删除|无法恢复/);
+  assert.equal(f.confirms[0].options.confirmButtonClass, 'btn-danger');
+  assert.deepEqual(f.sharedDeletes, [{ timestamps: [message.timestamp], erase: true }]);
+  assert.equal(f.chat.history.includes(message), false);
+  assert.deepEqual(f.attachmentDeletes, [message.video.mediaId]);
+  assert.equal(f.records.has(message.video.mediaId), false);
+});
+test('海报右上角 × 同样触发删除', async () => {
+  const f = fixture(); const message = f.message();
+  const bubble = renderBubble(f, message);
+  await bubble.querySelector('.cv-card-delete').click();
+  assert.equal(f.confirms[0].title, '删除视频');
+  assert.equal(f.chat.history.includes(message), false);
+  assert.deepEqual(f.attachmentDeletes, [message.video.mediaId]);
+});
+test('删除确认框点取消时消息与附件都不动', async () => {
+  const f = fixture(); const message = f.message();
+  f.setConfirmResult(false);
+  const bubble = renderBubble(f, message);
+  await bubble.querySelectorAll('[data-cv-action=delete]')[1].click();
+  assert.equal(f.confirms.length, 1);
+  assert.equal(f.sharedDeletes.length, 0);
+  assert.equal(f.chat.history.includes(message), true);
+  assert.equal(f.attachmentDeletes.length, 0);
+  assert.equal(f.records.has(message.video.mediaId), true);
+});
+test('共享删除被取消时不删附件', async () => {
+  const f = fixture(); const message = f.message();
+  f.setSharedDeleteCancelled(true);
+  const bubble = renderBubble(f, message);
+  await bubble.querySelectorAll('[data-cv-action=delete]')[1].click();
+  assert.equal(f.confirms.length, 1);
+  assert.deepEqual(f.sharedDeletes, [{ timestamps: [message.timestamp], erase: true }]);
+  assert.equal(f.chat.history.includes(message), true);
+  assert.equal(f.attachmentDeletes.length, 0);
+  assert.equal(f.records.has(message.video.mediaId), true);
+});
+test('删除正在解析的视频先取消解析任务，再删消息与附件', async () => {
+  const f = fixture({ fetch: (row, response) => new Promise((resolve, reject) => {
+    row.request.signal?.addEventListener('abort', () => reject(new DOMException('已取消', 'AbortError')));
+  }) });
+  const message = f.message();
+  const analyzing = f.api.analyzeMessage(f.chat, message);
+  await new Promise(resolve => setImmediate(resolve));
+  const bubble = renderBubble(f, message);
+  await bubble.querySelectorAll('[data-cv-action=delete]')[1].click();
+  await assert.rejects(analyzing, /已取消视频解析/);
+  assert.equal(f.chat.history.includes(message), false);
+  assert.deepEqual(f.attachmentDeletes, [message.video.mediaId]);
 });

@@ -488,7 +488,7 @@
   function renderCard(message) {
     const v = message.video;
     const poster = /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(v.poster || '') ? v.poster : '';
-    return `<div class="cv-card"><div class="cv-card-poster" style="${poster ? `background-image:url('${poster}')` : ''}"><button class="cv-card-open" aria-label="播放视频">${icon}<span>${v.duration ? time(v.duration) : '视频'}</span></button>${v.livePhoto ? '<span class="cv-live-badge">实况</span>' : ''}</div><div class="cv-card-body"><strong>${esc(v.name || '视频')}</strong><div class="cv-card-meta">${v.livePhoto ? '实况照片' : (v.mode === 'frames' ? '仅画面' : '画面与声音')}${v.size ? ' · ' + size(v.size) : ''}</div><div class="cv-card-status" aria-live="polite">${esc(v.analysis ? '已解析' : (v.status || '待解析'))}</div><div class="cv-card-actions"><button data-cv-action="analyze">${v.analysis ? '查看解析' : '解析视频'}</button><button data-cv-action="settings" aria-label="视频理解设置">设置</button></div></div></div>`;
+    return `<div class="cv-card"><div class="cv-card-poster" style="${poster ? `background-image:url('${poster}')` : ''}"><button class="cv-card-open" aria-label="播放视频">${icon}<span>${v.duration ? time(v.duration) : '视频'}</span></button><button class="cv-card-delete" data-cv-action="delete" aria-label="删除视频">×</button>${v.livePhoto ? '<span class="cv-live-badge">实况</span>' : ''}</div><div class="cv-card-body"><strong>${esc(v.name || '视频')}</strong><div class="cv-card-meta">${v.livePhoto ? '实况照片' : (v.mode === 'frames' ? '仅画面' : '画面与声音')}${v.size ? ' · ' + size(v.size) : ''}</div><div class="cv-card-status" aria-live="polite">${esc(v.analysis ? '已解析' : (v.status || '待解析'))}</div><div class="cv-card-actions"><button data-cv-action="analyze">${v.analysis ? '查看解析' : '解析视频'}</button><button data-cv-action="delete">删除视频</button><button data-cv-action="settings" aria-label="视频理解设置">设置</button></div></div></div>`;
   }
   function bindCard(bubble, chat, message) {
     const status = bubble.querySelector('.cv-card-status');
@@ -511,6 +511,23 @@
     };
     bubble.querySelector('[data-cv-action=settings]').onclick = event => { event.stopPropagation(); openSettings(); };
     bubble.querySelector('[data-cv-action=analyze]').onclick = event => { event.stopPropagation(); openAnalysis(chat, message); };
+    // One-tap delete, like image/file messages: confirm once here (message + local
+    // video file), then reuse the shared delete path, which confirms again and
+    // persists the chat. The attachment row is deleted explicitly afterwards so
+    // no orphan file is left behind for prune() to clean up later.
+    const deleteVideo = async event => {
+      event.stopPropagation();
+      const mediaId = message.video?.mediaId;
+      const confirmed = await showCustomConfirm('删除视频', '确定要删除这条视频消息吗？视频消息和本机保存的视频文件都会一起删除，无法恢复。', { confirmButtonClass: 'btn-danger', confirmText: '确认删除' });
+      if (!confirmed) return;
+      // Stop an in-flight analysis first so it cannot write back to a deleted message.
+      jobs.get(`${chat.id}:${message.timestamp}`)?.controller.abort();
+      if (typeof window.deleteChatMessages === 'function') await window.deleteChatMessages([message.timestamp], true);
+      // If the user cancelled the shared delete confirm, the message is still here.
+      if (chat.history.some(m => m.timestamp === message.timestamp)) return;
+      if (mediaId) { try { await db.videoAttachments.delete(mediaId); } catch (_) { /* prune() clears the orphan on the next chat write. */ } }
+    };
+    bubble.querySelectorAll('[data-cv-action=delete]').forEach(button => { button.onclick = deleteVideo; });
   }
   function openAnalysis(chat, message) {
     const view = panel('视频理解', message.video.name, `<div class="cv-analysis-text"></div><div class="cv-label">解析方式</div>${modeOptions(message.video.mode)}<label class="cv-field">重新查看的片段（选填）<input name="segment" placeholder="例如 00:10–00:30，留空查看整段" spellcheck="false"></label>`, '<button class="cv-secondary" data-stop>停止解析</button><button class="cv-primary" data-retry>解析 / 重新解析</button>');
