@@ -397,3 +397,36 @@ test('网关多批描述会汇总成一段；单批不调汇总', async () => {
   assert.equal(g.requests.length, 1);
   assert.match(short.video.analysis.text, /单批画面描述/);
 });
+
+const pgbridgeConfig = { provider: 'pgbridge', endpoint: 'https://aistudio-pg-bridge-7xv7.onrender.com', apiKey: 'pg-test-key', model: 'gemini-3.8-flash', mode: 'frames' };
+test('PG 桥配置校验：地址归一化去掉 /v1/chat/completions，默认模型 gemini-3.8-flash', () => {
+  const f = fixture();
+  const valid = f.api.validate({ ...pgbridgeConfig, endpoint: 'https://aistudio-pg-bridge-7xv7.onrender.com/v1/chat/completions' });
+  assert.equal(valid.provider, 'pgbridge');
+  assert.equal(valid.endpoint, 'https://aistudio-pg-bridge-7xv7.onrender.com');
+  assert.equal(valid.model, 'gemini-3.8-flash');
+  assert.equal(f.api.PGBRIDGE_DEFAULT_ENDPOINT, 'https://aistudio-pg-bridge-7xv7.onrender.com');
+  assert.equal(f.api.PGBRIDGE_DEFAULT_MODEL, 'gemini-3.8-flash');
+  assert.throws(() => f.api.validate({ ...pgbridgeConfig, apiKey: '' }), /PG 桥密钥/);
+});
+test('PG 桥解析：走同一条抽帧路，403 同模型重试一次、不换 Qwen；401 不重试', async () => {
+  let calls = 0;
+  const f = fixture({ config: pgbridgeConfig, fetch: (row, response) => {
+    calls++;
+    if (calls === 1) return response({ error: { code: 403, message: 'The caller does not have permission', status: 'PERMISSION_DENIED' } }, 403);
+    return response(openAiReply('PG 桥看到一只猫。'));
+  } });
+  const message = f.message({ dataUrl: 'data:video/mp4;base64,AQID', mime: 'video/mp4' });
+  await f.api.analyzeMessage(f.chat, message);
+  assert.equal(calls, 2);
+  assert.equal(f.requests[0].url, 'https://aistudio-pg-bridge-7xv7.onrender.com/v1/chat/completions');
+  assert.equal(f.requests[0].request.headers.Authorization, 'Bearer pg-test-key');
+  assert.equal(f.requests[1].body.model, 'gemini-3.8-flash');
+  assert.equal(message.video.analysis.provider, 'pgbridge');
+  assert.match(message.video.analysis.text, /看到一只猫/);
+
+  const g = fixture({ config: pgbridgeConfig, fetch: (row, response) => response({ error: { message: 'invalid key' } }, 401) });
+  const denied = g.message({ dataUrl: 'data:video/mp4;base64,AQID', mime: 'video/mp4' });
+  await assert.rejects(g.api.analyzeMessage(g.chat, denied), /401/);
+  assert.equal(g.requests.length, 1);
+});

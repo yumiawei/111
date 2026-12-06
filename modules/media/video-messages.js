@@ -7,6 +7,14 @@
   const GATEWAY_DEFAULT_ENDPOINT = 'https://api.yuangu.dpdns.org';
   const GATEWAY_DEFAULT_MODEL = 'Qwen/Qwen3.5-35B-A3B';
   const GATEWAY_FALLBACK_MODEL = 'Qwen/Qwen3.5-122B-A10B';
+  // PG 桥（aistudio-pg-bridge）也是 OpenAI 兼容地址，走同一条抽帧路。
+  // 实测（2026-12-06，用桥密钥调 /v1/chat/completions，base64 帧图）：
+  // gemini-4-argon 文本与图片均 403 PERMISSION_DENIED（含防外审截断-前缀），
+  // gemini-3.5-flash-lite 图片 403，gemini-3.8-flash 图片 200 且描述正确。
+  // 桥按请求在多个 Google 账号间轮换，同一模型偶发 403，故 pgbridge 失败时
+  // 同模型重试一次，不换 Qwen 备用模型（桥上没有 Qwen 模型）。
+  const PGBRIDGE_DEFAULT_ENDPOINT = 'https://aistudio-pg-bridge-7xv7.onrender.com';
+  const PGBRIDGE_DEFAULT_MODEL = 'gemini-3.8-flash';
   // 每批帧数：网关一次收太多图会变慢或失败，先按 6 张一批描述再汇总；
   // 实测值见 tests/video-messages.test.js 与提交记录。
   const GATEWAY_FRAMES_PER_BATCH = 6;
@@ -32,13 +40,14 @@
   }
   function validate(config, needsModel = true) {
     const provider = config.provider || 'google';
-    if (provider === 'gateway') {
+    if (provider === 'gateway' || provider === 'pgbridge') {
       const base = gatewayEndpoint(config.endpoint);
-      if (!config.apiKey?.trim()) throw new Error('请先填写网关密钥（聚合网关的密钥）。');
-      if (needsModel && !config.model?.trim()) throw new Error('请先选择或填写网关模型，不会使用聊天模型代替。');
+      const keyWord = provider === 'pgbridge' ? 'PG 桥密钥' : '网关密钥（聚合网关的密钥）';
+      if (!config.apiKey?.trim()) throw new Error(`请先填写${keyWord}。`);
+      if (needsModel && !config.model?.trim()) throw new Error('请先选择或填写视频理解模型，不会使用聊天模型代替。');
       const model = String(config.model || '').trim();
       if (needsModel && !/^[A-Za-z0-9][A-Za-z0-9._/@:-]*$/.test(model)) throw new Error('模型名称格式无效，请重新填写。');
-      return { ...config, provider: 'gateway', endpoint: base, apiKey: config.apiKey.trim(), model };
+      return { ...config, provider, endpoint: base, apiKey: config.apiKey.trim(), model };
     }
     endpoint(config.endpoint);
     if (!config.apiKey?.trim()) throw new Error('请先填写视频理解 API 密钥。');
@@ -233,12 +242,13 @@
   }
   async function gatewayChat(config, payload, signal) {
     aborted(signal);
+    const label = config.provider === 'pgbridge' ? 'PG 桥返回' : '网关返回';
     const response = await fetch(config.endpoint + '/v1/chat/completions', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
       body: JSON.stringify(payload), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180000)]) : AbortSignal.timeout(180000)
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(`网关返回 ${response.status}：${data.error?.message || data.error || '请求未成功，请检查网关地址、密钥与模型。'}`);
+    if (!response.ok) throw new Error(`${label} ${response.status}：${data.error?.message || data.error || '请求未成功，请检查地址、密钥与模型。'}`);
     return data;
   }
   async function gatewayCallWithFallback(config, payload, signal) {
@@ -246,8 +256,14 @@
       return gatewayResponseText(await gatewayChat(config, { ...payload, model: config.model }, signal));
     } catch (error) {
       aborted(signal);
+      if (config.provider === 'pgbridge') {
+        // pg 桥按请求在多个 Google 账号间轮换，同一模型偶发 403，重试一次同模型；
+        // 401 是密钥错，重试无用；已重试过则直接报错。不换 Qwen 备用模型。
+        if (/返回 401/.test(error.message) || config._pgRetried) throw error;
+        return gatewayResponseText(await gatewayChat({ ...config, _pgRetried: true }, { ...payload, model: config.model }, signal));
+      }
       // 鉴权失败换模型也没用，直接报出；其他失败（502/超时/断连）换备用模型重试一次。
-      if (/网关返回 40[13]/.test(error.message) || config.model === GATEWAY_FALLBACK_MODEL) throw error;
+      if (/返回 40[13]/.test(error.message) || config.model === GATEWAY_FALLBACK_MODEL) throw error;
       return gatewayResponseText(await gatewayChat({ ...config, model: GATEWAY_FALLBACK_MODEL }, { ...payload, model: GATEWAY_FALLBACK_MODEL }, signal));
     }
   }
@@ -347,6 +363,12 @@
         else { status('正在汇总画面描述…'); text = await gatewaySummarize(config, parts, signal); }
         return { text, duration: info.duration, sampled: info.frames.length, framesOnly: true };
       }
+    },
+    pgbridge: {
+      async analyze(media, mode, config, signal, status, range = null) {
+        // 与聚合网关同一条 OpenAI 兼容抽帧路，只是地址/模型/重试策略不同（见顶部实测注释）。
+        return providers.gateway.analyze(media, mode, config, signal, status, range);
+      }
     }
   };
   function content(message) {
@@ -443,27 +465,38 @@
   }
   async function openSettings() {
     const config = getConfig();
-    const view = panel('视频理解', 'Google Gemini 或聚合网关 · 独立于聊天模型', `<div class="cv-info">先配置视频理解模型，再发送视频。由它理解内容，由当前聊天角色回应。</div><div class="cv-label">解析渠道</div><div class="cv-provider-options"><button type="button" data-provider="google" aria-pressed="${config.provider !== 'gateway'}"><strong>Google Gemini</strong><span>原生视频接口，画面与声音</span></button><button type="button" data-provider="gateway" aria-pressed="${config.provider === 'gateway'}"><strong>聚合网关</strong><span>OpenAI 兼容，仅画面采样</span></button></div><label class="cv-field">API 地址<input name="endpoint" type="url" value="${esc(config.endpoint)}" placeholder="${DEFAULT_ENDPOINT}" spellcheck="false"></label><label class="cv-field">API 密钥<input name="apiKey" type="password" value="${esc(config.apiKey)}" autocomplete="off" placeholder="填写自己的 Google API 密钥"></label><div class="cv-field"><label for="cv-model">视频理解模型 <span class="cv-required">必填</span></label><div class="cv-model-row"><input id="cv-model" name="model" value="${esc(config.model)}" placeholder="选择或手动填写模型" spellcheck="false"><button class="cv-secondary" data-fetch>拉取模型</button></div><small data-model-hint>需支持视频输入。实测可用：gemini-3.5-flash-lite；不会替你自动选择。</small></div><div class="cv-model-browser" hidden><input type="search" aria-label="搜索视频模型" placeholder="搜索模型名称"><div class="cv-model-list" role="list" aria-label="模型列表"></div></div><div data-mode-block><div class="cv-label">默认解析方式</div>${modeOptions(config.mode)}</div><div class="cv-settings-note" data-provider-note>视频会发送给你配置的 Google 服务。仅画面最多采样 48 张，快速动作可能遗漏。</div>`, '<button class="cv-secondary" data-test>测试连接</button><button class="cv-primary" data-save>保存配置</button>');
+    const view = panel('视频理解', 'Google Gemini、聚合网关或 PG 桥 · 独立于聊天模型', `<div class="cv-info">先配置视频理解模型，再发送视频。由它理解内容，由当前聊天角色回应。</div><div class="cv-label">解析渠道</div><div class="cv-provider-options"><button type="button" data-provider="google" aria-pressed="${config.provider === 'google'}"><strong>Google Gemini</strong><span>原生视频接口，画面与声音</span></button><button type="button" data-provider="gateway" aria-pressed="${config.provider === 'gateway'}"><strong>聚合网关</strong><span>OpenAI 兼容，仅画面采样</span></button><button type="button" data-provider="pgbridge" aria-pressed="${config.provider === 'pgbridge'}"><strong>PG 桥</strong><span>OpenAI 兼容，仅画面采样</span></button></div><label class="cv-field">API 地址<input name="endpoint" type="url" value="${esc(config.endpoint)}" placeholder="${DEFAULT_ENDPOINT}" spellcheck="false"></label><label class="cv-field">API 密钥<input name="apiKey" type="password" value="${esc(config.apiKey)}" autocomplete="off" placeholder="填写自己的 Google API 密钥"></label><div class="cv-field"><label for="cv-model">视频理解模型 <span class="cv-required">必填</span></label><div class="cv-model-row"><input id="cv-model" name="model" value="${esc(config.model)}" placeholder="选择或手动填写模型" spellcheck="false"><button class="cv-secondary" data-fetch>拉取模型</button></div><small data-model-hint>需支持视频输入。实测可用：gemini-3.5-flash-lite；不会替你自动选择。</small></div><div class="cv-model-browser" hidden><input type="search" aria-label="搜索视频模型" placeholder="搜索模型名称"><div class="cv-model-list" role="list" aria-label="模型列表"></div></div><div data-mode-block><div class="cv-label">默认解析方式</div>${modeOptions(config.mode)}</div><div class="cv-settings-note" data-provider-note>视频会发送给你配置的 Google 服务。仅画面最多采样 48 张，快速动作可能遗漏。</div>`, '<button class="cv-secondary" data-test>测试连接</button><button class="cv-primary" data-save>保存配置</button>');
     const mode = bindModes(view, config.mode);
-    let provider = config.provider === 'gateway' ? 'gateway' : 'google';
+    let provider = ['google', 'gateway', 'pgbridge'].includes(config.provider) ? config.provider : 'google';
     const applyProvider = next => {
       provider = next;
       view.overlay.querySelectorAll('[data-provider]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.provider === provider)));
       const endpointInput = view.find('[name=endpoint]'), keyInput = view.find('[name=apiKey]'), modelInput = view.find('[name=model]');
       const hint = view.find('[data-model-hint]'), note = view.find('[data-provider-note]');
       if (provider === 'gateway') {
-        if (!endpointInput.value.trim() || endpointInput.value.trim() === DEFAULT_ENDPOINT || endpointInput.value.trim().replace(/\/$/, '') === 'https://generativelanguage.googleapis.com') endpointInput.value = GATEWAY_DEFAULT_ENDPOINT;
+        if (!endpointInput.value.trim() || endpointInput.value.trim() === DEFAULT_ENDPOINT || endpointInput.value.trim().replace(/\/$/, '') === 'https://generativelanguage.googleapis.com' || endpointInput.value.trim().replace(/\/$/, '') === PGBRIDGE_DEFAULT_ENDPOINT) endpointInput.value = GATEWAY_DEFAULT_ENDPOINT;
         endpointInput.placeholder = GATEWAY_DEFAULT_ENDPOINT;
         keyInput.placeholder = '填写网关密钥（聚合网关的密钥，只存本机）';
-        if (!modelInput.value.trim() || modelInput.value.trim() === 'gemini-3.5-flash-lite') modelInput.value = GATEWAY_DEFAULT_MODEL;
+        if (!modelInput.value.trim() || modelInput.value.trim() === 'gemini-3.5-flash-lite' || modelInput.value.trim() === PGBRIDGE_DEFAULT_MODEL) modelInput.value = GATEWAY_DEFAULT_MODEL;
         modelInput.placeholder = GATEWAY_DEFAULT_MODEL;
         hint.textContent = '需支持看图。默认 Qwen/Qwen3.5-35B-A3B，失败自动换 122B；不会替你自动选择。';
         note.textContent = '网关只看画面：本地抽帧、最多采样 48 张（6 张一批描述再汇总），无声音与对白；密钥只存在本机，不会上传到仓库。';
         view.find('[data-fetch]').hidden = true;
         view.find('.cv-model-browser').hidden = true;
         view.find('[data-mode-block]').hidden = true;
+      } else if (provider === 'pgbridge') {
+        if (!endpointInput.value.trim() || endpointInput.value.trim() === DEFAULT_ENDPOINT || endpointInput.value.trim().replace(/\/$/, '') === 'https://generativelanguage.googleapis.com' || endpointInput.value.trim().replace(/\/$/, '') === GATEWAY_DEFAULT_ENDPOINT) endpointInput.value = PGBRIDGE_DEFAULT_ENDPOINT;
+        endpointInput.placeholder = PGBRIDGE_DEFAULT_ENDPOINT;
+        keyInput.placeholder = '填写 PG 桥密钥（只存本机）';
+        if (!modelInput.value.trim() || modelInput.value.trim() === 'gemini-3.5-flash-lite' || modelInput.value.trim() === GATEWAY_DEFAULT_MODEL) modelInput.value = PGBRIDGE_DEFAULT_MODEL;
+        modelInput.placeholder = PGBRIDGE_DEFAULT_MODEL;
+        hint.textContent = '需支持看图。默认 gemini-3.8-flash（实测可用；argon 在此密钥下会 403）；失败会同模型重试一次。';
+        note.textContent = 'PG 桥只看画面：本地抽帧、最多采样 48 张（6 张一批描述再汇总），无声音与对白；密钥只存在本机，不会上传到仓库。';
+        view.find('[data-fetch]').hidden = true;
+        view.find('.cv-model-browser').hidden = true;
+        view.find('[data-mode-block]').hidden = true;
       } else {
-        if (!endpointInput.value.trim() || endpointInput.value.trim() === GATEWAY_DEFAULT_ENDPOINT) endpointInput.value = DEFAULT_ENDPOINT;
+        if (!endpointInput.value.trim() || endpointInput.value.trim() === GATEWAY_DEFAULT_ENDPOINT || endpointInput.value.trim() === PGBRIDGE_DEFAULT_ENDPOINT) endpointInput.value = DEFAULT_ENDPOINT;
         endpointInput.placeholder = DEFAULT_ENDPOINT;
         keyInput.placeholder = '填写自己的 Google API 密钥';
         if (!modelInput.value.trim() || modelInput.value.trim() === GATEWAY_DEFAULT_MODEL) modelInput.value = 'gemini-3.5-flash-lite';
@@ -494,6 +527,7 @@
       const button = view.find('[data-fetch]'); button.disabled = true; const input = read(); view.notice('正在拉取可用模型…');
       try {
         if (input.provider === 'gateway') { view.notice('网关模型请手动填写，例如 Qwen/Qwen3.5-35B-A3B。'); return; }
+        if (input.provider === 'pgbridge') { view.notice('PG 桥模型请手动填写，例如 gemini-3.8-flash。'); return; }
         models = await fetchModels(input, view.signal);
         if (read().endpoint !== input.endpoint || read().apiKey !== input.apiKey) throw new Error('地址或密钥已变化，请重新拉取。');
         if (!view.overlay.isConnected) return;
@@ -504,7 +538,7 @@
       const button = view.find('[data-test]'); button.disabled = true; const input = read(); view.notice('正在测试模型调用…');
       try {
         const valid = validate(input);
-        if (valid.provider === 'gateway') {
+        if (valid.provider === 'gateway' || valid.provider === 'pgbridge') {
           const text = gatewayResponseText(await gatewayChat(valid, { model: valid.model, messages: [{ role: 'user', content: 'Reply only OK.' }], max_tokens: 10 }, view.signal));
           if (!/OK/i.test(text)) throw new Error('网关返回了内容，但不是预期的 OK。');
         } else {
@@ -530,7 +564,7 @@
   async function openComposer() {
     const chat = state.chats[state.activeChatId]; if (!chat) return;
     try { validate(getConfig()); } catch (_) { return openSettings(); }
-    const view = panel('发送视频', '把这一刻，分享给对方', `<div class="cv-source-tabs"><button aria-pressed="true" data-source="local">本地视频</button><button aria-pressed="false" data-source="url">视频 URL</button></div><div data-local><input type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden><button class="cv-dropzone" data-pick><span class="cv-upload-icon" aria-hidden="true">${icon}</span><strong>选择一段视频</strong><span>MP4 / WebM · 最多 50 MB、5 分钟</span></button></div><div data-url hidden><label class="cv-field">视频直链<input type="url" name="videoUrl" placeholder="https://example.com/video.mp4" spellcheck="false"></label><p class="cv-settings-note">填写视频文件地址，分享页面无法直接解析。${getConfig().provider === 'gateway' ? '直链视频由本机下载后抽帧解析；' : 'URL 需能被 Google 访问；'}部分来源不支持在本机预览。</p><label class="cv-field">B站解析桥地址<input type="text" name="biliBridgeUrl" placeholder="粘贴B站链接时填，填一次即可" spellcheck="false"></label><p class="cv-settings-note">粘贴 B 站分享链接（b23.tv 短链或 BV 号）到上方直链框即可自动解析，无需直链。</p></div><div class="cv-preview" hidden><div class="cv-player-host"></div><div class="cv-file-info"></div></div><div class="cv-label">这次如何理解</div>${modeOptions(getConfig().mode)}<button class="cv-settings-link" data-settings>视频理解设置 ↗</button>`, '<button class="cv-secondary" data-cancel>取消</button><button class="cv-primary" data-send>发送到聊天</button>');
+    const view = panel('发送视频', '把这一刻，分享给对方', `<div class="cv-source-tabs"><button aria-pressed="true" data-source="local">本地视频</button><button aria-pressed="false" data-source="url">视频 URL</button></div><div data-local><input type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden><button class="cv-dropzone" data-pick><span class="cv-upload-icon" aria-hidden="true">${icon}</span><strong>选择一段视频</strong><span>MP4 / WebM · 最多 50 MB、5 分钟</span></button></div><div data-url hidden><label class="cv-field">视频直链<input type="url" name="videoUrl" placeholder="https://example.com/video.mp4" spellcheck="false"></label><p class="cv-settings-note">填写视频文件地址，分享页面无法直接解析。${getConfig().provider !== 'google' ? '直链视频由本机下载后抽帧解析；' : 'URL 需能被 Google 访问；'}部分来源不支持在本机预览。</p><label class="cv-field">B站解析桥地址<input type="text" name="biliBridgeUrl" placeholder="粘贴B站链接时填，填一次即可" spellcheck="false"></label><p class="cv-settings-note">粘贴 B 站分享链接（b23.tv 短链或 BV 号）到上方直链框即可自动解析，无需直链。</p></div><div class="cv-preview" hidden><div class="cv-player-host"></div><div class="cv-file-info"></div></div><div class="cv-label">这次如何理解</div>${modeOptions(getConfig().mode)}<button class="cv-settings-link" data-settings>视频理解设置 ↗</button>`, '<button class="cv-secondary" data-cancel>取消</button><button class="cv-primary" data-send>发送到聊天</button>');
     let source = 'local', file = null, info = null, previewController = null;
     const bridgeField = view.find('[name=biliBridgeUrl]');
     if (bridgeField) bridgeField.value = localStorage.getItem('ephone-bili-resolve-url') || '';
@@ -738,6 +772,6 @@
   }
   window.ChatVideo = { openSettings, openComposer, analyzeMessage, prepare, renderCard, bindCard, exportMedia, importMedia, prune, getConfig, providers,
     // Pure helpers are shared with regression tests and future provider adapters.
-    validate, endpoint, gatewayEndpoint, videoUrl, responseText, gatewayResponseText, frameBatches, content, fetchModels, segment, LIMIT, MAX_SECONDS, GATEWAY_DEFAULT_ENDPOINT, GATEWAY_DEFAULT_MODEL, GATEWAY_FALLBACK_MODEL, GATEWAY_FRAMES_PER_BATCH };
+    validate, endpoint, gatewayEndpoint, videoUrl, responseText, gatewayResponseText, frameBatches, content, fetchModels, segment, LIMIT, MAX_SECONDS, GATEWAY_DEFAULT_ENDPOINT, GATEWAY_DEFAULT_MODEL, GATEWAY_FALLBACK_MODEL, PGBRIDGE_DEFAULT_ENDPOINT, PGBRIDGE_DEFAULT_MODEL, GATEWAY_FRAMES_PER_BATCH };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
