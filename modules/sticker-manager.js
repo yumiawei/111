@@ -871,8 +871,70 @@ ${stickerList}
 `;
   }
 
+  // ========== 内置表情包（出厂默认种入） ==========
+  // 随应用发布的 default-stickers.json 是从用户自己的表情包索引包整理出的
+  // 分组链接库（{groups:[{name, stickers:[{name, url}]}]}）。仅当当前浏览器
+  // 的表情表与分类表都为空（全新浏览器/设备，或从未用过表情功能）时才种入：
+  // 先写入分类拿到自增 id，再按分类批量写入表情。已有任何表情或分类的
+  // 浏览器完全不介入，用户现有表情库不会被覆盖或合并。任何失败都静默
+  // 跳过，绝不阻断启动；种入完成后紧接着的 loadAllDataFromDB 读取便能读到。
+  async function seedDefaultStickersIfEmpty() {
+    try {
+      const database = window.db;
+      if (!database || !database.userStickers || !database.stickerCategories) return false;
+
+      const [stickerCount, categoryCount] = await Promise.all([
+        database.userStickers.count(),
+        database.stickerCategories.count()
+      ]);
+      if (stickerCount > 0 || categoryCount > 0) return false;
+
+      const response = await fetch('./default-stickers.json');
+      if (!response.ok) return false;
+      const data = await response.json();
+      if (!data || !Array.isArray(data.groups) || data.groups.length === 0) return false;
+
+      let imported = 0;
+      await database.transaction('rw', database.stickerCategories, database.userStickers, async () => {
+        // 事务内复查，避免并发启动时重复种入。
+        if (await database.userStickers.count() > 0) return;
+        if (await database.stickerCategories.count() > 0) return;
+
+        for (let groupIndex = 0; groupIndex < data.groups.length; groupIndex++) {
+          const group = data.groups[groupIndex];
+          if (!group || !group.name || !Array.isArray(group.stickers) || group.stickers.length === 0) continue;
+
+          const categoryId = await database.stickerCategories.add({ name: String(group.name) });
+          const rows = [];
+          group.stickers.forEach((item, itemIndex) => {
+            if (!item || !item.name || !item.url) return;
+            rows.push({
+              id: `builtin-sticker-${groupIndex + 1}-${itemIndex + 1}`,
+              name: String(item.name),
+              url: String(item.url),
+              categoryId
+            });
+          });
+          if (rows.length > 0) {
+            await database.userStickers.bulkAdd(rows);
+            imported += rows.length;
+          }
+        }
+      });
+
+      if (imported > 0) {
+        console.log(`[内置表情包] 已写入 ${imported} 个出厂表情（${data.groups.length} 个分类）`);
+      }
+      return imported > 0;
+    } catch (error) {
+      console.warn('[内置表情包] 载入 default-stickers.json 失败，跳过:', error);
+      return false;
+    }
+  }
+
   // ========== 全局暴露 ==========
 
+  window.seedDefaultStickersIfEmpty = seedDefaultStickersIfEmpty;
   window.renderStickerPanel = renderStickerPanel;
   window.toggleStickerManagementMode = toggleStickerManagementMode;
   window.handleSelectAllStickers = handleSelectAllStickers;

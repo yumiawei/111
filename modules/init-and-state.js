@@ -95,6 +95,17 @@ if (!window.__appBootstrapStarted) {
       }
     }
 
+    // 【内置表情包】表情表与分类表都为空（全新浏览器/设备）时，先种入随应用
+    // 发布的 default-stickers.json，紧接着的读取便能直接读到；已有任何表情
+    // 或分类的浏览器完全不介入，任何异常都静默跳过，绝不阻断启动。
+    if (typeof window.seedDefaultStickersIfEmpty === 'function') {
+      try {
+        await window.seedDefaultStickersIfEmpty();
+      } catch (seedError) {
+        console.warn('[内置表情包] 种子写入异常，跳过:', seedError);
+      }
+    }
+
     const [
       chatsArr, apiConfig, loadedGlobalSettings, userStickers, worldBooks,
       musicLib, personaPresets, qzoneSettings, initialFavorites,
