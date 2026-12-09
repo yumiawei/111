@@ -15,6 +15,7 @@
     return {
       ...window.fishTtsSettings?.readApi(),
       ...window.groqSttSettings?.readApi(),
+      ...window.bailianOmniSettings?.readApi(),
       elevenlabsApiKey: get('elevenlabs-api-key')?.value.trim() ?? state.apiConfig.elevenlabsApiKey ?? '',
       elevenlabsBaseUrl: get('elevenlabs-base-url')?.value.trim() || window.ttsProvider.defaults.elevenlabsBaseUrl,
       elevenlabsModel: get('elevenlabs-model-input')?.value.trim() || get('elevenlabs-model-select')?.value || window.ttsProvider.defaults.elevenlabsModel,
@@ -31,6 +32,7 @@
     renderUsage();
     window.fishTtsSettings?.loadApi();
     window.groqSttSettings?.loadApi();
+    window.bailianOmniSettings?.loadApi();
     bind();
   }
   function snapshotDraft() {
