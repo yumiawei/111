@@ -200,6 +200,25 @@
               }
             }
 
+            // 魔搭生图动态图片生成
+            if (msgData.postType === 'modelscopeimag' && msgData.prompt) {
+              try {
+                const modelScopePrompt = msgData.prompt || 'A beautiful scene';
+                console.log(`📸 动态魔搭生图开始，prompt:`, modelScopePrompt);
+                const modelScopeResult = await generateModelScopeImageFromPrompt(modelScopePrompt);
+                newPost.imageUrls = [modelScopeResult.imageUrl];
+                newPost.imageUrl = modelScopeResult.imageUrl;
+                newPost.prompt = modelScopePrompt;
+                newPost.fullPrompt = modelScopeResult.fullPrompt;
+                newPost.model = modelScopeResult.model;
+                newPost.imageCount = 1;
+                console.log(`✅ 动态魔搭生图完成`);
+              } catch (error) {
+                console.error('❌ 动态魔搭生图失败:', error);
+                newPost.content = (newPost.content || newPost.publicText || '') + `\n[魔搭生图失败: ${error.message}]`;
+              }
+            }
+
             await db.qzonePosts.add(newPost);
             updateUnreadIndicator(unreadPostsCount + 1);
             if (isViewingThisChat && document.getElementById('qzone-screen').classList.contains('active')) {

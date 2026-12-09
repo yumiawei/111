@@ -822,6 +822,24 @@
     const openAIImageDetails = document.getElementById('openai-image-details');
     if (openAIImageDetails) openAIImageDetails.style.display = openAIImageEnabled ? 'block' : 'none';
 
+    // 魔搭生图设置加载
+    const modelScopeImageEnabled = localStorage.getItem('modelscope-image-enabled') === 'true';
+    const modelScopeImageSettings = getModelScopeImageSettings();
+    const modelScopeImageSwitch = document.getElementById('modelscope-image-switch');
+    if (modelScopeImageSwitch) modelScopeImageSwitch.checked = modelScopeImageEnabled;
+    const modelScopeImageModel = document.getElementById('modelscope-image-model');
+    if (modelScopeImageModel) modelScopeImageModel.value = localStorage.getItem('modelscope-image-model') || modelScopeImageSettings.model || 'Tongyi-MAI/Z-Image-Turbo';
+    const modelScopeImageApiKey = document.getElementById('modelscope-image-api-key');
+    if (modelScopeImageApiKey) modelScopeImageApiKey.value = localStorage.getItem('modelscope-image-api-key') || '';
+    const modelScopeImageEndpoint = document.getElementById('modelscope-image-endpoint');
+    if (modelScopeImageEndpoint) modelScopeImageEndpoint.value = modelScopeImageSettings.endpoint || 'https://api-inference.modelscope.cn/v1';
+    const modelScopeImageSize = document.getElementById('modelscope-image-size');
+    if (modelScopeImageSize) modelScopeImageSize.value = modelScopeImageSettings.size || '1024x1024';
+    const modelScopeImagePositive = document.getElementById('modelscope-image-positive');
+    if (modelScopeImagePositive) modelScopeImagePositive.value = modelScopeImageSettings.positivePrompt || '';
+    const modelScopeImageDetails = document.getElementById('modelscope-image-details');
+    if (modelScopeImageDetails) modelScopeImageDetails.style.display = modelScopeImageEnabled ? 'block' : 'none';
+
     const imgbbEnableSwitch = document.getElementById('imgbb-enable-switch');
     const imgbbApiKeyInput = document.getElementById('imgbb-api-key');
     const imgbbDetailsDiv = document.getElementById('imgbb-settings-details');

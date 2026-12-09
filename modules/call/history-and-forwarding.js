@@ -652,7 +652,7 @@
             forwardedMessage.content = msg.content;
           } else if (msg.type === 'ai_image') {
             forwardedMessage.content = msg.content;
-          } else if (msg.type === 'naiimag' || msg.type === 'googleimag' || msg.type === 'openaiimag') {
+          } else if (msg.type === 'naiimag' || msg.type === 'googleimag' || msg.type === 'openaiimag' || msg.type === 'modelscopeimag') {
             forwardedMessage.imageUrl = msg.imageUrl;
             forwardedMessage.prompt = msg.prompt;
             forwardedMessage.fullPrompt = msg.fullPrompt;

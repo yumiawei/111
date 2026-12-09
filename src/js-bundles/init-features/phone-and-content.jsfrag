@@ -1086,3 +1086,18 @@
     });
 
     document.getElementById('openai-image-test-btn')?.addEventListener('click', testOpenAIImageGeneration);
+
+    const modelScopeImageSwitch = document.getElementById('modelscope-image-switch');
+    modelScopeImageSwitch?.addEventListener('change', (e) => {
+      const detailsDiv = document.getElementById('modelscope-image-details');
+      if (detailsDiv) detailsDiv.style.display = e.target.checked ? 'block' : 'none';
+    });
+
+    document.getElementById('modelscope-image-key-toggle')?.addEventListener('click', function () {
+      const input = document.getElementById('modelscope-image-api-key');
+      if (!input) return;
+      input.type = input.type === 'password' ? 'text' : 'password';
+      this.textContent = input.type === 'password' ? '🧐' : '😌';
+    });
+
+    document.getElementById('modelscope-image-test-btn')?.addEventListener('click', testModelScopeImageGeneration);

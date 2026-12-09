@@ -633,6 +633,28 @@
             }
             break;
 
+          case 'modelscopeimag':
+            try {
+              console.log('📸 魔搭生图开始，AI提供的prompt:', msgData.prompt);
+              const modelScopePrompt = msgData.prompt || msgData.image_prompt || msgData.description || 'A beautiful scene';
+              const modelScopeResult = await generateModelScopeImageFromPrompt(modelScopePrompt);
+              aiMessage = {
+                ...baseMessage,
+                type: 'modelscopeimag',
+                imageUrl: modelScopeResult.imageUrl,
+                prompt: modelScopePrompt,
+                fullPrompt: modelScopeResult.fullPrompt,
+                model: modelScopeResult.model
+              };
+            } catch (error) {
+              console.error('❌ 魔搭生图失败:', error);
+              aiMessage = {
+                ...baseMessage,
+                content: `[魔搭生图失败: ${error.message}]`
+              };
+            }
+            break;
+
           default:
             console.warn("收到了未知的AI指令类型:", msgData.type);
             break;
@@ -672,6 +694,7 @@
               case 'naiimag':
               case 'googleimag':
               case 'openaiimag':
+              case 'modelscopeimag':
                 notificationText = `[图片]`;
                 break;
               case 'voice_message':
@@ -706,6 +729,7 @@
               case 'naiimag':
               case 'googleimag':
               case 'openaiimag':
+              case 'modelscopeimag':
                 notificationText = `[图片]`;
                 break;
               case 'voice_message':

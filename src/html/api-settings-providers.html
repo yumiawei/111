@@ -110,6 +110,63 @@
                 </div>
             </div>
 
+            <!-- 魔搭生图详情 (JS控制显示/隐藏) -->
+            <div id="modelscope-image-details" style="display:none; background-color: #f9f9f9; border-top: 0.5px solid #ebedf0;">
+                <div class="settings-item">
+                    <label>API 地址</label>
+                    <div class="settings-right">
+                        <input type="text" id="modelscope-image-endpoint" placeholder="https://api-inference.modelscope.cn/v1" style="width:100%; font-size:12px;">
+                    </div>
+                </div>
+                <div class="settings-item">
+                    <label>访问令牌</label>
+                    <div class="settings-right">
+                        <div style="position:relative; width:100%;">
+                            <input type="password" id="modelscope-image-api-key" placeholder="ms- 开头的访问令牌">
+                            <span id="modelscope-image-key-toggle" style="position:absolute; right:0; top:50%; transform:translateY(-50%); cursor:pointer;">🧐</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="settings-item">
+                    <label>模型</label>
+                    <div class="settings-right">
+                        <input type="text" id="modelscope-image-model" value="Tongyi-MAI/Z-Image-Turbo" placeholder="Tongyi-MAI/Z-Image-Turbo" style="width:100%; font-size:12px;">
+                    </div>
+                </div>
+                <div class="settings-item">
+                    <label>尺寸</label>
+                    <div class="settings-right">
+                        <select id="modelscope-image-size" class="settings-select">
+                            <option value="1024x1024">1024×1024 方形</option>
+                            <option value="1024x576">1024×576 横屏</option>
+                            <option value="576x1024">576×1024 竖屏</option>
+                            <option value="1024x768">1024×768 横图</option>
+                            <option value="768x1024">768×1024 竖图</option>
+                            <option value="1280x720">1280×720 横屏宽</option>
+                            <option value="720x1280">720×1280 竖屏宽</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="settings-item">
+                    <label style="font-size:13px;">附加提示词</label>
+                    <div class="settings-right">
+                        <textarea id="modelscope-image-positive" rows="2" placeholder="可选，会拼接到 AI 提示词后" style="width:100%; border:1px solid #ccc; border-radius:4px; padding:5px; font-size:12px; resize:vertical;"></textarea>
+                    </div>
+                </div>
+                <div class="settings-item" style="font-size:11px; color:#888; padding: 8px 15px;">
+                    💡 魔搭生图是异步生成的，提交后需要等几十秒轮询取图，测试时请耐心等待。访问令牌在 <a href="https://modelscope.cn/my/access/token" target="_blank" style="color:#4a90d9;">魔搭个人中心</a> 获取（ms- 开头）
+                </div>
+                <div class="settings-item" style="justify-content:space-around;">
+                    <button id="modelscope-image-test-btn" class="settings-mini-btn">🧪 测试生成</button>
+                </div>
+                <div id="modelscope-image-test-result" style="display:none; padding:10px 15px;">
+                    <div style="font-weight:bold; color:#333; margin-bottom:10px;">生成结果：</div>
+                    <div style="text-align:center; background:#f8f9fa; padding:15px; border-radius:8px; border:1px solid #e9ecef;">
+                        <img id="modelscope-image-result-image" alt="魔搭生图测试结果" style="max-width:100%; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,0.1);">
+                    </div>
+                </div>
+            </div>
+
             <!-- NovelAI 详情 (JS控制显示/隐藏) -->
             <div id="novelai-details" style="display:none;">
                 <div class="nai-field">

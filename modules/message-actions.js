@@ -656,6 +656,10 @@
         type: 'openaiimag',
         prompt: '详细描述希望生成的画面...'
       },
+      modelScopeImage: {
+        type: 'modelscopeimag',
+        prompt: '详细描述希望生成的画面...'
+      },
       // 【关键修改】：添加旁白模板
       narration: {
         type: 'narration',
@@ -754,7 +758,7 @@
     }
 
 
-    else if (message.type && ['voice_message', 'ai_image', 'transfer', 'offline_text', 'share_link', 'naiimag', 'googleimag', 'openaiimag', 'narration'].includes(message.type)) {
+    else if (message.type && ['voice_message', 'ai_image', 'transfer', 'offline_text', 'share_link', 'naiimag', 'googleimag', 'openaiimag', 'modelscopeimag', 'narration'].includes(message.type)) {
       let fullMessageObject = {
         type: message.type
       };
@@ -782,7 +786,7 @@
 
         fullMessageObject.fullPrompt = message.fullPrompt;
       }
-      else if (message.type === 'googleimag' || message.type === 'openaiimag') {
+      else if (message.type === 'googleimag' || message.type === 'openaiimag' || message.type === 'modelscopeimag') {
         fullMessageObject.prompt = message.prompt;
         fullMessageObject.fullPrompt = message.fullPrompt;
       }
@@ -1049,6 +1053,42 @@
           break;
         }
 
+        case 'modelscopeimag': {
+          const originalModelScopeMsg = chat.history[messageIndex];
+          let modelScopePrompt = parsedResult.prompt || parsedResult.image_prompt || parsedResult.description;
+          let modelScopeImageUrl = parsedResult.imageUrl;
+          let modelScopeFullPrompt = parsedResult.fullPrompt;
+          let modelScopePromptChanged = false;
+
+          if (modelScopePrompt && typeof modelScopePrompt === 'string' && originalModelScopeMsg.prompt !== modelScopePrompt) {
+            modelScopePromptChanged = true;
+          } else {
+            modelScopePrompt = originalModelScopeMsg.prompt;
+            modelScopeFullPrompt = originalModelScopeMsg.fullPrompt;
+            modelScopeImageUrl = originalModelScopeMsg.imageUrl;
+          }
+
+          if (modelScopePromptChanged) {
+            await showCustomAlert("请稍候...", "检测到提示词已修改，正在重新生成魔搭生图图片（需要几十秒）...");
+            try {
+              const modelScopeResult = await generateModelScopeImageFromPrompt(modelScopePrompt);
+              modelScopeImageUrl = modelScopeResult.imageUrl;
+              modelScopeFullPrompt = modelScopeResult.fullPrompt;
+              await showCustomAlert("成功", "图片已根据新提示词重新生成！");
+            } catch (error) {
+              console.error("编辑时重新生成魔搭生图图片失败:", error);
+              await showCustomAlert("生成失败", `无法重新生成图片: ${error.message}. \n\n将保留旧图片，但提示词会更新。`);
+              modelScopeImageUrl = originalModelScopeMsg.imageUrl;
+            }
+          }
+
+          newMessage.type = 'modelscopeimag';
+          newMessage.imageUrl = modelScopeImageUrl;
+          newMessage.prompt = modelScopePrompt;
+          newMessage.fullPrompt = modelScopeFullPrompt;
+          break;
+        }
+
         case 'openaiimag': {
           const originalOpenAIMsg = chat.history[messageIndex];
           let openAIPrompt = parsedResult.prompt || parsedResult.image_prompt || parsedResult.description;
@@ -1291,6 +1331,10 @@
       },
       openAIImage: {
         type: 'openaiimag',
+        prompt: '详细描述希望生成的画面...'
+      },
+      modelScopeImage: {
+        type: 'modelscopeimag',
         prompt: '详细描述希望生成的画面...'
       },
       narration: {
@@ -1824,6 +1868,28 @@
             aiMessage = {
               ...baseMessage,
               content: `[GPT 图片生成失败: ${error.message}]`
+            };
+          }
+          break;
+        }
+
+        case 'modelscopeimag': {
+          const modelScopePrompt = msgData.prompt || msgData.image_prompt || msgData.description || 'A beautiful scene';
+          try {
+            const modelScopeResult = await generateModelScopeImageFromPrompt(modelScopePrompt);
+            aiMessage = {
+              ...baseMessage,
+              type: 'modelscopeimag',
+              imageUrl: modelScopeResult.imageUrl,
+              prompt: modelScopePrompt,
+              fullPrompt: modelScopeResult.fullPrompt,
+              model: modelScopeResult.model
+            };
+          } catch (error) {
+            console.error('❌ 导演模式魔搭生图失败:', error);
+            aiMessage = {
+              ...baseMessage,
+              content: `[魔搭生图失败: ${error.message}]`
             };
           }
           break;

@@ -9,7 +9,7 @@
       for (const chat of allChats) {
         if (chat.history && chat.history.length > 0) {
           chat.history.forEach(msg => {
-            if ((msg.type === 'naiimag' || msg.type === 'googleimag' || msg.type === 'openaiimag') && msg.imageUrl) {
+            if ((msg.type === 'naiimag' || msg.type === 'googleimag' || msg.type === 'openaiimag' || msg.type === 'modelscopeimag') && msg.imageUrl) {
               allNaiImages.push({ sourceType: 'chat', imageUrl: msg.imageUrl, prompt: msg.prompt || msg.fullPrompt || 'NAI Image', chatId: chat.id, msgTimestamp: msg.timestamp });
             }
           });
@@ -19,7 +19,7 @@
     try {
       const allPosts = await db.qzonePosts.toArray();
       allPosts.forEach(post => {
-        if (post.type === 'naiimag' || post.type === 'googleimag' || post.type === 'openaiimag') {
+        if (post.type === 'naiimag' || post.type === 'googleimag' || post.type === 'openaiimag' || post.type === 'modelscopeimag') {
           const urls = post.imageUrls || (post.imageUrl ? [post.imageUrl] : []);
           const prompts = Array.isArray(post.prompt) ? post.prompt : [post.prompt || 'NAI Image'];
           urls.forEach((url, index) => {

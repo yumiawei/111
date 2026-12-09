@@ -2628,6 +2628,14 @@ window.initEventBindingsA = async function(state, db) {
         legacySettingsErrors.push({ key: 'GPT 生图', error });
       }
 
+      // 保存魔搭生图配置到 localStorage
+      try {
+        saveModelScopeImageSettings();
+      } catch (error) {
+        console.error('保存魔搭生图设置失败:', error);
+        legacySettingsErrors.push({ key: '魔搭生图', error });
+      }
+
       if (legacySettingsErrors.length) {
         const firstFailure = legacySettingsErrors[0];
         saveFeedbackTitle = '部分设置未保存';

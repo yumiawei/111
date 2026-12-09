@@ -716,6 +716,7 @@ ${linkedContents}
           else if (msg.type === 'naiimag') contentText = `[NovelAI图片: ${msg.prompt}]`;
           else if (msg.type === 'googleimag') contentText = `[Google Imagen图片: ${msg.prompt}]`;
           else if (msg.type === 'openaiimag') contentText = `[GPT图片: ${msg.prompt}]`;
+          else if (msg.type === 'modelscopeimag') contentText = `[魔搭生图图片: ${msg.prompt}]`;
           else contentText = String(msg.content);
           return `${sender}: ${contentText}`;
         }).join('\n');
@@ -1053,6 +1054,12 @@ ${linkedContents}
         - 可使用中文或英文自然语言，明确主体、环境、构图、光线、风格和氛围。
         - 适合需要准确理解复杂描述、画面文字或精细构图的场景。
         - 不要频繁使用，只在真正想分享图片的时候使用。` : '';
+
+        let modelScopeImageGroupContext = localStorage.getItem('modelscope-image-enabled') === 'true' ? `-   **魔搭生图图片分享**: \`{"type": "modelscopeimag", "name": "你的角色名", "prompt": "详细的画面描述..."}\`
+        - 【禁止暴露这是AI生成的图片!】
+        - 根据当前对话、角色人设、情绪和场景撰写具体提示词。
+        - 可使用中文或英文自然语言，明确主体、环境、构图、光线、风格和氛围。
+        - 生成需要几十秒，不要频繁使用，只在真正想分享图片的时候使用。` : '';
         
         let bilingualAlertVoice = chat.settings.enableBilingualMode ? ' （注意：如果该角色启用了语言与翻译设置，必须遵守上方对应角色的规则）' : '';
 
@@ -1096,6 +1103,7 @@ ${linkedContents}
           'novelAiImageGroupContext': novelAiImageGroupContext,
           'googleImagenGroupContext': googleImagenGroupContext,
           'openAIImageGroupContext': openAIImageGroupContext,
+          'modelScopeImageGroupContext': modelScopeImageGroupContext,
           'bilingualAlertVoice': bilingualAlertVoice
         };
 
@@ -1139,6 +1147,7 @@ ${linkedContents}
           else if (msg.type === 'naiimag') content = `[${sender} 分享了一张NovelAI图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'googleimag') content = `[${sender} 分享了一张Google Imagen图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'openaiimag') content = `[${sender} 分享了一张GPT图片，prompt: ${msg.prompt}]`;
+          else if (msg.type === 'modelscopeimag') content = `[${sender} 分享了一张魔搭生图图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'voice_message') content = `[${sender} 发送了一条语音，内容是：'${msg.content}']`;
           else if (msg.type === 'user_file') content = `[${sender} 发送了文件：${msg.fileName || msg.content || '未命名文件'}，文件内容如下：\n${msg.fileText || ''}\n文件结束]`;
           else if (msg.type === 'transfer') {
@@ -1315,9 +1324,10 @@ ${linkedContents}
           const novelaiEnabled = localStorage.getItem('novelai-enabled') === 'true';
           const googleImagenEnabled = localStorage.getItem('google-imagen-enabled') === 'true';
           const openAIImageEnabled = localStorage.getItem('openai-image-enabled') === 'true';
-          const imageGenEnabled = novelaiEnabled || googleImagenEnabled || openAIImageEnabled;
-          const imageType = novelaiEnabled ? 'naiimag' : (googleImagenEnabled ? 'googleimag' : 'openaiimag');
-          const imageTypeName = novelaiEnabled ? 'NovelAI' : (googleImagenEnabled ? 'Google Imagen' : 'GPT 生图');
+          const modelScopeImageEnabled = localStorage.getItem('modelscope-image-enabled') === 'true';
+          const imageGenEnabled = novelaiEnabled || googleImagenEnabled || openAIImageEnabled || modelScopeImageEnabled;
+          const imageType = novelaiEnabled ? 'naiimag' : (googleImagenEnabled ? 'googleimag' : (openAIImageEnabled ? 'openaiimag' : 'modelscopeimag'));
+          const imageTypeName = novelaiEnabled ? 'NovelAI' : (googleImagenEnabled ? 'Google Imagen' : (openAIImageEnabled ? 'GPT 生图' : '魔搭生图'));
           const minLength = chat.settings.offlineMinLength || 100;
           const maxLength = chat.settings.offlineMaxLength || 300;
           const myNickname = chat.settings.myNickname || '我';
@@ -1384,7 +1394,7 @@ ${enabledEntries}
 # 【格式铁律 (最高优先级：常规模式)】
 1.  **【格式】**: 你的回复【必须】是一个JSON数组，且数组中【永远只能包含一个】元素，即 \`offline_text\` 对象。
 2.  **【【【绝对禁止】】】**: 
-    -   【绝对禁止】返回 "naiimag"、"googleimag" 或 "openaiimag" 对象。
+    -   【绝对禁止】返回 "naiimag"、"googleimag"、"openaiimag" 或 "modelscopeimag" 对象。
     -   【绝对禁止】返回纯文本（即没有JSON包装的文字）。
     -   【绝对禁止】在JSON数组前后添加任何 markdown 标记 (如 \`\`\`json)。
 3.  **【输出示例 (必须遵守)】**:
@@ -1700,6 +1710,8 @@ ${enabledEntries}
                 contentSummary = (post.publicText || '') + ` [包含1张Google Imagen图片: ${post.prompt}]`;
               } else if (post.type === 'openaiimag' && post.prompt) {
                 contentSummary = (post.publicText || '') + ` [包含1张GPT图片: ${post.prompt}]`;
+              } else if (post.type === 'modelscopeimag' && post.prompt) {
+                contentSummary = (post.publicText || '') + ` [包含1张魔搭生图图片: ${post.prompt}]`;
               } else {
 
                 contentSummary = String(post.publicText || post.content || "一条动态").substring(0, 50) + '...';
@@ -1987,6 +1999,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
 \${localStorage.getItem('novelai-enabled') === 'true' ? \`-   **公开发布NovelAI真实图片动态**: \\\`{"type": "qzone_post", "postType": "naiimag", "publicText": "(可选)动态的配文", "prompt": "详细的英文描述词..."}\\\`\` : ''}
 \${localStorage.getItem('google-imagen-enabled') === 'true' ? \`-   **公开发布Google Imagen真实图片动态**: \\\`{"type": "qzone_post", "postType": "googleimag", "publicText": "(可选)动态的配文", "prompt": "详细的英文描述词..."}\\\`\` : ''}
 \${localStorage.getItem('openai-image-enabled') === 'true' ? \`-   **公开发布GPT图片动态**: \\\`{"type": "qzone_post", "postType": "openaiimag", "publicText": "(可选)动态的配文", "prompt": "详细的画面描述..."}\\\`\` : ''}
+\${localStorage.getItem('modelscope-image-enabled') === 'true' ? \`-   **公开发布魔搭生图图片动态**: \\\`{"type": "qzone_post", "postType": "modelscopeimag", "publicText": "(可选)动态的配文", "prompt": "详细的画面描述..."}\\\`\` : ''}
 -   **转发动态**: \`[{"type": "repost", "postId": 动态ID, "comment": "转发评论"}]\`
 -   **评论动态**: \`[{"type": "qzone_comment", "name": "\${chat.originalName}", "postId": 123, "commentText": "评论内容"}]\` (name必须填你自己的本名"\${chat.originalName}"，绝对不能填用户的名字)
 -   **点赞动态**: \`{"type": "qzone_like", "postId": 456}\`
@@ -2234,6 +2247,13 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
     - 可使用中文或英文自然语言，明确主体、环境、构图、光线、风格和氛围。
     - 不要频繁使用，只在真正想分享图片的时候使用。
     - 注意：这会直接在聊天记录中显示图片，而不是发布到动态。` : '';
+
+          let modelScopeImageContext = localStorage.getItem('modelscope-image-enabled') === 'true' ? `-   **魔搭生图图片分享 (在聊天中直接发送)**: \`{"type": "modelscopeimag", "prompt": "详细的画面描述..."}\`
+    - **【绝不能暴露是AI生成的图片！】**
+    - 根据当前对话、角色人设、情绪和场景撰写具体提示词。
+    - 可使用中文或英文自然语言，明确主体、环境、构图、光线、风格和氛围。
+    - 生成需要几十秒，不要频繁使用，只在真正想分享图片的时候使用。
+    - 注意：这会直接在聊天记录中显示图片，而不是发布到动态。` : '';
     
           let crossChatInstruction = (() => {
             const enableCrossChat = chat.settings.enableCrossChat !== null ? chat.settings.enableCrossChat : state.globalSettings.enableCrossChat;
@@ -2303,6 +2323,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             'novelAiImageContext': novelAiImageContext,
             'googleImagenContext': googleImagenContext,
             'openAIImageContext': openAIImageContext,
+            'modelScopeImageContext': modelScopeImageContext,
             'qzoneActionsPrompt': qzoneActionsPrompt,
             'viewMyPhonePrompt': viewMyPhonePrompt,
             'crossChatInstruction': crossChatInstruction,
@@ -3231,6 +3252,9 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             msgData.prompt = msgData.image_prompt || msgData.description || 'a beautiful scene';
           } else if (localStorage.getItem('openai-image-enabled') === 'true') {
             msgData.type = 'openaiimag';
+            msgData.prompt = msgData.image_prompt || msgData.description || 'A beautiful scene';
+          } else if (localStorage.getItem('modelscope-image-enabled') === 'true') {
+            msgData.type = 'modelscopeimag';
             msgData.prompt = msgData.image_prompt || msgData.description || 'A beautiful scene';
           }
         }
@@ -4417,6 +4441,25 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               } catch (error) {
                 console.error('❌ 动态 GPT 图片生成失败:', error);
                 newPost.content = (newPost.content || newPost.publicText || '') + `\n[GPT 图片生成失败: ${error.message}]`;
+              }
+            }
+
+            // 魔搭生图动态图片生成
+            if (msgData.postType === 'modelscopeimag' && msgData.prompt) {
+              try {
+                const modelScopePrompt = msgData.prompt || 'A beautiful scene';
+                console.log(`📸 动态魔搭生图开始，prompt:`, modelScopePrompt);
+                const modelScopeResult = await generateModelScopeImageFromPrompt(modelScopePrompt);
+                newPost.imageUrls = [modelScopeResult.imageUrl];
+                newPost.imageUrl = modelScopeResult.imageUrl;
+                newPost.prompt = modelScopePrompt;
+                newPost.fullPrompt = modelScopeResult.fullPrompt;
+                newPost.model = modelScopeResult.model;
+                newPost.imageCount = 1;
+                console.log(`✅ 动态魔搭生图完成`);
+              } catch (error) {
+                console.error('❌ 动态魔搭生图失败:', error);
+                newPost.content = (newPost.content || newPost.publicText || '') + `\n[魔搭生图失败: ${error.message}]`;
               }
             }
 
@@ -5644,6 +5687,28 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             }
             break;
 
+          case 'modelscopeimag':
+            try {
+              console.log('📸 魔搭生图开始，AI提供的prompt:', msgData.prompt);
+              const modelScopePrompt = msgData.prompt || msgData.image_prompt || msgData.description || 'A beautiful scene';
+              const modelScopeResult = await generateModelScopeImageFromPrompt(modelScopePrompt);
+              aiMessage = {
+                ...baseMessage,
+                type: 'modelscopeimag',
+                imageUrl: modelScopeResult.imageUrl,
+                prompt: modelScopePrompt,
+                fullPrompt: modelScopeResult.fullPrompt,
+                model: modelScopeResult.model
+              };
+            } catch (error) {
+              console.error('❌ 魔搭生图失败:', error);
+              aiMessage = {
+                ...baseMessage,
+                content: `[魔搭生图失败: ${error.message}]`
+              };
+            }
+            break;
+
           default:
             console.warn("收到了未知的AI指令类型:", msgData.type);
             break;
@@ -5683,6 +5748,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               case 'naiimag':
               case 'googleimag':
               case 'openaiimag':
+              case 'modelscopeimag':
                 notificationText = `[图片]`;
                 break;
               case 'voice_message':
@@ -5717,6 +5783,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               case 'naiimag':
               case 'googleimag':
               case 'openaiimag':
+              case 'modelscopeimag':
                 notificationText = `[图片]`;
                 break;
               case 'voice_message':

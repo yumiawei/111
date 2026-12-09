@@ -26,6 +26,8 @@
         generatedData = await generateGoogleImagenFromPrompt(originalPrompt);
       } else if (message.type === 'openaiimag') {
         generatedData = await generateOpenAIImageFromPrompt(originalPrompt);
+      } else if (message.type === 'modelscopeimag') {
+        generatedData = await generateModelScopeImageFromPrompt(originalPrompt);
       } else {
         generatedData = await generateNaiImageFromPrompt(originalPrompt, chat.id);
       }

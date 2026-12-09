@@ -826,6 +826,9 @@
           } else if (localStorage.getItem('openai-image-enabled') === 'true') {
             msgData.type = 'openaiimag';
             msgData.prompt = msgData.image_prompt || msgData.description || 'A beautiful scene';
+          } else if (localStorage.getItem('modelscope-image-enabled') === 'true') {
+            msgData.type = 'modelscopeimag';
+            msgData.prompt = msgData.image_prompt || msgData.description || 'A beautiful scene';
           }
         }
 

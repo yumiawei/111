@@ -623,3 +623,204 @@
       status.style.display = 'none'; button.disabled = false; button.textContent = '生成图像';
     }
   }
+
+  // ========== 魔搭 ModelScope 生图功能（异步任务制） ==========
+  // 魔搭生图与 Imagen/GPT 的同步接口不同：提交后先返回 task_id，
+  // 必须带 X-ModelScope-Task-Type 轮询任务状态，SUCCEED 后才能取图。
+  function getModelScopeImageSettings() {
+    const defaultSettings = {
+      model: 'Tongyi-MAI/Z-Image-Turbo',
+      endpoint: 'https://api-inference.modelscope.cn/v1',
+      size: '1024x1024',
+      positivePrompt: ''
+    };
+    const saved = localStorage.getItem('modelscope-image-settings');
+    if (!saved) return defaultSettings;
+    try {
+      return { ...defaultSettings, ...JSON.parse(saved) };
+    } catch (error) {
+      console.warn('[魔搭生图] 设置解析失败，已使用默认设置。', error);
+      return defaultSettings;
+    }
+  }
+
+  function saveModelScopeImageSettings() {
+    const enabled = document.getElementById('modelscope-image-switch')?.checked || false;
+    const model = document.getElementById('modelscope-image-model')?.value.trim() || 'Tongyi-MAI/Z-Image-Turbo';
+    const apiKey = document.getElementById('modelscope-image-api-key')?.value.trim() || '';
+    const endpoint = document.getElementById('modelscope-image-endpoint')?.value.trim() || 'https://api-inference.modelscope.cn/v1';
+    const settings = {
+      model,
+      endpoint,
+      size: document.getElementById('modelscope-image-size')?.value || '1024x1024',
+      positivePrompt: document.getElementById('modelscope-image-positive')?.value.trim() || ''
+    };
+
+    localStorage.setItem('modelscope-image-enabled', String(enabled));
+    localStorage.setItem('modelscope-image-model', model);
+    localStorage.setItem('modelscope-image-api-key', apiKey);
+    localStorage.setItem('modelscope-image-settings', JSON.stringify(settings));
+  }
+
+  function extractModelScopeError(data, fallback) {
+    if (!data || typeof data !== 'object') return fallback;
+    return data?.errors?.message || data?.error?.message || data?.message || data?.msg || fallback;
+  }
+
+  async function generateModelScopeImageFromPrompt(aiPrompt, onProgress) {
+    const prompt = String(aiPrompt || '').trim() || 'A beautiful scene';
+    const rawToken = localStorage.getItem('modelscope-image-api-key');
+    if (!rawToken) {
+      throw new Error('魔搭访问令牌未配置。请在魔搭生图设置中填写访问令牌（ms- 开头）。');
+    }
+
+    const settings = getModelScopeImageSettings();
+    const model = localStorage.getItem('modelscope-image-model') || settings.model || 'Tongyi-MAI/Z-Image-Turbo';
+    const baseEndpoint = (settings.endpoint || 'https://api-inference.modelscope.cn/v1').replace(/\/+$/, '');
+    const token = getRandomValue(rawToken);
+    const finalPrompt = settings.positivePrompt ? `${prompt}, ${settings.positivePrompt}` : prompt;
+    const reportProgress = (text) => { try { onProgress && onProgress(text); } catch (_) {} };
+
+    console.log(`🎨 [魔搭生图] 提交异步任务... 模型: ${model}, Prompt: "${finalPrompt}"`);
+    reportProgress('正在提交生图任务');
+
+    // 第1步：提交异步生图任务
+    let submitResponse;
+    try {
+      submitResponse = await fetch(`${baseEndpoint}/images/generations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+          'X-ModelScope-Async-Mode': 'true'
+        },
+        body: JSON.stringify({
+          model,
+          prompt: finalPrompt,
+          n: 1,
+          size: settings.size || '1024x1024'
+        })
+      });
+    } catch (error) {
+      throw new Error(`魔搭生图提交失败：网络错误（${error.message}），请检查网络后重试。`);
+    }
+
+    const submitData = await submitResponse.json().catch(() => ({}));
+    if (!submitResponse.ok || !submitData.task_id) {
+      throw new Error(`魔搭生图提交失败 (${submitResponse.status})：${extractModelScopeError(submitData, '未返回任务ID，请检查令牌和模型名是否正确')}`);
+    }
+    const taskId = submitData.task_id;
+    console.log(`🎨 [魔搭生图] 任务已提交: ${taskId}，开始轮询...`);
+    reportProgress('任务已提交，等待生成');
+
+    // 第2步：轮询任务状态（每3秒一次，上限约150秒）
+    const deadline = Date.now() + 150000;
+    let remoteImageUrl = null;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      let taskData;
+      try {
+        const taskResponse = await fetch(`${baseEndpoint}/tasks/${taskId}`, {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'X-ModelScope-Task-Type': 'image_generation'
+          }
+        });
+        taskData = await taskResponse.json().catch(() => ({}));
+        if (!taskResponse.ok) {
+          throw new Error(`魔搭生图查询任务失败 (${taskResponse.status})：${extractModelScopeError(taskData, '未知错误')}`);
+        }
+      } catch (error) {
+        // 我方主动抛出的带中文前缀错误直接上抛；单次网络抖动则继续轮询直到超时
+        if (error.message && error.message.startsWith('魔搭生图')) throw error;
+        console.warn('[魔搭生图] 轮询遇到网络错误，继续重试:', error);
+        continue;
+      }
+
+      const status = taskData.task_status || taskData.status || '';
+      console.log(`🎨 [魔搭生图] 任务 ${taskId} 状态: ${status}`);
+      if (status === 'SUCCEED') {
+        remoteImageUrl = taskData.output_images && taskData.output_images[0];
+        if (!remoteImageUrl) {
+          throw new Error('魔搭生图任务显示成功，但结果里没有图片地址，请稍后重试。');
+        }
+        break;
+      }
+      if (status === 'FAILED' || status === 'FAILURE' || status === 'CANCELED' || status === 'CANCELLED') {
+        throw new Error(`魔搭生图任务失败：${extractModelScopeError(taskData, '服务端未给出失败原因，请换个提示词或稍后重试')}`);
+      }
+      reportProgress(status === 'RUNNING' ? '正在生成图片' : '任务排队中');
+    }
+
+    if (!remoteImageUrl) {
+      throw new Error('魔搭生图超时（超过150秒任务还没完成），请稍后重试。');
+    }
+
+    // 第3步：下载图片转成本地数据（下载失败则退回远程链接直接展示）
+    reportProgress('正在下载图片');
+    let imageUrl = remoteImageUrl;
+    try {
+      const imageResponse = await fetch(remoteImageUrl);
+      if (imageResponse.ok) {
+        const blob = await imageResponse.blob();
+        imageUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      }
+    } catch (error) {
+      console.warn('[魔搭生图] 图片下载转存失败，改用远程链接展示:', error);
+    }
+
+    console.log('✅ [魔搭生图] 生成成功！');
+    return {
+      imageUrl,
+      fullPrompt: finalPrompt,
+      model
+    };
+  }
+
+  async function testModelScopeImageGeneration() {
+    const apiKey = document.getElementById('modelscope-image-api-key')?.value.trim();
+    if (!apiKey) {
+      alert('请先填写魔搭访问令牌！');
+      return;
+    }
+    saveModelScopeImageSettings();
+
+    const testBtn = document.getElementById('modelscope-image-test-btn');
+    const resultDiv = document.getElementById('modelscope-image-test-result');
+    const resultImg = document.getElementById('modelscope-image-result-image');
+    if (!testBtn || !resultDiv || !resultImg) return;
+
+    testBtn.disabled = true;
+    resultDiv.style.display = 'none';
+    let seconds = 0;
+    let progressText = '正在提交生图任务';
+    const renderProgress = () => { testBtn.textContent = `⏳ ${progressText}... (${seconds}s)`; };
+    const timer = setInterval(() => {
+      seconds += 1;
+      renderProgress();
+    }, 1000);
+    renderProgress();
+
+    try {
+      const result = await generateModelScopeImageFromPrompt(
+        'A beautiful sunset over the ocean, vibrant colors, high quality',
+        (text) => { progressText = text; renderProgress(); }
+      );
+      resultImg.src = result.imageUrl;
+      resultDiv.style.display = 'block';
+    } catch (error) {
+      alert(`❌ 魔搭生图测试失败: ${error.message}`);
+      console.error('[魔搭生图] 测试失败:', error);
+    } finally {
+      clearInterval(timer);
+      testBtn.disabled = false;
+      testBtn.textContent = '🧪 测试生成';
+    }
+  }
+  // ========== 魔搭 ModelScope 生图结束 ==========

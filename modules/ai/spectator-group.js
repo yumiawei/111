@@ -272,6 +272,9 @@ ${linkedContents}
           } else if (localStorage.getItem('openai-image-enabled') === 'true') {
             msgData.type = 'openaiimag';
             msgData.prompt = msgData.image_prompt || msgData.description || 'A beautiful scene';
+          } else if (localStorage.getItem('modelscope-image-enabled') === 'true') {
+            msgData.type = 'modelscopeimag';
+            msgData.prompt = msgData.image_prompt || msgData.description || 'A beautiful scene';
           }
         }
 
@@ -362,6 +365,22 @@ ${linkedContents}
             } catch (error) {
               console.error('旁观模式生成 GPT 图片失败:', error);
               aiMessage = { ...baseMessage, content: `[图片生成失败: ${error.message}]` };
+            }
+            break;
+          case 'modelscopeimag':
+            try {
+              const modelScopeResult = await generateModelScopeImageFromPrompt(msgData.prompt);
+              aiMessage = {
+                ...baseMessage,
+                type: 'modelscopeimag',
+                imageUrl: modelScopeResult.imageUrl,
+                prompt: msgData.prompt,
+                fullPrompt: modelScopeResult.fullPrompt,
+                model: modelScopeResult.model
+              };
+            } catch (error) {
+              console.error('旁观模式生成魔搭图片失败:', error);
+              aiMessage = { ...baseMessage, content: `[魔搭生图失败: ${error.message}]` };
             }
             break;
           case 'voice_message':

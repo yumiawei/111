@@ -286,6 +286,12 @@
         - 可使用中文或英文自然语言，明确主体、环境、构图、光线、风格和氛围。
         - 适合需要准确理解复杂描述、画面文字或精细构图的场景。
         - 不要频繁使用，只在真正想分享图片的时候使用。` : '';
+
+        let modelScopeImageGroupContext = localStorage.getItem('modelscope-image-enabled') === 'true' ? `-   **魔搭生图图片分享**: \`{"type": "modelscopeimag", "name": "你的角色名", "prompt": "详细的画面描述..."}\`
+        - 【禁止暴露这是AI生成的图片!】
+        - 根据当前对话、角色人设、情绪和场景撰写具体提示词。
+        - 可使用中文或英文自然语言，明确主体、环境、构图、光线、风格和氛围。
+        - 生成需要几十秒，不要频繁使用，只在真正想分享图片的时候使用。` : '';
         
         let bilingualAlertVoice = chat.settings.enableBilingualMode ? ' （注意：如果该角色启用了语言与翻译设置，必须遵守上方对应角色的规则）' : '';
 
@@ -329,6 +335,7 @@
           'novelAiImageGroupContext': novelAiImageGroupContext,
           'googleImagenGroupContext': googleImagenGroupContext,
           'openAIImageGroupContext': openAIImageGroupContext,
+          'modelScopeImageGroupContext': modelScopeImageGroupContext,
           'bilingualAlertVoice': bilingualAlertVoice
         };
 
@@ -372,6 +379,7 @@
           else if (msg.type === 'naiimag') content = `[${sender} 分享了一张NovelAI图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'googleimag') content = `[${sender} 分享了一张Google Imagen图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'openaiimag') content = `[${sender} 分享了一张GPT图片，prompt: ${msg.prompt}]`;
+          else if (msg.type === 'modelscopeimag') content = `[${sender} 分享了一张魔搭生图图片，prompt: ${msg.prompt}]`;
           else if (msg.type === 'voice_message') content = `[${sender} 发送了一条语音，内容是：'${msg.content}']`;
           else if (msg.type === 'user_file') content = `[${sender} 发送了文件：${msg.fileName || msg.content || '未命名文件'}，文件内容如下：\n${msg.fileText || ''}\n文件结束]`;
           else if (msg.type === 'transfer') {
@@ -548,9 +556,10 @@
           const novelaiEnabled = localStorage.getItem('novelai-enabled') === 'true';
           const googleImagenEnabled = localStorage.getItem('google-imagen-enabled') === 'true';
           const openAIImageEnabled = localStorage.getItem('openai-image-enabled') === 'true';
-          const imageGenEnabled = novelaiEnabled || googleImagenEnabled || openAIImageEnabled;
-          const imageType = novelaiEnabled ? 'naiimag' : (googleImagenEnabled ? 'googleimag' : 'openaiimag');
-          const imageTypeName = novelaiEnabled ? 'NovelAI' : (googleImagenEnabled ? 'Google Imagen' : 'GPT 生图');
+          const modelScopeImageEnabled = localStorage.getItem('modelscope-image-enabled') === 'true';
+          const imageGenEnabled = novelaiEnabled || googleImagenEnabled || openAIImageEnabled || modelScopeImageEnabled;
+          const imageType = novelaiEnabled ? 'naiimag' : (googleImagenEnabled ? 'googleimag' : (openAIImageEnabled ? 'openaiimag' : 'modelscopeimag'));
+          const imageTypeName = novelaiEnabled ? 'NovelAI' : (googleImagenEnabled ? 'Google Imagen' : (openAIImageEnabled ? 'GPT 生图' : '魔搭生图'));
           const minLength = chat.settings.offlineMinLength || 100;
           const maxLength = chat.settings.offlineMaxLength || 300;
           const myNickname = chat.settings.myNickname || '我';
@@ -617,7 +626,7 @@ ${enabledEntries}
 # 【格式铁律 (最高优先级：常规模式)】
 1.  **【格式】**: 你的回复【必须】是一个JSON数组，且数组中【永远只能包含一个】元素，即 \`offline_text\` 对象。
 2.  **【【【绝对禁止】】】**: 
-    -   【绝对禁止】返回 "naiimag"、"googleimag" 或 "openaiimag" 对象。
+    -   【绝对禁止】返回 "naiimag"、"googleimag"、"openaiimag" 或 "modelscopeimag" 对象。
     -   【绝对禁止】返回纯文本（即没有JSON包装的文字）。
     -   【绝对禁止】在JSON数组前后添加任何 markdown 标记 (如 \`\`\`json)。
 3.  **【输出示例 (必须遵守)】**:

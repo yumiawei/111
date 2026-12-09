@@ -19,4 +19,8 @@
   window.saveOpenAIImageSettings = saveOpenAIImageSettings;
   window.generateOpenAIImageFromPrompt = generateOpenAIImageFromPrompt;
   window.testOpenAIImageGeneration = testOpenAIImageGeneration;
+  window.getModelScopeImageSettings = getModelScopeImageSettings;
+  window.saveModelScopeImageSettings = saveModelScopeImageSettings;
+  window.generateModelScopeImageFromPrompt = generateModelScopeImageFromPrompt;
+  window.testModelScopeImageGeneration = testModelScopeImageGeneration;
 

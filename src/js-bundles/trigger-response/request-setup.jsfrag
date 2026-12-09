@@ -716,6 +716,7 @@ ${linkedContents}
           else if (msg.type === 'naiimag') contentText = `[NovelAI图片: ${msg.prompt}]`;
           else if (msg.type === 'googleimag') contentText = `[Google Imagen图片: ${msg.prompt}]`;
           else if (msg.type === 'openaiimag') contentText = `[GPT图片: ${msg.prompt}]`;
+          else if (msg.type === 'modelscopeimag') contentText = `[魔搭生图图片: ${msg.prompt}]`;
           else contentText = String(msg.content);
           return `${sender}: ${contentText}`;
         }).join('\n');
