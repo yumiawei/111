@@ -14,6 +14,7 @@
   function readApi() {
     return {
       ...window.fishTtsSettings?.readApi(),
+      ...window.groqSttSettings?.readApi(),
       elevenlabsApiKey: get('elevenlabs-api-key')?.value.trim() ?? state.apiConfig.elevenlabsApiKey ?? '',
       elevenlabsBaseUrl: get('elevenlabs-base-url')?.value.trim() || window.ttsProvider.defaults.elevenlabsBaseUrl,
       elevenlabsModel: get('elevenlabs-model-input')?.value.trim() || get('elevenlabs-model-select')?.value || window.ttsProvider.defaults.elevenlabsModel,
@@ -29,6 +30,7 @@
     info('elevenlabs-api-status', '检查连接不生成音频；试听会产生 API 用量。');
     renderUsage();
     window.fishTtsSettings?.loadApi();
+    window.groqSttSettings?.loadApi();
     bind();
   }
   function snapshotDraft() {

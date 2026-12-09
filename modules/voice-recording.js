@@ -403,6 +403,10 @@
         const wav = await normalizeToWav(recording.blob);
         return { ...recording, text: await window.fishTts.transcribe(window.state?.apiConfig || {}, wav), resolvedMode: mode, error: '' };
       }
+      if (mode === 'groq') {
+        if (!window.groqStt) throw new Error('Groq 语音模块尚未加载，请刷新页面');
+        return { ...recording, text: await window.groqStt.transcribe(window.state?.apiConfig || {}, recording.blob), resolvedMode: mode, error: '' };
+      }
       if (mode === 'gemini') return { ...recording, text: await understandWithGemini(recording.blob), resolvedMode: mode, error: '' };
       return { ...recording, text: '', resolvedMode: 'none', error: '' };
     } catch (error) {
