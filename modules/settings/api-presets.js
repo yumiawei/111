@@ -73,7 +73,11 @@
     const preset = await db.apiPresets.get(selectedId);
     if (preset) {
       // 1. 加载预设 (这会覆盖当前的 config)
+      // 必须以当前配置打底再叠加预设字段：apiFields 只是 TTS 白名单，
+      // 拿它整表重建会删掉 Groq/百炼/NovelAI/GitHub 等后加字段，
+      // 内存里靠合并还看不出来，刷新后这些字段就从 db 里消失了。
       const nextApiConfig = {
+        ...state.apiConfig,
         id: 'main',
         embeddingConfig: state.apiConfig.embeddingConfig,
         videoUnderstanding: state.apiConfig.videoUnderstanding,
@@ -92,7 +96,11 @@
         visionModel: preset.visionModel,
         minimaxGroupId: preset.minimaxGroupId,
         minimaxApiKey: preset.minimaxApiKey,
-        minimaxModel: preset.minimaxModel
+        minimaxModel: preset.minimaxModel,
+        // 预设里存了 Groq/百炼配置就用预设的；旧预设没有这些字段时保留当前值。
+        ...Object.fromEntries(['groqApiKey', 'groqBaseUrl', 'groqTranscriptionModel',
+          'bailianApiKey', 'bailianBaseUrl', 'bailianOmniModel']
+          .filter(key => preset[key] !== undefined).map(key => [key, preset[key]]))
       };
 
       if (window.vectorMemoryManager) {

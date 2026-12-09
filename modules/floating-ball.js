@@ -709,6 +709,10 @@
     
     // 加载预设
     const nextApiConfig = {
+      // 必须以当前配置打底再叠加预设字段：apiFields 只是 TTS 白名单，
+      // 拿它整表重建并 put 会删掉 Groq/百炼/NovelAI/GitHub 等后加字段，
+      // 内存里靠 Object.assign 合并还看不出来，刷新后这些字段就从 db 里消失了。
+      ...state.apiConfig,
       id: 'main',
       embeddingConfig: state.apiConfig.embeddingConfig,
       ...window.ttsProvider.apiFields({ ...state.apiConfig, ...preset }),
@@ -729,7 +733,11 @@
       couplespaceModel: preset.couplespaceModel,
       minimaxGroupId: preset.minimaxGroupId,
       minimaxApiKey: preset.minimaxApiKey,
-      minimaxModel: preset.minimaxModel
+      minimaxModel: preset.minimaxModel,
+      // 预设里存了 Groq/百炼配置就用预设的；旧预设没有这些字段时保留当前值。
+      ...Object.fromEntries(['groqApiKey', 'groqBaseUrl', 'groqTranscriptionModel',
+        'bailianApiKey', 'bailianBaseUrl', 'bailianOmniModel']
+        .filter(key => preset[key] !== undefined).map(key => [key, preset[key]]))
     };
     
     if (window.vectorMemoryManager) {
@@ -767,6 +775,12 @@
       couplespaceApiKey: state.apiConfig.couplespaceApiKey || '',
       couplespaceModel: state.apiConfig.couplespaceModel || '',
       ...window.ttsProvider.apiFields(state.apiConfig),
+      groqApiKey: state.apiConfig.groqApiKey || '',
+      groqBaseUrl: state.apiConfig.groqBaseUrl || '',
+      groqTranscriptionModel: state.apiConfig.groqTranscriptionModel || '',
+      bailianApiKey: state.apiConfig.bailianApiKey || '',
+      bailianBaseUrl: state.apiConfig.bailianBaseUrl || '',
+      bailianOmniModel: state.apiConfig.bailianOmniModel || '',
       minimaxGroupId: state.apiConfig.minimaxGroupId || '',
       minimaxApiKey: state.apiConfig.minimaxApiKey || '',
       minimaxModel: state.apiConfig.minimaxModel || 'speech-01'
