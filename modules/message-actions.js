@@ -686,6 +686,7 @@
             <button class="format-btn" data-template='${JSON.stringify(templates.nai)}' style="color: #6a329f; border-color: #6a329f;">NAI生图</button>
             <button class="format-btn" data-template='${JSON.stringify(templates.googleImage)}'>谷歌图</button>
             <button class="format-btn" data-template='${JSON.stringify(templates.openAIImage)}'>GPT图</button>
+            <button class="format-btn" data-template='${JSON.stringify(templates.modelScopeImage)}'>魔搭生图</button>
             <button class="format-btn" data-template='${JSON.stringify(templates.narration)}' style="color: #888; border-color: #ccc;">旁白</button>
             </div>
     `;
@@ -1359,6 +1360,7 @@
             <button class="format-btn" data-template='${JSON.stringify(templates.nai)}' style="color: #6a329f; border-color: #6a329f;">NAI生图</button>
             <button class="format-btn" data-template='${JSON.stringify(templates.googleImage)}'>谷歌图</button>
             <button class="format-btn" data-template='${JSON.stringify(templates.openAIImage)}'>GPT图</button>
+            <button class="format-btn" data-template='${JSON.stringify(templates.modelScopeImage)}'>魔搭生图</button>
             <button class="format-btn" data-template='${JSON.stringify(templates.narration)}' style="color: #888; border-color: #ccc;">旁白</button>
             
             </div>
