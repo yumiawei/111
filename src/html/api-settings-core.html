@@ -687,13 +687,14 @@
                     </div>
                 </div>
                 <div class="settings-item">
-                    <label>模型</label>
+                    <label>模型（可搜索或手动填写）</label>
                     <div class="settings-right" style="display:flex; gap:6px; align-items:center;">
-                         <select id="google-imagen-model" class="settings-select" style="flex:1;">
+                         <input type="text" id="google-imagen-model" list="google-imagen-model-options" placeholder="选择或输入模型名，如 imagen-4.0-generate-001" autocomplete="off" style="flex:1;">
+                         <datalist id="google-imagen-model-options">
                             <option value="imagen-4.0-generate-001">Imagen 4 Standard</option>
                             <option value="imagen-4.0-ultra-generate-001">Imagen 4 Ultra</option>
                             <option value="imagen-4.0-fast-generate-001">Imagen 4 Fast</option>
-                        </select>
+                         </datalist>
                         <button id="google-imagen-fetch-models-btn" class="settings-mini-btn" style="white-space:nowrap; padding:4px 8px; font-size:12px;">🔄 拉取</button>
                     </div>
                 </div>

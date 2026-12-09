@@ -261,19 +261,19 @@
         throw new Error('返回的模型列表为空');
       }
 
-      const select = document.getElementById('google-imagen-model');
-      const currentValue = select.value;
-      select.innerHTML = '';
+      // 只更新候选清单（datalist），不清空也不覆盖输入框里已填/已保存的模型名；
+      // 列表里没有的模型可以直接在输入框里手动填写。
+      const list = document.getElementById('google-imagen-model-options');
+      if (list) {
+        list.innerHTML = '';
+        models.forEach(model => {
+          const option = document.createElement('option');
+          option.value = model.id;
+          list.appendChild(option);
+        });
+      }
 
-      models.forEach(model => {
-        const option = document.createElement('option');
-        option.value = model.id;
-        option.textContent = model.id;
-        if (model.id === currentValue) option.selected = true;
-        select.appendChild(option);
-      });
-
-      alert(`✅ 模型列表已更新，共 ${models.length} 个模型。`);
+      alert(`✅ 模型列表已更新，共 ${models.length} 个模型。可在输入框中搜索选择，也可以直接手动填写模型名。`);
 
     } catch (error) {
       alert('❌ 拉取模型失败: ' + error.message);

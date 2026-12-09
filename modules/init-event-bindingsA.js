@@ -2731,6 +2731,15 @@ window.initEventBindingsA = async function(state, db) {
           if (model.id === savedModel) option.selected = true;
           modelSelect.appendChild(option);
         });
+        // 已保存/手写的模型不在这次拉回的列表里时，补一条并选中，
+        // 避免界面把它顶成列表第一项或置空（保存仍以手写输入框为准）。
+        if (savedModel && !Array.from(modelSelect.options).some(option => option.value === savedModel)) {
+          const option = document.createElement('option');
+          option.value = savedModel;
+          option.textContent = savedModel;
+          option.selected = true;
+          modelSelect.prepend(option);
+        }
         alert('模型列表已更新');
       } catch (error) {
         console.error('拉取模型失败:', error);
