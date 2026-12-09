@@ -562,6 +562,8 @@
             <div class="tts-actions tts-key-actions"><button type="button" class="form-button" id="fish-key-show">显示</button><button type="button" class="form-button" id="fish-key-clear">清空</button></div>
             <div class="settings-item"><label for="fish-model-select">模型</label><div class="settings-right tts-controls"><select id="fish-model-select" class="settings-select"><option value="fish-audio/s2.1-pro-free">S2.1 Pro Free · 免费资格以账户为准</option><option value="fish-audio/s2.1-pro">S2.1 Pro · 付费</option><option value="fish-audio/s2-pro">S2 Pro · 付费</option><option value="fish-audio/s1">S1 · 付费旧模型</option></select></div></div>
             <div class="settings-item"><label for="fish-model-input">模型 ID</label><div class="settings-right"><input type="text" id="fish-model-input" placeholder="fish-audio/s2.1-pro-free"></div></div>
+            <div class="settings-item"><label for="fish-default-voice">默认音色</label><div class="settings-right"><input type="text" id="fish-default-voice" placeholder="Fish 音色 ID / 链接，留空用 Fish 默认声音"></div></div>
+            <p class="tts-usage">聊天里没有单独设置音色时，使用这里的默认音色。<a href="https://fish.audio/app/discovery/" target="_blank" rel="noopener noreferrer">去 Fish 音色库挑选音色</a>，把音色 ID 或音色页面链接粘贴回来即可。</p>
             <div class="tts-actions"><button type="button" class="form-button" id="fish-model-fetch">获取模型</button><button type="button" class="form-button" id="fish-connect-test">检查账户连接</button></div>
             <details><summary>接口与通话设置</summary>
                 <div class="settings-item"><label for="fish-base-url">接口地址</label><div class="settings-right"><input type="url" id="fish-base-url" placeholder="https://api.fish.audio"></div></div>
