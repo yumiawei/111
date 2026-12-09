@@ -31,7 +31,7 @@
   const abortError = () => new DOMException('语音请求已取消', 'AbortError');
   function provider(chat) { return ['elevenlabs', 'fish'].includes(chat?.settings?.ttsProvider) ? chat.settings.ttsProvider : 'minimax'; }
   function voiceId(chat, fallback = '') {
-    if (provider(chat) === 'fish') return window.fishTts.voiceId(chat?.settings?.fishVoiceId);
+    if (provider(chat) === 'fish') return window.fishTts.voiceId(chat?.settings?.fishVoiceId || state.apiConfig?.fishDefaultVoiceId);
     return provider(chat) === 'elevenlabs' ? (chat?.settings?.elevenlabsVoiceId || '')
       : (fallback || chat?.settings?.minimaxVoiceId || '');
   }

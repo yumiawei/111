@@ -3,7 +3,7 @@
   'use strict';
   const get = id => document.getElementById(id);
   const say = (id, value) => { if (get(id)) get(id).textContent = value; };
-  const apiKeys = { 'fish-api-key': 'fishApiKey', 'fish-base-url': 'fishBaseUrl', 'fish-model-input': 'fishModel', 'fish-call-model': 'fishCallModel', 'fish-transcription-model': 'fishTranscriptionModel',
+  const apiKeys = { 'fish-api-key': 'fishApiKey', 'fish-default-voice': 'fishDefaultVoiceId', 'fish-base-url': 'fishBaseUrl', 'fish-model-input': 'fishModel', 'fish-call-model': 'fishCallModel', 'fish-transcription-model': 'fishTranscriptionModel',
     'fish-protocol': 'fishProtocol', 'fish-management-base-url': 'fishManagementBaseUrl', 'fish-speech-url': 'fishSpeechUrl' };
   const numeric = { temperature: 'fish-temperature', top_p: 'fish-top-p', volume: 'fish-volume' };
   let rows = [], page = 1, more = false, query = '', mine = false, controller = null, generation = 0;

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const defaults = {
-    fishApiKey: '', fishBaseUrl: 'https://api.fish.audio', fishModel: 'fish-audio/s2.1-pro-free',
+    fishApiKey: '', fishDefaultVoiceId: '', fishBaseUrl: 'https://api.fish.audio', fishModel: 'fish-audio/s2.1-pro-free',
     fishProtocol: 'fish', fishManagementBaseUrl: '', fishSpeechUrl: '',
     fishCallModel: '', fishTranscriptionModel: 'fish-audio/transcribe-1', fishVoiceLibrary: [], fishSoundPresets: []
   };
@@ -84,7 +84,7 @@
       fishSpeechUrl: api.fishSpeechUrl || '',
       model: protocol(api) === 'fish' ? modelId(settings.fishModel || (context === 'call' && api.fishCallModel) || api.fishModel)
         : String(settings.fishModel || (context === 'call' && api.fishCallModel) || api.fishModel || defaults.fishModel).trim(),
-      voiceId: voiceId(settings.fishVoiceId), fishOptions: JSON.parse(JSON.stringify(settings.fishVoiceSettings || {})) };
+      voiceId: voiceId(settings.fishVoiceId || api.fishDefaultVoiceId), fishOptions: JSON.parse(JSON.stringify(settings.fishVoiceSettings || {})) };
   }
   const ranges = { temperature: [0, 1], top_p: [0, 1], chunk_length: [100, 300], min_chunk_length: [0, 100],
     early_stop_threshold: [0, 1], max_new_tokens: [0, 65536] };

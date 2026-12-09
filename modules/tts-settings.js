@@ -56,14 +56,14 @@
     if (!draft) return;
     get('tts-provider-select').value = name;
     get('ai-voice-id-input').value = draft[name + 'VoiceId'] || '';
-    get('ai-voice-id-input').placeholder = name === 'fish' ? 'Fish 音色 ID / 链接，留空用默认音色' : name === 'elevenlabs' ? 'ElevenLabs voice_id' : 'minimax voice_id';
+    get('ai-voice-id-input').placeholder = name === 'fish' ? 'Fish 音色 ID / 链接，留空用全局默认音色' : name === 'elevenlabs' ? 'ElevenLabs voice_id' : 'minimax voice_id';
     get('ai-voice-speed-input').value = draft[name + 'TtsSpeed'] ?? 1;
     get('elevenlabs-role-options').hidden = name !== 'elevenlabs' || activeChat?.isGroup;
     get('ai-voice-speed-input').min = name === 'elevenlabs' ? '0.7' : '0.5';
     get('ai-voice-speed-input').max = name === 'elevenlabs' ? '1.2' : '2.0';
     if (get('tts-extended-playback')) get('tts-extended-playback').hidden = name === 'minimax';
     window.fishTtsSettings?.render(name, activeChat);
-    info('tts-role-status', name === 'fish' ? '使用 API 设置里保存的 Fish Key；音色 ID 可留空使用默认音色。' : name === 'elevenlabs' ? '使用 API 设置里保存的 ElevenLabs Key。Fish 官方兼容地址会自动转为可跨域的合成请求，支持稳定度与语速，其余 ElevenLabs 声音参数不生效。' : '使用原有 MiniMax 配置。');
+    info('tts-role-status', name === 'fish' ? '使用 API 设置里保存的 Fish Key；本聊天音色 ID 留空时，使用 API 设置里的 Fish 默认音色。' : name === 'elevenlabs' ? '使用 API 设置里保存的 ElevenLabs Key。Fish 官方兼容地址会自动转为可跨域的合成请求，支持稳定度与语速，其余 ElevenLabs 声音参数不生效。' : '使用原有 MiniMax 配置。');
   }
   function loadChat(chat) {
     stopPreview();
