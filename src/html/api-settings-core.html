@@ -586,6 +586,22 @@
             <p class="tts-usage">Key 只在当前设备保存并发送给所填接口；导出含 API 配置的备份也会包含 Key，请妥善保管。<a href="https://fish.audio/app/developers/" target="_blank" rel="noopener noreferrer">获取自己的 Key</a></p>
         </div>
 
+        <div class="settings-header" data-api-category="service">Groq 语音转文字</div>
+        <div class="settings-section tts-settings" id="groq-api-settings">
+            <div class="settings-item"><label for="groq-api-key">API Key</label><div class="settings-right"><input type="password" id="groq-api-key" placeholder="你自己的 Groq Key" autocomplete="off"></div></div>
+            <div class="tts-actions tts-key-actions"><button type="button" class="form-button" id="groq-key-show">显示</button><button type="button" class="form-button" id="groq-key-clear">清空</button></div>
+            <div class="settings-item"><label for="groq-model-select">模型</label><div class="settings-right tts-controls"><select id="groq-model-select" class="settings-select"><option value="whisper-large-v3-turbo">Whisper Large V3 Turbo · 快</option><option value="whisper-large-v3">Whisper Large V3 · 更准</option></select></div></div>
+            <div class="settings-item"><label for="groq-model-input">模型 ID</label><div class="settings-right"><input type="text" id="groq-model-input" placeholder="whisper-large-v3-turbo"></div></div>
+            <div class="tts-actions"><button type="button" class="form-button" id="groq-connect-test">检查连接</button></div>
+            <details><summary>接口设置</summary>
+                <div class="settings-item"><label for="groq-base-url">接口地址</label><div class="settings-right"><input type="url" id="groq-base-url" placeholder="https://api.groq.com/openai/v1"></div></div>
+                <p class="tts-usage">默认 Groq 官方地址，请求会自动接 /audio/transcriptions；也可填写其他 OpenAI 兼容的转写服务地址，或直接粘贴完整的转写接口地址。</p>
+                <p class="tts-usage">保存 API 设置后，在聊天详情的「角色理解方式」中选择「Groq Whisper 转文字」，你发送的语音就会用这里的 Key 转成文字；转写失败时会提示原因并保留原声发送。</p>
+            </details>
+            <p class="tts-status" id="groq-api-status" role="status" aria-live="polite">保存 API 设置后，在聊天详情的角色理解方式中选择 Groq Whisper 转文字。免费额度以 Groq 为准。</p>
+            <p class="tts-usage">Key 只在当前设备保存并发送给所填接口；导出含 API 配置的备份也会包含 Key，请妥善保管。<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">获取自己的 Key</a></p>
+        </div>
+
         <!-- 生图设置 (AI & NovelAI) -->
         <div class="settings-header" data-api-category="service" data-lang-key="apiImageGenSettings">图像生成</div>
         <div class="settings-section">
