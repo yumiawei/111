@@ -28,6 +28,7 @@
         "couplespaceApiKey": "",
         "couplespaceModel": "gemini-4-hydrogen-单u100k防外审注入不支持工具",
         "fishApiKey": "",
+        "fishDefaultVoiceId": "",
         "fishBaseUrl": "https://api.fish.audio",
         "fishModel": "fish-audio/s2.1-pro-free",
         "fishProtocol": "fish",
