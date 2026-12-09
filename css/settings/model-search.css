@@ -126,6 +126,34 @@
     outline-offset: -1px;
 }
 
+.model-search-manual {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.model-search-manual-input {
+    flex: 1 1 auto;
+}
+
+.model-search-manual-btn {
+    flex: 0 0 auto;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--model-search-accent);
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.model-search-manual-btn:focus-visible {
+    outline: 2px solid var(--model-search-accent);
+    outline-offset: 2px;
+}
+
 .model-search-status {
     flex: 0 0 auto;
     padding: 8px 4px;

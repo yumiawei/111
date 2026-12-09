@@ -5,7 +5,12 @@
   const selectIds = ['model-select', 'secondary-model-select', 'background-model-select',
     'vision-model-select', 'couplespace-model-select'];
   const controls = new Map();
-  let panel, title, closeButton, search, list, status, current, matches = [], activeIndex = -1;
+  let panel, title, closeButton, search, manualInput, manualButton, list, status, current, matches = [], activeIndex = -1;
+
+  // “手写”输入框与拉取列表共用同一个配置字段：select 的 change 事件会把选中值同步过去。
+  function companionInput(select) {
+    return document.getElementById(select.id.replace(/-select$/, '-input'));
+  }
   const english = () => document.getElementById('language-select')?.value === 'en';
   const label = (zh, en) => english() ? en : zh;
 
@@ -57,6 +62,27 @@
     close(true);
   }
 
+  // 手动输入：列表里没有的模型 ID 也能直接填。缺失时补一条 option 再选中，
+  // 保证 select、搜索触发按钮和“手写”输入框三处显示的是同一个值。
+  function applyManual() {
+    if (!current) return;
+    const value = manualInput.value.trim();
+    if (!value) {
+      manualInput.focus();
+      return;
+    }
+    const select = current.select;
+    if (!Array.from(select.options).some(option => option.value === value)) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = value;
+      select.appendChild(option);
+    }
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    close(true);
+  }
+
   function render() {
     if (!current) return;
     const query = search.value.trim().toLocaleLowerCase();
@@ -77,8 +103,8 @@
     });
     list.replaceChildren(fragment);
     status.textContent = !options.length
-      ? label('请先点击“拉取”获取模型列表', 'Fetch models to load the list')
-      : !matches.length ? label('没有匹配的模型，试试其他关键词', 'No matching models. Try another keyword.')
+      ? label('请先点击“拉取”获取模型列表，或在上方手动输入模型 ID', 'Fetch models to load the list, or type a model ID above')
+      : !matches.length ? label('没有匹配的模型，可换个关键词，或在上方手动输入模型 ID', 'No matching models. Try another keyword, or type a model ID above.')
       : label(`找到 ${matches.length} 个模型`, `${matches.length} models found`);
     list.scrollTop = 0;
     activate(matches.length ? Math.max(0, matches.findIndex(option => option.value === current.select.value)) : -1);
@@ -87,8 +113,12 @@
 
   function sync(control) {
     const selected = control.select.selectedOptions[0];
-    control.button.textContent = selected?.textContent || label('请选择模型', 'Select a model');
-    control.button.title = selected?.textContent || '';
+    // 保存时以“手写”输入框为准（有值优先于 select），按钮也照此显示：
+    // 已保存的模型不在拉取列表里时如实显示该 ID，不置空、也不顶成列表第一项。
+    const manualValue = companionInput(control.select)?.value.trim() || '';
+    const text = manualValue || selected?.textContent || label('请选择模型', 'Select a model');
+    control.button.textContent = text;
+    control.button.title = text === label('请选择模型', 'Select a model') ? '' : text;
     control.button.disabled = control.select.disabled;
     if (current === control) render();
   }
@@ -104,6 +134,10 @@
     search.placeholder = label('搜索模型名称…', 'Search model names…');
     search.setAttribute('aria-label', label('搜索模型名称', 'Search model names'));
     search.value = '';
+    manualInput.placeholder = label('手动输入模型 ID（列表里没有时）', 'Type a model ID (if it is not in the list)');
+    manualInput.setAttribute('aria-label', label('手动输入模型 ID', 'Type a model ID'));
+    manualButton.textContent = label('使用', 'Use');
+    manualInput.value = control.select.value || companionInput(control.select)?.value.trim() || '';
     panel.hidden = false;
     position();
     panel.showModal();
@@ -139,6 +173,24 @@
     search.setAttribute('aria-autocomplete', 'list');
     search.setAttribute('aria-controls', 'model-search-results');
     search.setAttribute('aria-expanded', 'false');
+    const manualRow = document.createElement('div');
+    manualRow.className = 'model-search-manual';
+    manualInput = document.createElement('input');
+    manualInput.type = 'text';
+    manualInput.className = 'model-search-input model-search-manual-input';
+    manualInput.autocomplete = 'off';
+    manualInput.spellcheck = false;
+    manualButton = document.createElement('button');
+    manualButton.type = 'button';
+    manualButton.className = 'model-search-manual-btn';
+    manualButton.addEventListener('click', applyManual);
+    manualInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        applyManual();
+      }
+    });
+    manualRow.append(manualInput, manualButton);
     list = document.createElement('div');
     list.id = 'model-search-results';
     list.className = 'model-search-results';
@@ -147,7 +199,7 @@
     status = document.createElement('div');
     status.className = 'model-search-status';
     status.setAttribute('role', 'status');
-    panel.append(header, search, status, list);
+    panel.append(header, search, manualRow, status, list);
     // 原生模态弹窗进入顶层，避免设置卡片和手机外框裁剪，同时限制焦点在弹窗内。
     document.body.appendChild(panel);
     search.addEventListener('input', render);
@@ -172,7 +224,12 @@
     panel.addEventListener('keydown', event => {
       if (event.key !== 'Tab') return;
       event.preventDefault();
-      (document.activeElement === search ? closeButton : search).focus();
+      const focusables = [search, manualInput, manualButton, closeButton];
+      const index = focusables.indexOf(document.activeElement);
+      const next = event.shiftKey
+        ? focusables[(index - 1 + focusables.length) % focusables.length]
+        : focusables[(index + 1) % focusables.length];
+      (next || search).focus();
     });
     panel.addEventListener('click', event => {
       if (event.target !== panel) return;
@@ -209,6 +266,11 @@
         }
       });
       select.addEventListener('change', () => sync(control));
+      const manual = companionInput(select);
+      if (manual) {
+        manual.addEventListener('input', () => sync(control));
+        manual.addEventListener('change', () => sync(control));
+      }
       new MutationObserver(() => sync(control)).observe(select,
         { childList: true, subtree: true, attributes: true, characterData: true });
       sync(control);
