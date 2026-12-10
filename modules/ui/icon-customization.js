@@ -35,6 +35,11 @@
 
         await db.globalSettings.put(state.globalSettings);
         await showCustomAlert("成功", "已重置为默认图标！");
+      // 立即同步主屏图标，不用等刷新
+      if (typeof applyAppIcons === 'function') applyAppIcons();
+      if (typeof applyCPhoneAppIcons === 'function') applyCPhoneAppIcons();
+      if (typeof applyMyPhoneAppIconsGlobal === 'function') applyMyPhoneAppIconsGlobal();
+
       } else {
         // 没有默认图标，重置为纯白色
         // 创建一个1x1的纯白色图片的Base64
@@ -58,6 +63,10 @@
 
         await db.globalSettings.put(state.globalSettings);
         await showCustomAlert("成功", "没有默认信息，已重置为纯白！");
+        if (typeof applyAppIcons === 'function') applyAppIcons();
+        if (typeof applyCPhoneAppIcons === 'function') applyCPhoneAppIcons();
+        if (typeof applyMyPhoneAppIconsGlobal === 'function') applyMyPhoneAppIconsGlobal();
+
       }
       return;
     }
@@ -123,6 +132,11 @@
       }
       await db.globalSettings.put(state.globalSettings);
       await showCustomAlert("成功", "图标已更新！");
+      // 立即同步主屏图标，不用等刷新
+      if (typeof applyAppIcons === 'function') applyAppIcons();
+      if (typeof applyCPhoneAppIcons === 'function') applyCPhoneAppIcons();
+      if (typeof applyMyPhoneAppIconsGlobal === 'function') applyMyPhoneAppIconsGlobal();
+
 
 
       if (isBase64) {

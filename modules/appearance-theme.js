@@ -92,18 +92,25 @@
       'settings': '设置'
     };
 
-    for (const iconId in state.globalSettings.cphoneAppIcons) {
-      const iconUrl = state.globalSettings.cphoneAppIcons[iconId];
-      const labelText = cphoneAppLabels[iconId] || '未知App';
+    const savedIcons = state.globalSettings.cphoneAppIcons || {};
+    const orderedIds = Object.keys(cphoneAppLabels)
+      .concat(Object.keys(savedIcons).filter(id => !(id in cphoneAppLabels)));
+    for (const iconId of orderedIds) {
+      const iconUrl = savedIcons[iconId] || DEFAULT_CPHONE_ICONS[iconId];
+      if (!iconUrl) continue;
+      const labelText = cphoneAppLabels[iconId] || iconId;
 
       const item = document.createElement('div');
       item.className = 'icon-setting-item';
       item.dataset.iconId = iconId;
 
       item.innerHTML = `
-                    <img class="icon-preview" src="${iconUrl}" alt="${labelText}">
+                    <img class="icon-preview" alt="${labelText}">
+                    <span class="icon-setting-label">${labelText}</span>
                     <button class="change-icon-btn">更换</button>
                 `;
+      const previewImg = item.querySelector('.icon-preview');
+      if (previewImg) { previewImg.src = iconUrl; previewImg.dataset.defaultSrc = DEFAULT_CPHONE_ICONS[iconId] || ''; }
       grid.appendChild(item);
     }
   }
@@ -128,18 +135,25 @@
       'ephone': 'Ephone'
     };
 
-    for (const iconId in state.globalSettings.myphoneAppIcons) {
-      const iconUrl = state.globalSettings.myphoneAppIcons[iconId];
-      const labelText = myphoneAppLabels[iconId] || '未知App';
+    const savedIcons = state.globalSettings.myphoneAppIcons || {};
+    const orderedIds = Object.keys(myphoneAppLabels)
+      .concat(Object.keys(savedIcons).filter(id => !(id in myphoneAppLabels)));
+    for (const iconId of orderedIds) {
+      const iconUrl = savedIcons[iconId] || DEFAULT_MYPHONE_ICONS[iconId];
+      if (!iconUrl) continue;
+      const labelText = myphoneAppLabels[iconId] || iconId;
 
       const item = document.createElement('div');
       item.className = 'icon-setting-item';
       item.dataset.iconId = iconId;
 
       item.innerHTML = `
-        <img class="icon-preview" src="${iconUrl}" alt="${labelText}">
+        <img class="icon-preview" alt="${labelText}">
+        <span class="icon-setting-label">${labelText}</span>
         <button class="change-icon-btn">更换</button>
       `;
+      const previewImg = item.querySelector('.icon-preview');
+      if (previewImg) { previewImg.src = iconUrl; previewImg.dataset.defaultSrc = DEFAULT_MYPHONE_ICONS[iconId] || ''; }
       grid.appendChild(item);
     }
   }
@@ -207,14 +221,26 @@
       'online-app': '联机',
       'forum': '论坛',
       'new-world': '情侣空间',
+      'thought-chain': '思维链',
       'mcp': 'MCP',
+      'messages': '信息',
+      'api-call-inspector': 'API调用记录',
+      'service-center': '服务中心',
+      'desktop-pet': '桌宠',
+      'script': '剧本',
       'widget-market': '小组件商城'
     };
 
 
-    for (const iconId in state.globalSettings.appIcons) {
-      const iconUrl = state.globalSettings.appIcons[iconId];
-      const labelText = appLabels[iconId] || 'Cphone';
+    // 按名称表顺序列出全部主屏图标（含未自定义、只有默认图的新图标），
+    // 已保存但不在名称表里的旧 key 追加在最后，不丢入口。
+    const savedIcons = state.globalSettings.appIcons || {};
+    const orderedIds = Object.keys(appLabels)
+      .concat(Object.keys(savedIcons).filter(id => !(id in appLabels)));
+    for (const iconId of orderedIds) {
+      const iconUrl = savedIcons[iconId] || DEFAULT_APP_ICONS[iconId];
+      if (!iconUrl) continue;
+      const labelText = appLabels[iconId] || iconId;
 
       const item = document.createElement('div');
       item.className = 'icon-setting-item';
@@ -222,9 +248,12 @@
       item.dataset.iconId = iconId;
 
       item.innerHTML = `
-                    <img class="icon-preview" src="${iconUrl}" alt="${labelText}">
+                    <img class="icon-preview" alt="${labelText}">
+                    <span class="icon-setting-label">${labelText}</span>
                     <button class="change-icon-btn">更换</button>
                 `;
+      const previewImg = item.querySelector('.icon-preview');
+      if (previewImg) { previewImg.src = iconUrl; previewImg.dataset.defaultSrc = DEFAULT_APP_ICONS[iconId] || ''; }
       grid.appendChild(item);
     }
   }

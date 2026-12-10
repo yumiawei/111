@@ -250,6 +250,11 @@
       }
       await db.globalSettings.put(state.globalSettings);
       await showCustomAlert("成功", defaultSrc ? "已重置为默认图标！" : "没有默认信息，已重置为纯白！");
+      // 立即同步主屏图标，不用等刷新
+      if (typeof applyAppIcons === 'function') applyAppIcons();
+      if (typeof applyCPhoneAppIcons === 'function') applyCPhoneAppIcons();
+      if (typeof applyMyPhoneAppIconsGlobal === 'function') applyMyPhoneAppIconsGlobal();
+
       return;
     }
 
@@ -282,6 +287,11 @@
       else { dbPath = `appIcons.${iconId}`; state.globalSettings.appIcons[iconId] = trimmedUrl; }
       await db.globalSettings.put(state.globalSettings);
       await showCustomAlert("成功", "图标已更新！");
+      // 立即同步主屏图标，不用等刷新
+      if (typeof applyAppIcons === 'function') applyAppIcons();
+      if (typeof applyCPhoneAppIcons === 'function') applyCPhoneAppIcons();
+      if (typeof applyMyPhoneAppIconsGlobal === 'function') applyMyPhoneAppIconsGlobal();
+
       if (isBase64) {
         (async () => { console.log(`[ImgBB] 启动 ${dbPath} 的静默上传...`); await silentlyUpdateDbUrl(db.globalSettings, 'main', dbPath, trimmedUrl); })();
       }

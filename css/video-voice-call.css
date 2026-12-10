@@ -856,6 +856,13 @@
                gap: 8px;
            }
 
+           .icon-setting-label {
+               font-size: 12px;
+               line-height: 1.2;
+               text-align: center;
+               word-break: break-all;
+           }
+
            .icon-preview {
                width: 60px;
                height: 60px;
