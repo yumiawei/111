@@ -42,7 +42,7 @@
     /**
      * AI决定要画什么
      */
-    async function decideAiDrawing(retryCount = 0) {
+    async function decideAiDrawing(retryCount = 0, apiOperation) {
       if (retryCount > 2) {
         throw new Error("AI连续多次未能生成有效的绘画数据，请检查Prompt或API模型。");
       }
@@ -78,6 +78,9 @@
 现在，请构思一个简单的物体，并生成它的绘画路径JSON。`;
 
       let messagesForApi;
+      const apiTrace = globalThis.ApiCallInspector?.step(apiOperation, '生成本轮画图内容', {
+        path: '游戏 → 你画我猜', chat, reason: retryCount ? '上一份画图数据解析失败' : undefined
+      });
       if (retryCount > 0) {
         messagesForApi = [{ role: 'user', content: `你上次的回复格式不正确，请严格遵守"格式铁律"，只返回一个纯粹的JSON对象，不要添加任何额外的文字。现在请重新生成。` }];
       } else {
@@ -88,11 +91,11 @@
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       const response = isGemini
-        ? await fetch(geminiConfig.url, geminiConfig.data)
-        : await fetch(`${proxyUrl}/v1/chat/completions`, {
+        ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace })
+        : await fetch(`${proxyUrl}/v1/chat/completions`, { apiTrace,
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-          body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt }, ...messagesForApi], temperature: 1.0, response_format: { "type": "json_object" } })
+          body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt }, ...messagesForApi], temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 1.0, response_format: { "type": "json_object" } })
         });
 
       if (!response.ok) throw new Error(`API 错误: ${response.statusText}`);
@@ -108,7 +111,7 @@
       } catch (e) {
         console.error(`AI绘画数据解析失败 (第 ${retryCount + 1} 次尝试):`, e);
         console.error("AI原始返回内容:", aiResponseContent);
-        return decideAiDrawing(retryCount + 1);
+        return decideAiDrawing(retryCount + 1, apiTrace);
       }
     }
 
@@ -161,6 +164,7 @@
       if (!drawGuessState.partnerId) return;
 
       const chat = state.chats[drawGuessState.partnerId];
+      const apiTrace = globalThis.ApiCallInspector?.step(null, '生成画题', { path: '游戏 → 你画我猜', chat, trigger: '手动取题' });
       const { proxyUrl, apiKey, model } = state.apiConfig;
       const userNickname = chat.settings.myNickname || '我';
 
@@ -226,8 +230,8 @@
 
       try {
         const response = isGemini
-          ? await fetch(geminiConfig.url, geminiConfig.data)
-          : await fetch(`${proxyUrl}/v1/chat/completions`, {
+          ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace })
+          : await fetch(`${proxyUrl}/v1/chat/completions`, { apiTrace,
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
             body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt }, ...messagesForApi] })
@@ -286,6 +290,11 @@
         if (!proxyUrl || !apiKey || !model) throw new Error('API未配置');
 
         const chat = state.chats[drawGuessState.partnerId];
+        const inspector = globalThis.ApiCallInspector;
+        const apiOperation = inspector?.step(null, null, { path: '游戏 → 你画我猜', chat });
+        const apiTrace = inspector?.step(apiOperation, isInitial ? '生成开场发言' : imageBase64 ? '根据画面猜题' : '生成本轮游戏回复');
+        const visionTrace = inspector?.step(apiOperation, '识别本轮画面');
+
         const userNickname = chat.settings.myNickname || '我';
 
         // 构建更完整的上下文信息
@@ -455,12 +464,12 @@ ${finalInstruction}
               const mimeTypeMatch = imageBase64.match(/^data:(.*);base64/);
               if (mimeTypeMatch && base64Data) {
                 const vPayload = { contents: [{ parts: [{ text: visionPrompt }, { inline_data: { mime_type: mimeTypeMatch[1], data: base64Data } }] }] };
-                const vResp = await fetch(`${visionProxyUrl}/${visionModel}:generateContent?key=${visionApiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vPayload) });
+                const vResp = await fetch(`${visionProxyUrl}/${visionModel}:generateContent?key=${visionApiKey}`, { apiTrace: visionTrace, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vPayload) });
                 if (vResp.ok) { const vData = await vResp.json(); imgDesc = getGeminiResponseText(vData) || ''; }
               }
             } else {
               const vPayload = { model: visionModel, messages: [{ role: 'user', content: [{ type: 'text', text: visionPrompt }, { type: 'image_url', image_url: { url: imageBase64 } }] }], max_tokens: 500 };
-              const vResp = await fetch(`${visionProxyUrl}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${visionApiKey}` }, body: JSON.stringify(vPayload) });
+              const vResp = await fetch(`${visionProxyUrl}/v1/chat/completions`, { apiTrace: visionTrace, method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${visionApiKey}` }, body: JSON.stringify(vPayload) });
               if (vResp.ok) { const vData = await vResp.json(); imgDesc = vData.choices?.[0]?.message?.content || ''; }
             }
             if (imgDesc) {
@@ -476,8 +485,8 @@ ${finalInstruction}
         let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
         const response = isGemini
-          ? await fetch(geminiConfig.url, geminiConfig.data)
-          : await fetch(`${proxyUrl}/v1/chat/completions`, {
+          ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace })
+          : await fetch(`${proxyUrl}/v1/chat/completions`, { apiTrace,
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
             body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt }, ...messagesForApi] })

@@ -108,7 +108,7 @@ window.initFeatures = function(state, db) {
       let failedNames = [];
 
 
-      const songDetailPromises = songDataList.map(songData => getPlayableSongDetails(songData));
+      const songDetailPromises = songDataList.map(songData => getPlayableSongDetails(songData, { useNeteaseAccount: true }));
       const fullSongObjects = await Promise.all(songDetailPromises);
 
       fullSongObjects.forEach((songObject, index) => {
@@ -413,73 +413,7 @@ window.initFeatures = function(state, db) {
     });
 
 
-    document.getElementById('regenerate-char-qq-btn')?.addEventListener('click', async () => {
-
-      showCustomAlert("正在执行...", "正在生成新的模拟聊天记录，并同时让角色思考如何与你继续对话...");
-
-      try {
-
-        await Promise.all([
-          handleGenerateSimulatedQQ(),
-          handleContinueRealConversationFromCPhone()
-        ]);
-
-        console.log("CPhone QQ模拟记录生成 和 主聊天推进 已同时完成。");
-
-      } catch (error) {
-        console.error("在同时执行两个函数时出错:", error);
-        await showCustomAlert("操作失败", `在执行组合操作时遇到错误: ${error.message}`);
-      }
-    });
-
-
-    document.getElementById('char-chat-list')?.addEventListener('click', (e) => {
-      const item = e.target.closest('.chat-list-item');
-      if (item && item.dataset.conversationIndex) {
-        const index = parseInt(item.dataset.conversationIndex);
-        if (!isNaN(index)) {
-
-          openCharSimulatedConversation(index);
-        }
-      }
-    });
-
-
-
-    document.getElementById('back-to-char-qq-list-btn')?.addEventListener('click', () => {
-      switchToCharScreen('char-qq-screen');
-    });
-
-
-
-    const charConversationMessages = document.getElementById('char-conversation-messages');
-
-
-    const cphoneScrollHandler = () => {
-
-      if (cphoneActiveConversationType !== 'private_user') {
-        return;
-      }
-
-
-      if (charConversationMessages.scrollTop < 1 && !isLoadingMoreCphoneMessages) {
-        const totalMessages = state.chats[activeCharacterId]?.history.length || 0;
-
-        if (totalMessages > cphoneRenderedCount) {
-
-          loadMoreMirroredMessages();
-        }
-      }
-    };
-
-
-    charConversationMessages.addEventListener('scroll', cphoneScrollHandler);
-
-
-
-    document.getElementById('char-simulated-send-btn')?.addEventListener('click', () => {
-      alert("这是模拟对话，无法发送消息哦~");
-    });
+    bindCPhoneQQEvents();
 
 
 

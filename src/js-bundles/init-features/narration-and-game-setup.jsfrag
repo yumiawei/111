@@ -250,19 +250,24 @@
         return;
       }
       
+      const chat = state.chats[state.activeChatId];
       const narrationText = await showCustomPrompt(
         '输入旁白',
-        '输入旁白内容，这将作为系统消息添加到对话中，角色会将其视为已发生的事实：',
+        '使用第三人称本名写明谁做了什么。角色会将旁白视为已发生的事实。',
         '',
         'textarea'
       );
       
       if (narrationText && narrationText.trim()) {
-        const chat = state.chats[state.activeChatId];
+        const content = window.RemarkNames.generatedNarration(chat, narrationText.trim());
+        if (!content) {
+          await showCustomAlert('请检查旁白里的姓名', '请用本名写明参与者，缺少本名时可只写能确认的事件。');
+          return;
+        }
         const narrationMessage = {
           role: 'system',
           type: 'narration',
-          content: narrationText.trim(),
+          content,
           timestamp: Date.now()
         };
         
@@ -786,10 +791,11 @@ ${qaContext}
       const timeoutId = setTimeout(() => truthGameState.abortController.abort(), 45000);
       try {
         const response = await fetch(`${proxyUrl}/v1/chat/completions`, {
+          apiTrace: globalThis.ApiCallInspector?.step(null, '生成其他群成员的围观评论', { path: '游戏 → 真心话', chat, objects: others.map(member => ({ id: member.id, name: member.groupNickname || member.originalName, type: '围观成员' })) }),
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
           body: JSON.stringify((() => {
-            let reqBody = { model: model, messages: [{ role: 'user', content: systemPrompt }], temperature: 0.8 };
+            let reqBody = { model: model, messages: [{ role: 'user', content: systemPrompt }], temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.8 };
             if (state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined) reqBody.top_p = state.globalSettings.apiTopP;
             if (state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens > 0) reqBody.max_tokens = state.globalSettings.apiMaxTokens;
             if (state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined) reqBody.presence_penalty = state.globalSettings.apiPresencePenalty;
@@ -900,6 +906,7 @@ ${qaContext}
 
       try {
         const response = await fetch(`${proxyUrl}/v1/chat/completions`, {
+          apiTrace: globalThis.ApiCallInspector?.step(null, '生成游戏聊天回复', { path: '游戏 → 真心话', chat }),
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -909,7 +916,7 @@ ${qaContext}
             let reqBody = {
               model: model,
               messages: conversationHistory,
-              temperature: 0.8
+              temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.8
             };
             if (state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined) reqBody.top_p = state.globalSettings.apiTopP;
             if (state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens > 0) reqBody.max_tokens = state.globalSettings.apiMaxTokens;

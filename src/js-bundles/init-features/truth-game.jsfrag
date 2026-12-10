@@ -109,7 +109,7 @@
         return;
       }
 
-      const systemPrompt = buildTruthGamePrompt(chat, 'question');
+      const systemPrompt = await buildTruthGamePrompt(chat, 'question');
 
       // 创建AbortController用于中断请求
       truthGameState.abortController = new AbortController();
@@ -117,6 +117,7 @@
 
       try {
         const response = await fetch(`${proxyUrl}/v1/chat/completions`, {
+          apiTrace: globalThis.ApiCallInspector?.step(null, '生成真心话问题', { path: '游戏 → 真心话', chat }),
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -125,7 +126,7 @@
           body: JSON.stringify({
             model: model,
             messages: [{ role: 'user', content: systemPrompt }],
-            temperature: 0.8
+            temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.8
           }),
           signal: truthGameState.abortController.signal
         });
@@ -212,7 +213,7 @@
         return;
       }
 
-      const systemPrompt = buildTruthGamePrompt(chat, 'answer', question);
+      const systemPrompt = await buildTruthGamePrompt(chat, 'answer', question);
 
       // 创建AbortController用于中断请求
       truthGameState.abortController = new AbortController();
@@ -220,6 +221,7 @@
 
       try {
         const response = await fetch(`${proxyUrl}/v1/chat/completions`, {
+          apiTrace: globalThis.ApiCallInspector?.step(null, '回答真心话问题', { path: '游戏 → 真心话', chat }),
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -228,7 +230,7 @@
           body: JSON.stringify({
             model: model,
             messages: [{ role: 'user', content: systemPrompt }],
-            temperature: 0.8
+            temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.8
           }),
           signal: truthGameState.abortController.signal
         });
@@ -301,25 +303,14 @@
       }
     }
 
-    function buildTruthGamePrompt(chat, type, question = '') {
+    async function buildTruthGamePrompt(chat, type, question = '') {
       let prompt = '';
 
       const memoryText = getMemoryContextForPrompt(chat, { queryText: question });
       const longTermMemoryContext = memoryText ? `\n\n# 长期记忆 (你和用户之间已经确立的事实)\n${memoryText}` : '';
 
-      const summary3Hours = generateSummaryForTimeframe(chat, 3, 'hours');
-      const summary6Hours = generateSummaryForTimeframe(chat, 6, 'hours');
-      const summaryToday = generateSummaryForTimeframe(chat, 1, 'days');
-      const summary3Days = generateSummaryForTimeframe(chat, 3, 'days');
-
-      let shortTermMemoryContext = '';
-      if (summary3Hours || summary6Hours || summaryToday || summary3Days) {
-        shortTermMemoryContext = '\n\n# 短期记忆 (最近的对话回顾)\n';
-        if (summary3Hours) shortTermMemoryContext += summary3Hours;
-        if (summary6Hours) shortTermMemoryContext += summary6Hours;
-        if (summaryToday) shortTermMemoryContext += summaryToday;
-        if (summary3Days) shortTermMemoryContext += summary3Days;
-      }
+      const summary = (await getIntelligentSummaryLines(chat, [3, 6, 24, 72])).join('');
+      const shortTermMemoryContext = summary ? '\n\n# 短期记忆 (最近的对话回顾)\n' + summary : '';
 
       const worldBookContext = chat.worldBook && chat.worldBook.length > 0
         ? `\n\n# 世界观设定\n${chat.worldBook.slice(0, 5).map(e => `${e.keyword}: ${e.content}`).join('\n')}`
@@ -586,6 +577,7 @@ ${truthGameHistoryContext}
             }
 
             const response = await fetch(`${proxyUrl}/v1/chat/completions`, {
+              apiTrace: globalThis.ApiCallInspector?.step(null, '翻译游戏发言', { path: '游戏 → 真心话', message }),
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -598,7 +590,7 @@ ${truthGameHistoryContext}
                     role: 'user',
                     content: `请将以下内容翻译成中文，只输出翻译结果，不要有任何解释：\n\n${textToSend}`
                   }],
-                  temperature: 0.3
+                  temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.3
                 };
                 if (state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined) reqBody.top_p = state.globalSettings.apiTopP;
                 if (state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens > 0) reqBody.max_tokens = state.globalSettings.apiMaxTokens;
@@ -675,14 +667,14 @@ ${truthGameHistoryContext}
           let prompt = '';
           if (previousMessage && previousMessage.role === 'user') {
             if (truthGameState.winner === 'ai') {
-              prompt = buildTruthGamePrompt(chat, 'question');
+              prompt = await buildTruthGamePrompt(chat, 'question');
             } else if (truthGameState.winner === 'user') {
-              prompt = buildTruthGamePrompt(chat, 'answer', previousMessage.content);
+              prompt = await buildTruthGamePrompt(chat, 'answer', previousMessage.content);
             } else {
-              prompt = buildTruthGamePrompt(chat, 'conversation');
+              prompt = await buildTruthGamePrompt(chat, 'conversation');
             }
           } else {
-            prompt = buildTruthGamePrompt(chat, 'conversation');
+            prompt = await buildTruthGamePrompt(chat, 'conversation');
           }
 
           // 创建AbortController用于中断请求
@@ -691,6 +683,7 @@ ${truthGameHistoryContext}
 
           try {
             const response = await fetch(`${proxyUrl}/v1/chat/completions`, {
+              apiTrace: globalThis.ApiCallInspector?.step(null, '生成游戏内对话', { path: '游戏 → 真心话', chat }),
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -700,7 +693,7 @@ ${truthGameHistoryContext}
                 let reqBody = {
                   model: model,
                   messages: [{ role: 'user', content: prompt }],
-                  temperature: 0.8
+                  temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.8
                 };
                 if (state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined) reqBody.top_p = state.globalSettings.apiTopP;
                 if (state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens > 0) reqBody.max_tokens = state.globalSettings.apiMaxTokens;

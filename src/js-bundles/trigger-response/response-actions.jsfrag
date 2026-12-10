@@ -169,7 +169,7 @@
                 const googlePrompt = msgData.prompt || 'a beautiful scene';
                 console.log(`📸 动态Google Imagen图片生成开始，prompt:`, googlePrompt);
 
-                const googleResult = await generateGoogleImagenFromPrompt(googlePrompt);
+                const googleResult = await generateGoogleImagenFromPrompt(googlePrompt, traceApi('按角色回复生成图片'));
                 newPost.imageUrls = [googleResult.imageUrl];
                 newPost.imageUrl = googleResult.imageUrl;
                 newPost.prompt = googlePrompt;
@@ -185,7 +185,7 @@
             if (msgData.postType === 'openaiimag' && msgData.prompt) {
               try {
                 const openAIPrompt = msgData.prompt || 'A beautiful scene';
-                const openAIResult = await generateOpenAIImageFromPrompt(openAIPrompt);
+                const openAIResult = await generateOpenAIImageFromPrompt(openAIPrompt, [], traceApi('按角色回复生成图片'));
                 newPost.imageUrls = [openAIResult.imageUrl];
                 newPost.imageUrl = openAIResult.imageUrl;
                 newPost.prompt = openAIPrompt;
@@ -328,6 +328,7 @@
           case 'group_call_request':
             if (!videoCallState.isActive && !videoCallState.isAwaitingResponse) {
               state.activeChatId = chatId;
+              videoCallState.activeChatId = chatId;
               videoCallState.isAwaitingResponse = true;
               videoCallState.isGroupCall = true;
               videoCallState.initiator = 'ai';
@@ -338,6 +339,7 @@
           case 'group_voice_request':
             if (!voiceCallState.isActive && !voiceCallState.isAwaitingResponse) {
               state.activeChatId = chatId;
+              voiceCallState.activeChatId = chatId;
               voiceCallState.isAwaitingResponse = true;
               voiceCallState.isGroupCall = true;
               voiceCallState.initiator = 'ai';
@@ -346,20 +348,12 @@
             }
             continue;
           case 'pat_user':
-            let patterName;
-            if (chat.isGroup) {
-              const member = window.CharacterIdentity.member(chat, msgData);
-              patterName = member ? member.groupNickname : msgData.name;
-            } else {
-              patterName = chat.name;
-            }
+            const patterName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
             const suffix = msgData.suffix ? ` ${msgData.suffix.trim()}` : '';
-            const patText = `${patterName} 拍了拍我${suffix}`;
-
             const patMessage = {
               role: 'system',
               type: 'pat_message',
-              content: patText,
+              ...window.RemarkNames.userNameNotice(chat, `${patterName}拍了拍`, suffix),
               timestamp: Date.now()
             };
             chat.history.push(patMessage);
@@ -371,7 +365,7 @@
               setTimeout(() => phoneScreen.classList.remove('pat-animation'), 500);
               appendMessage(patMessage, chat);
             } else {
-              showNotification(chatId, patText);
+              showNotification(chatId, patMessage.content);
             }
             continue;
           case 'update_status':
@@ -381,7 +375,7 @@
             const statusUpdateMessage = {
               role: 'system',
               type: 'pat_message',
-              content: `[${chat.name}的状态已更新为: ${msgData.status_text}]`,
+              content: `[${window.RemarkNames.eventName(chat, msgData.name, msgData.actorId)}更新了状态：${msgData.status_text}]`,
               timestamp: Date.now()
             };
             chat.history.push(statusUpdateMessage);
@@ -409,18 +403,13 @@
                   playSong(targetSongIndex, false, musicState.multiSyncEnabled ? 'character' : 'user');
                   const track = musicState.playlist[targetSongIndex];
 
-                  let changerName;
-                  if (chat.isGroup) {
-                    const member = window.CharacterIdentity.member(chat, msgData);
-                    changerName = member ? member.groupNickname : msgData.name;
-                  } else {
-                    changerName = chat.name;
-                  }
+                  const changerName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
+                  const { user } = window.RemarkNames.participantNames(chat);
 
                   const musicChangeMessage = {
                     role: 'system',
                     type: 'pat_message',
-                    content: `[♪ ${changerName} 为你切歌: 《${track.name}》 - ${track.artist}]`,
+                    content: `[♪ ${changerName}${user ? `为${user}` : ''}切歌： 《${track.name}》 - ${track.artist}]`,
                     timestamp: Date.now()
                   };
                   chat.history.push(musicChangeMessage);
@@ -468,9 +457,10 @@
           case 'block_user':
             if (!chat.isGroup) {
               chat.relationship.status = 'blocked_by_ai';
+              const { user, character } = window.RemarkNames.participantNames(chat);
               const hiddenMessage = {
                 role: 'system',
-                content: `[系统提示：你刚刚主动拉黑了用户。]`,
+                content: `[系统提示：${character}主动拉黑了${user || '此聊天'}。]`,
                 timestamp: Date.now(),
                 isHidden: true
               };
@@ -635,26 +625,27 @@
                 packetToOpen.claimedBy[msgData.name] = claimedAmountAI;
 
 
-                const claimerDisplayName = msgData.name;
+                const claimerDisplayName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
                 const senderDisplayName = packetToOpen.role === 'user'
                   ? window.RemarkNames.participantNames(chat).user
-                  : packetToOpen.senderName;
+                  : window.RemarkNames.eventName(chat, packetToOpen.senderName, packetToOpen.senderId);
+                const claimText = `${claimerDisplayName}领取了${senderDisplayName ? `${senderDisplayName}的` : ''}红包`;
 
                 const aiClaimedMessage = {
                   role: 'system',
                   type: 'pat_message',
-                  content: `${claimerDisplayName} 领取了 ${senderDisplayName} 的红包`,
+                  content: claimText,
                   timestamp: messageTimestamp++
                 };
                 chat.history.push(aiClaimedMessage);
 
-                let hiddenContentForAI = `[系统提示：${claimerDisplayName}领取了${senderDisplayName}的红包，金额 ${claimedAmountAI.toFixed(2)} 元。`;
+                let hiddenContentForAI = `[系统提示：${claimText}，金额 ${claimedAmountAI.toFixed(2)} 元。`;
                 if ((packetToOpen.unclaimedAmounts && packetToOpen.unclaimedAmounts.length === 0) || (Object.keys(packetToOpen.claimedBy).length >= packetToOpen.count)) {
                   packetToOpen.isFullyClaimed = true;
                   const finishedMessage = {
                     role: 'system',
                     type: 'pat_message',
-                    content: `${senderDisplayName} 的红包已被领完`,
+                    content: `${senderDisplayName ? `${senderDisplayName}的` : ''}红包已被领完`,
                     timestamp: messageTimestamp++
                   };
                   chat.history.push(finishedMessage);
@@ -675,8 +666,8 @@
                   if (luckyKing.name) {
                     const luckyKingDisplayName = luckyKing.name === (state.qzoneSettings.nickname || '{{user}}')
                       ? window.RemarkNames.participantNames(chat).user
-                      : luckyKing.name;
-                    hiddenContentForAI += ` 红包已被领完，手气王是 ${luckyKingDisplayName}！`;
+                      : window.RemarkNames.eventName(chat, luckyKing.name);
+                    hiddenContentForAI += luckyKingDisplayName ? ` 红包已被领完，手气王是 ${luckyKingDisplayName}！` : ' 红包已被领完。';
                   } else {
                     hiddenContentForAI += ` 红包已被领完。`;
                   }
@@ -703,14 +694,18 @@
               const originalMsg = chat.history[originalTransferMsgIndex];
 
               // 防止重复接收
-              if (originalMsg.status && originalMsg.status !== 'pending') continue;
+              if (originalMsg.type !== 'transfer' || originalMsg.role !== 'user' || originalMsg.isReceived || originalMsg.isRefund || (originalMsg.status && originalMsg.status !== 'pending')) continue;
 
               originalMsg.status = 'accepted';
+              originalMsg.responderId = msgData.actorId;
+              originalMsg.responderName = msgData.name;
 
               // ★★★ 新增：构造 AI 的“已收款”消息 ★★★
               aiMessage = {
                 role: 'assistant',
                 senderName: msgData.name || chat.name,
+                senderId: msgData.actorId,
+                receiverName: '我',
                 type: 'transfer',
                 isReceived: true,  // 标记为收款
                 amount: originalMsg.amount,
@@ -723,7 +718,8 @@
                 const bubble = document.querySelector(`.message-bubble[data-timestamp="${msgData.for_timestamp}"]`);
                 if (bubble) {
                   const noteEl = bubble.querySelector('.transfer-note');
-                  if (noteEl) noteEl.textContent = '对方已收款';
+                  const { sender, recipient } = window.getChatTransferParties(chat, aiMessage);
+                  if (noteEl) noteEl.textContent = window.formatTransferResult(sender, recipient, 'accepted');
                 }
               }
               // 去掉 continue，让它流转到下方的统一推送逻辑(if aiMessage...)
@@ -738,16 +734,19 @@
               const originalMsg = chat.history[originalTransferMsgIndex];
 
               // --- 修复：如果已经处理过，直接忽略 ---
-              if (originalMsg.status && originalMsg.status !== 'pending') {
+              if (originalMsg.type !== 'transfer' || originalMsg.role !== 'user' || originalMsg.isReceived || originalMsg.isRefund || (originalMsg.status && originalMsg.status !== 'pending')) {
                 console.warn(`AI试图重复拒收一笔已处理的转账 (状态: ${originalMsg.status})，已拦截。`);
                 continue;
               }
 
               originalMsg.status = 'declined';
+              originalMsg.responderId = msgData.actorId;
+              originalMsg.responderName = msgData.name;
               await processTransaction(originalMsg.amount, 'income', `转账退款-${chat.name}`);
               const refundMessage = {
                 role: 'assistant',
-                senderName: chat.name,
+                senderName: msgData.name || chat.name,
+                senderId: msgData.actorId,
                 type: 'transfer',
                 isRefund: true, // 确保标记为退款
                 amount: originalMsg.amount,
@@ -761,7 +760,8 @@
                 const bubble = document.querySelector(`.message-bubble[data-timestamp="${msgData.for_timestamp}"]`);
                 if (bubble) {
                   const noteEl = bubble.querySelector('.transfer-note');
-                  if (noteEl) noteEl.textContent = '对方已拒收';
+                  const { sender, recipient } = window.getChatTransferParties(chat, refundMessage);
+                  if (noteEl) noteEl.textContent = window.formatTransferResult(sender, recipient, 'declined');
                 }
                 appendMessage(refundMessage, chat);
               }
@@ -780,8 +780,7 @@
 
               chat.name = newName;
 
-              const changerMember = window.CharacterIdentity.member(chat, msgData);
-              const changerDisplayName = changerMember ? changerMember.groupNickname : msgData.name;
+              const changerDisplayName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
 
               const systemMessage = {
                 role: 'system',

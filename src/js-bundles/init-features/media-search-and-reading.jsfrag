@@ -2,7 +2,7 @@
             let reqBody = {
               model: model,
               messages: messagesPayload,
-              temperature: state.globalSettings.apiTemperature || 0.8
+              temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8
             };
             if (state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined) reqBody.top_p = state.globalSettings.apiTopP;
             if (state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens > 0) reqBody.max_tokens = state.globalSettings.apiMaxTokens;
@@ -656,6 +656,7 @@
       });
     }
     const ghSwitch = document.getElementById('github-enable-switch');
+    bindCloudBackupHistorySetting();
     if (ghSwitch) {
       ghSwitch.addEventListener('change', (e) => {
         document.getElementById('github-settings-details').style.display = e.target.checked ? 'block' : 'none';

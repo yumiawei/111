@@ -195,9 +195,11 @@ window.initEventBindingsA = async function(state, db) {
         let importedCount = 0;
         for (const fileData of selectedFiles) {
           const bookName = fileData.name.replace(/\.txt$/i, '');
+          const createdAt = Date.now();
 
           const newWorldBook = {
-            id: 'wb_txt_' + Date.now() + '_' + importedCount,
+            id: 'wb_txt_' + createdAt + '_' + importedCount,
+            createdAt,
             name: bookName,
             content: [{
               keys: [],
@@ -364,9 +366,11 @@ window.initEventBindingsA = async function(state, db) {
         let importedCount = 0;
         for (const fileData of selectedFiles) {
           const bookName = fileData.name.replace(/\.docx$/i, '');
+          const createdAt = Date.now();
 
           const newWorldBook = {
-            id: 'wb_docx_' + Date.now() + '_' + importedCount,
+            id: 'wb_docx_' + createdAt + '_' + importedCount,
+            createdAt,
             name: bookName,
             content: [{
               keys: [],
@@ -573,9 +577,11 @@ window.initEventBindingsA = async function(state, db) {
         let importedCount = 0;
         for (const fileData of selectedFiles) {
           const bookName = fileData.name.replace(/\.(txt|docx)$/i, '');
+          const createdAt = Date.now();
 
           const newWorldBook = {
-            id: 'wb_zip_' + Date.now() + '_' + importedCount,
+            id: 'wb_zip_' + createdAt + '_' + importedCount,
+            createdAt,
             name: `${bookName} (来自${fileData.zipName})`,
             content: [{
               keys: [],
@@ -736,8 +742,10 @@ window.initEventBindingsA = async function(state, db) {
         return;
       }
 
+      const createdAt = Date.now();
       const newWorldBook = {
-        id: 'wb_' + Date.now(),
+        id: 'wb_' + createdAt,
+        createdAt,
         name: newBookName.trim(),
         content: newEntries,
         categoryId: null

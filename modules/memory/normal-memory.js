@@ -174,7 +174,7 @@ replaces 是需要更新的已知概况编号；仅补充新事件时为空。�
 已知概况：${JSON.stringify(task.working.map(e => ({ id: e.id, text: e.text, status: e.status, certainty: e.certainty, eventTime: e.eventTime, sourceIds: e.sourceRefs.map(r => r.id), evidence: e.evidence || [] })))}
 本批历史来源：${JSON.stringify(input.map(r => ({ id: r.id, text: r.text, savedAt: date(r.savedAt), period: r.period, offset: r.offset, messages: r.messages.map(m => ({ ...m, timestamp: date(m.timestamp) })) })))}`;
   }
-  async function request(text, signal) {
+  async function request(text, signal, apiTrace) {
     const api = state.apiConfig;
     const secondary = api.secondaryProxyUrl && api.secondaryApiKey && api.secondaryModel;
     const config = secondary ? { proxyUrl: api.secondaryProxyUrl, apiKey: api.secondaryApiKey, model: api.secondaryModel } : api;
@@ -183,9 +183,10 @@ replaces 是需要更新的已知概况编号；仅补充新事件时为空。�
     const requestData = gemini ? toGeminiRequestData(config.model, config.apiKey, text, [{ role: 'user', content: '请按要求梳理。' }]) : null;
     const timer = setTimeout(() => signal.controller.abort(), 120000);
     try {
-      const response = await fetch(gemini ? requestData.url : `${config.proxyUrl.replace(/\/$/, '')}/v1/chat/completions`, gemini ? { ...requestData.data, signal: signal.controller.signal } : {
+      const response = await fetch(gemini ? requestData.url : `${config.proxyUrl.replace(/\/$/, '')}/v1/chat/completions`, gemini ? { ...requestData.data, apiTrace, signal: signal.controller.signal } : {
+        apiTrace,
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` }, signal: signal.controller.signal,
-        body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: text }, { role: 'user', content: '请按要求梳理。' }], temperature: 0.2 })
+        body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: text }, { role: 'user', content: '请按要求梳理。' }], temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.2 })
       });
       if (!response.ok) throw new Error(`总结接口错误：${response.status}`);
       const data = await response.json();
@@ -225,6 +226,10 @@ replaces 是需要更新的已知概况编号；仅补充新事件时为空。�
     if (!task || !['paused', 'failed'].includes(task.status)) throw new Error('没有可继续的梳理任务');
     if (!unchanged(task, chat)) throw new Error('任务来源或概况已变化，请放弃旧草稿后重新梳理');
     const control = { paused: false, controller: new AbortController() };
+    const inspector = globalThis.ApiCallInspector;
+    const apiOperation = inspector?.step(null, '梳理一批记忆', {
+      path: '记忆 → 普通记忆', chat, taskId: task.id, trigger: task.status === 'failed' ? '继续失败的任务' : '开始或继续梳理任务'
+    });
     locks.set(chat, control);
     task.status = 'running'; task.error = '';
     try {
@@ -240,7 +245,8 @@ replaces 是需要更新的已知概况编号；仅补充新事件时为空。�
           if (length + size > task.batchChars) throw new Error('单条来源超出本批预算，请调大预算并重新创建任务');
           input.push(task.queue[i]); length += size;
         }
-        const result = await request(prompt(task, input), control);
+        const apiTrace = inspector?.step(apiOperation, null, { target: { name: `第 ${task.cursor + 1} 至 ${task.cursor + input.length} 条`, type: '本批记忆范围' } });
+        const result = await request(prompt(task, input), control, apiTrace);
         if (control.paused) break;
         if (!unchanged(task, chat)) throw new Error('生成期间来源或概况已变化，结果未写入，请重新梳理');
         const working = normalizeUpdates(result, task, input);

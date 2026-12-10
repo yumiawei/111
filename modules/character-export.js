@@ -221,6 +221,25 @@
       const format = await showChoiceModal('选择导出格式', formatOptions);
       if (format === null) return;
 
+      const network = window.CharacterNetwork;
+      if ((format === 'ephone_json' || format === 'ephone_png') && network?.rows(chat.settings).length) {
+        const scope = await showChoiceModal('导出哪些人脉资料？', [
+          { text: '仅当前角色', value: 'role' },
+          { text: '附带关系描述（导入后可手动绑定）', value: 'descriptions' },
+          { text: '附带关系描述与所选角色、人设及世界书', value: 'package' }
+        ]);
+        if (scope === null) return;
+        if (scope === 'role') delete chatDataCopy.settings.characterNetwork;
+        else {
+          const selected = scope === 'package' ? await window.CharacterNetworkSettings.chooseExportTargets(chat) : [];
+          if (selected === null) return;
+          const shared = network.exportNetwork(chat, selected, exportData.worldBooks);
+          chatDataCopy.settings.characterNetwork = shared.relations;
+          exportData.worldBooks = shared.worldBooks;
+          if (shared.characters.length) exportData.relatedCharacters = shared.characters;
+        }
+      }
+
       const safeName = chat.name.replace(/[\\/:*?"<>|]/g, '_');
       const dateStr = new Date().toISOString().split('T')[0];
 
@@ -387,7 +406,7 @@
       throw new Error("无效的小手机角色导出数据。");
     }
 
-    const chatData = exportData.chatData;
+    const chatData = exportData.chatData && JSON.parse(JSON.stringify(exportData.chatData));
     if (!chatData || !chatData.name) {
       throw new Error("角色数据无效或缺少名称。");
     }
@@ -396,24 +415,32 @@
     const newChatId = 'chat_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
 
     // 先处理世界书：创建新的世界书并建立ID映射
-    const worldBookIdMap = {}; // oldId -> newId
-    if (exportData.worldBooks && exportData.worldBooks.length > 0) {
+    const worldBookIdMap = new Map();
+    const importedBooks = [];
+    if (Array.isArray(exportData.worldBooks)) {
       for (const wb of exportData.worldBooks) {
-        const newWbId = 'wb_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+        if (!wb || wb.id == null || worldBookIdMap.has(String(wb.id))) continue;
+        const createdAt = Date.now();
+        const newWbId = 'wb_' + createdAt + '_' + Math.random().toString(36).substr(2, 5);
         const newWb = JSON.parse(JSON.stringify(wb));
-        const oldId = newWb.id;
         newWb.id = newWbId;
-        await db.worldBooks.add(newWb);
-        state.worldBooks.push(newWb);
-        worldBookIdMap[oldId] = newWbId;
+        newWb.createdAt = createdAt;
+        delete newWb.updatedAt;
+        delete newWb.lastOpenedAt;
+        delete newWb.pinnedAt;
+        delete newWb.manualOrder;
+        importedBooks.push(newWb);
+        worldBookIdMap.set(String(wb.id), newWbId);
       }
     }
 
     // 更新chatData的ID和世界书关联
+    const mappedChats = new Map([[String(chatData.id), newChatId]]);
     chatData.id = newChatId;
-    if (chatData.settings && chatData.settings.linkedWorldBookIds) {
+    chatData.settings ||= {};
+    if (Array.isArray(chatData.settings.linkedWorldBookIds)) {
       chatData.settings.linkedWorldBookIds = chatData.settings.linkedWorldBookIds.map(
-        oldId => worldBookIdMap[oldId] || oldId
+        oldId => worldBookIdMap.get(String(oldId)) || oldId
       );
     }
 
@@ -422,37 +449,49 @@
       chatData.settings.aiAvatar = avatarBase64FromPng;
     }
 
-    // 保存角色
-    await db.chats.put(chatData);
-    state.chats[newChatId] = chatData;
-
-    // 导入memories
-    if (exportData.memories && exportData.memories.length > 0) {
-      for (const mem of exportData.memories) {
-        const newMem = JSON.parse(JSON.stringify(mem));
-        delete newMem.id; // 让数据库自动生成新ID
-        newMem.chatId = newChatId;
-        await db.memories.add(newMem);
+    const related = [];
+    if (window.CharacterNetwork && Array.isArray(exportData.relatedCharacters)) {
+      for (const source of exportData.relatedCharacters) {
+        if (!source?.name || source.id == null || source.isGroup || mappedChats.has(String(source.id))) continue;
+        const id = 'chat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 9);
+        mappedChats.set(String(source.id), id);
+        const settings = source.settings || {};
+        const bookIds = Array.isArray(settings.linkedWorldBookIds) ? settings.linkedWorldBookIds : [];
+        related.push({
+          id, name: String(source.name), originalName: String(source.originalName || source.name), isGroup: false,
+          history: [], longTermMemory: [], thoughtsHistory: [], musicData: { totalTime: 0 },
+          relationship: { status: 'friend' }, status: { text: '在线', lastUpdate: Date.now(), isBusy: false },
+          settings: { aiPersona: String(settings.aiPersona || ''), aiAvatar: String(settings.aiAvatar || defaultAvatar),
+            myAvatar: defaultAvatar, identityLabel: String(settings.identityLabel || ''), myNickname: '我', myPersona: '我是谁呀。',
+            linkedWorldBookIds: bookIds.map(bookId => worldBookIdMap.get(String(bookId))).filter(Boolean),
+            aiAvatarLibrary: [], myAvatarLibrary: [], background: '', theme: 'default', fontSize: 13, maxMemory: 10,
+            enableBackgroundActivity: false }
+        });
       }
     }
-
-    // 导入通话记录
-    if (exportData.callRecords && exportData.callRecords.length > 0) {
-      for (const rec of exportData.callRecords) {
-        const newRec = JSON.parse(JSON.stringify(rec));
-        delete newRec.id;
-        newRec.chatId = newChatId;
-        await db.callRecords.add(newRec);
+    window.CharacterNetwork?.remapNetwork(chatData.settings, mappedChats, worldBookIdMap);
+    await db.transaction('rw', db.chats, db.worldBooks, db.memories, db.callRecords, async () => {
+      if (importedBooks.length) await db.worldBooks.bulkAdd(importedBooks);
+      await db.chats.bulkPut([chatData, ...related]);
+      for (const [store, values] of [[db.memories, exportData.memories], [db.callRecords, exportData.callRecords]]) {
+        if (!Array.isArray(values)) continue;
+        for (const entry of values) {
+          const { id, ...data } = JSON.parse(JSON.stringify(entry));
+          await store.add({ ...data, chatId: newChatId });
+        }
       }
-    }
+    });
+    state.worldBooks.push(...importedBooks);
+    for (const row of [chatData, ...related]) state.chats[row.id] = row;
 
     renderChatList();
 
     if (!silent) {
       let msg = `角色 "${chatData.name}" 已成功导入！`;
-      if (Object.keys(worldBookIdMap).length > 0) {
-        msg += `\n已自动创建并关联 ${Object.keys(worldBookIdMap).length} 个世界书。`;
+      if (worldBookIdMap.size > 0) {
+        msg += `\n已导入 ${worldBookIdMap.size} 本世界书。`;
       }
+      if (related.length) msg += `\n已导入并绑定 ${related.length} 位关联角色。`;
       if (exportData.includesHistory && chatData.history && chatData.history.length > 0) {
         msg += `\n已导入 ${chatData.history.length} 条聊天记录。`;
       }

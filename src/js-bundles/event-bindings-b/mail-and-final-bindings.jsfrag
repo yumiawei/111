@@ -587,6 +587,9 @@
       document.getElementById('product-editor-modal').classList.remove('visible');
     });
     document.getElementById('save-product-btn').addEventListener('click', saveProduct);
+    document.getElementById('upload-product-image-btn').addEventListener('click', () => {
+      document.getElementById('product-image-input').click();
+    });
     document.getElementById('product-image-input').addEventListener('change', e => {
       const file = e.target.files[0];
       if (file) {
@@ -792,12 +795,16 @@ ${allowRandom ? "- 允许生成随机路人/系统通知/垃圾邮件 (如: 银�
         let isGemini = proxyUrl.includes('generativelanguage');
         let config = toGeminiRequestData(model, apiKey, systemPrompt, [{ role: 'user', content: `Generate ${genCount} emails` }]);
 
+        const apiTrace = globalThis.ApiCallInspector?.step(null, '按设定生成收件箱邮件', {
+          path: '邮件 → 生成来信', objects: selectedSenders.map(name => ({ name, type: '指定发件人' }))
+        });
         const response = isGemini ?
-          await fetch(config.url, config.data) :
+          await fetch(config.url, { ...config.data, apiTrace }) :
           await fetch(`${proxyUrl}/v1/chat/completions`, {
+            apiTrace,
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-            body: JSON.stringify({ model: model, messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: `Generate ${genCount} emails` }], temperature: 1.0 })
+            body: JSON.stringify({ model: model, messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: `Generate ${genCount} emails` }], temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 1.0 })
           });
 
         if (!response.ok) throw new Error("API请求失败");

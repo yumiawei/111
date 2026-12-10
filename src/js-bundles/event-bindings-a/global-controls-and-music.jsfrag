@@ -188,7 +188,7 @@
     document.getElementById('export-data-btn').addEventListener('click', async () => {
 
       const choice = await showChoiceModal('选择导出方式', [{
-        text: '分片导出 (推荐，打包为ZIP，解压每个切片选择增量导入)',
+        text: '分片导出（推荐，下载压缩包，解压后逐个导入里面的文件）',
         value: 'slice'
       },
       {
@@ -203,11 +203,11 @@
 
 
       if (choice === 'slice') {
-        exportDataAsSlicedZip();
+        await exportDataAsSlicedZip();
       } else if (choice === 'stream') {
-        exportDataAsStream();
+        await exportDataAsStream();
       } else if (choice === 'blob') {
-        exportDataAsBlob();
+        await exportDataAsBlob();
       }
 
     });
@@ -237,10 +237,54 @@
       document.getElementById('offline-mode-options').style.display = e.target.checked ? 'block' : 'none';
     });
     
-    // 连续回复开关事件（回复条数范围）
-    document.getElementById('enable-reply-count-range-toggle').addEventListener('change', (e) => {
-      document.getElementById('reply-count-range-config').style.display = e.target.checked ? 'block' : 'none';
-    });
+    const replyCountToggle = document.getElementById('enable-reply-count-range-toggle');
+    const replyCountConfig = document.getElementById('reply-count-range-config');
+    const replyCountRangeFields = document.getElementById('reply-count-range-fields');
+    const replyCountThresholdField = document.getElementById('reply-count-threshold-field');
+    const replyCountThresholdLabel = document.getElementById('reply-count-threshold-label');
+    const minReplyCountInput = document.getElementById('min-reply-count-input');
+    const maxReplyCountInput = document.getElementById('max-reply-count-input');
+    const replyCountThresholdInput = document.getElementById('reply-count-threshold-input');
+    const replyCountHint = document.getElementById('reply-count-hint');
+
+    function readReplyCountDraft() {
+      const mode = replyCountConfig.querySelector('input[name="reply-count-mode"]:checked').value;
+      if (mode === 'range') {
+        const min = minReplyCountInput.valueAsNumber;
+        const max = maxReplyCountInput.valueAsNumber;
+        if (!Number.isSafeInteger(min) || min < 1) {
+          return { message: '最少回复条数须为正整数', invalidInput: minReplyCountInput };
+        }
+        if (!Number.isSafeInteger(max) || max < min) {
+          return { message: '最多回复条数须为整数，且不能少于最少条数', invalidInput: maxReplyCountInput };
+        }
+        const message = min === max ? `每次回复 ${min} 条` : `每次回复 ${min} 至 ${max} 条`;
+        return { settings: { replyCountMode: mode, minReplyCount: min, maxReplyCount: max }, message };
+      }
+
+      const threshold = replyCountThresholdInput.valueAsNumber;
+      const less = mode === 'less';
+      const bound = less ? threshold - 1 : threshold + 1;
+      if (!Number.isSafeInteger(threshold) || !Number.isSafeInteger(bound) || threshold < (less ? 2 : 0)) {
+        const message = less ? '请输入至少为 2 的有效整数' : '请输入 0 或更大的有效整数';
+        return { message, invalidInput: replyCountThresholdInput };
+      }
+      const message = less ? `最多回复 ${bound} 条` : `至少回复 ${bound} 条`;
+      return { settings: { replyCountMode: mode, replyCountThreshold: threshold }, message };
+    }
+
+    function updateReplyCountFields() {
+      const mode = replyCountConfig.querySelector('input[name="reply-count-mode"]:checked').value;
+      replyCountConfig.hidden = !replyCountToggle.checked;
+      replyCountRangeFields.hidden = mode !== 'range';
+      replyCountThresholdField.hidden = mode === 'range';
+      replyCountThresholdLabel.textContent = mode === 'more' ? '大于' : '小于';
+      replyCountThresholdInput.min = mode === 'more' ? 0 : 2;
+      replyCountHint.textContent = readReplyCountDraft().message;
+    }
+
+    replyCountToggle.addEventListener('change', updateReplyCountFields);
+    replyCountConfig.addEventListener('input', updateReplyCountFields);
     
     document.getElementById('import-btn').addEventListener('click', () => document.getElementById('import-data-input').click());
     document.getElementById('time-perception-toggle').addEventListener('change', (e) => {
@@ -768,7 +812,11 @@
         content = window.CharacterBond.normalizePetMention(content, chat);
       }
       if (content.startsWith('/n ') || content.startsWith('/旁白 ')) {
-        const narrationText = content.replace(/^\/n\s+|^\/旁白\s+/, '');
+        const narrationText = window.RemarkNames.generatedNarration(chat, content.replace(/^\/n\s+|^\/旁白\s+/, ''));
+        if (!narrationText) {
+          showCustomAlert('请检查旁白里的姓名', '请用本名写明参与者，缺少本名时可只写能确认的事件。');
+          return;
+        }
 
         const msg = {
           role: 'system', // 设为 system 居中显示
@@ -787,27 +835,9 @@
         chatInput.focus();
         return; // 阻止发送普通消息
       }
-      const msg = {
-        role: 'user',
-        content,
-        timestamp: Date.now()
-      };
-
-      if (currentReplyContext) {
-        msg.quote = currentReplyContext;
-      }
-
-
-      appendMessage(msg, chat);
-
-
-      (async () => {
-        chat.history.push(msg);
-        if (window.CharacterBond) window.CharacterBond.onMessageSaved(chat, msg);
-        await db.chats.put(chat);
-        renderChatList();
-
-      })();
+      addUserChatText(chat, content, currentReplyContext).catch(error => {
+        console.error('保存聊天消息失败:', error);
+      });
 
 
       chatInput.value = '';
@@ -816,7 +846,7 @@
       cancelReplyMode();
       document.body.classList.remove('chat-actions-expanded');
     });
-    document.getElementById('wait-reply-btn').addEventListener('click', () => triggerAiResponse({ manual: true }));
+    document.getElementById('wait-reply-btn').addEventListener('click', () => triggerAiResponse({ manual: true, apiAction: '等待回复', apiTrigger: '点等待回复' }));
     chatInput.addEventListener('keypress', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();

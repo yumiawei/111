@@ -80,11 +80,10 @@
       const themeRadio = document.querySelector(`input[name="theme-select"][value="${chat.settings.theme || 'default'}"]`);
       if (themeRadio) themeRadio.checked = true;
       const chatFontSizeSlider = document.getElementById('chat-font-size-slider');
-      chatFontSizeSlider.value = chat.settings.fontSize || 13;
-      document.getElementById('chat-font-size-value').textContent = `${chatFontSizeSlider.value}px`;
+      chatFontSizeSlider.value = chat.settings.fontSize || chatFontSizeSlider.defaultValue;
       const customCssInput = document.getElementById('custom-css-input');
       customCssInput.value = chat.settings.customCss || '';
-      updateSettingsPreview();
+      customCssInput.dispatchEvent(new Event('input', { bubbles: true }));
       window.GroupMemoryUI?.load(chat);
       document.getElementById('auto-memory-toggle').checked = chat.settings.enableAutoMemory || false;
       document.getElementById('auto-memory-interval').value = chat.settings.autoMemoryInterval || 20;
@@ -207,51 +206,6 @@
 
 
 
-    document.getElementById('save-member-settings-btn').addEventListener('click', async () => {
-      if (!editingMemberId) return;
-      const chat = state.chats[state.activeChatId];
-      const member = chat.members.find(m => m.id === editingMemberId);
-      if (!member) return;
-
-      const newNickname = document.getElementById('member-name-input').value.trim();
-      if (!newNickname) {
-        alert("群昵称不能为空！");
-        return;
-      }
-      member.groupNickname = newNickname;
-      member.persona = document.getElementById('member-persona-input').value;
-      window.TimeAwareness?.saveMemberTimeZone(member);
-
-      const newAvatarUrl = document.getElementById('member-avatar-preview').src;
-
-
-
-      member.avatar = newAvatarUrl;
-
-
-      const characterProfile = state.chats[member.id];
-      if (window.mcpManager && typeof window.mcpManager.readPermissionEditor === 'function') {
-        member.mcp = window.mcpManager.readPermissionEditor(
-          document.getElementById('member-mcp-permission-editor')
-        );
-      }
-      if (characterProfile) {
-        characterProfile.settings.aiAvatar = newAvatarUrl;
-        characterProfile.settings.mcp = member.mcp;
-        await db.chats.put(characterProfile);
-      }
-
-
-      await db.chats.put(chat);
-
-
-      renderGroupMemberSettings(chat.members);
-      document.getElementById('member-settings-modal').classList.remove('visible');
-      editingMemberId = null;
-    });
-
-
-
     function openMemberEditor(memberId) {
       editingMemberId = memberId;
       const chat = state.chats[state.activeChatId];
@@ -260,7 +214,8 @@
 
       document.getElementById('member-name-input').value = member.groupNickname;
       document.getElementById('member-persona-input').value = member.persona;
-      window.TimeAwareness?.populateRoleTimeZones(document.getElementById('member-time-zone-select'), window.TimeAwareness.getMemberTimeZone(member));
+      window.CharacterNetworkSettings?.loadMember(chat, member);
+      window.TimeAwareness?.loadMemberTimeZone(member);
 
 
 
@@ -274,7 +229,9 @@
         );
       }
 
-      document.getElementById('member-settings-modal').classList.add('visible');
+      const modal = document.getElementById('member-settings-modal');
+      modal.classList.add('visible');
+      modal.querySelector('.modal-body').scrollTop = 0;
     }
 
     document.getElementById('cancel-member-settings-btn').addEventListener('click', () => {
@@ -296,6 +253,7 @@
       }
       member.groupNickname = newNickname;
       member.persona = document.getElementById('member-persona-input').value;
+      window.CharacterNetworkSettings?.applyMember(chat, member);
       window.TimeAwareness?.saveMemberTimeZone(member);
 
       const newAvatarUrl = document.getElementById('member-avatar-preview').src;
@@ -531,6 +489,23 @@
         try { window.ttsSettings.validateChat(); }
         catch (error) { await showCustomAlert('语音设置未完成', String(error.message).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])); return; }
       }
+      const previousRealName = chat.settings.myRealName;
+      const previousPersona = chat.settings.aiPersona;
+      const previousPersonaParagraphIds = chat.settings.personaParagraphIds;
+      const replyCountEnabled = !chat.isGroup && replyCountToggle.checked;
+      const replyCountDraft = chat.isGroup ? null : readReplyCountDraft();
+      if (replyCountEnabled && replyCountDraft.invalidInput) {
+        showToast(replyCountDraft.message, 'error');
+        replyCountDraft.invalidInput.focus();
+        return;
+      }
+      const thoughtRounds = injectThoughtRounds.valueAsNumber;
+      const validThoughtRounds = Number.isInteger(thoughtRounds) && thoughtRounds === getThoughtInjectionRounds(thoughtRounds);
+      if (!chat.isGroup && injectThoughtToggle.checked && !validThoughtRounds) {
+        showToast('注入轮数请输入 1–10 之间的整数', 'error');
+        injectThoughtRounds.focus();
+        return;
+      }
       const shouldOpenPetSetup = !chat.isGroup
         && !chat.settings.enableSharedPet
         && document.getElementById('shared-pet-switch').checked
@@ -562,11 +537,8 @@
       if (chat.isGroup) chat.name = newName;
 
       // 保存角色国籍
-      const selectedCountry = document.getElementById('character-country-select').value;
-      chat.country = selectedCountry;
-      
-      const dynamicCurrencySwitch = document.getElementById('dynamic-currency-transfer-switch');
-      if (dynamicCurrencySwitch) {
+      if (!chat.isGroup) {
+        chat.country = selectedCharacterCountry;
         chat.settings.enableDynamicCurrency = dynamicCurrencySwitch.checked;
       }
 
@@ -576,7 +548,8 @@
       chat.settings.customCss = document.getElementById('custom-css-input').value.trim();
       chat.settings.myPersona = document.getElementById('my-persona').value;
       chat.settings.myAvatar = document.getElementById('my-avatar-preview').src;
-      chat.settings.maxMemory = parseInt(document.getElementById('max-memory').value) || 10;
+      chat.settings.maxMemory = Math.max(1, parseInt(document.getElementById('max-memory').value) || 10);
+      window.ShortTermMemory.save(chat);
       chat.settings.linkedMemoryCount = parseInt(document.getElementById('linked-memory-count').value) || 10;
 
       const checkedBookItems = document.querySelectorAll('#world-book-checkboxes-container input[type="checkbox"]:checked');
@@ -638,13 +611,15 @@
         offset: parseInt(document.getElementById('lyrics-offset-input').value) || 10
       };
       chat.settings.enableSynthMusic = document.getElementById('enable-synth-music-switch').checked;
-      chat.settings.enableNarratorMode = document.getElementById('narrator-mode-toggle').checked;
       
       // 保存双语模式设置
       chat.settings.enableBilingualMode = document.getElementById('bilingual-mode-toggle').checked;
       chat.settings.bilingualDisplayMode = document.getElementById('bilingual-display-mode-select').value;
       if (window.languagePolicy) window.languagePolicy.saveSettingsUi(chat);
       
+      const backgroundQzoneOnlyValue = document.getElementById('chat-background-qzone-only-select').value;
+      chat.settings.backgroundQzoneOnly = backgroundQzoneOnlyValue === 'null' ? null : backgroundQzoneOnlyValue === 'true';
+
       if (chat.isGroup) {
         const checkedBilingualChars = document.querySelectorAll('#bilingual-chars-checkboxes-container input[type="checkbox"]:checked');
         const newBilingualChars = [];
@@ -732,7 +707,8 @@
         }
 
 
-        chat.settings.injectLatestThought = document.getElementById('inject-thought-toggle').checked;
+        chat.settings.injectLatestThought = injectThoughtToggle.checked;
+        if (validThoughtRounds) chat.settings.thoughtInjectionRounds = thoughtRounds;
         const onlineOnlyRestrictionValue = document.getElementById('online-only-restriction-select').value;
         chat.settings.enableOnlineOnlyRestriction = onlineOnlyRestrictionValue === 'null' ? null : onlineOnlyRestrictionValue === 'true';
 
@@ -772,12 +748,8 @@
           chat.settings.promptClearMemoryOnChatClear = promptClearMemoryValue === 'true';
         }
 
-        // 保存回复条数范围设置（仅单聊）
-        if (!chat.isGroup) {
-          chat.settings.enableMultiReply = document.getElementById('enable-reply-count-range-toggle').checked;
-          chat.settings.minReplyCount = parseInt(document.getElementById('min-reply-count-input').value) || 2;
-          chat.settings.maxReplyCount = parseInt(document.getElementById('max-reply-count-input').value) || 5;
-        }
+        chat.settings.enableMultiReply = replyCountEnabled;
+        if (replyCountDraft.settings) Object.assign(chat.settings, replyCountDraft.settings);
 
         chat.settings.offlineMinLength = parseInt(document.getElementById('offline-min-length-input').value) || 100;
         chat.settings.offlineMaxLength = parseInt(document.getElementById('offline-max-length-input').value) || 300;
@@ -796,7 +768,9 @@
         chat.originalName = newOriginalName;
         window.CharacterIdentity?.saveSettings(chat);
         window.CharacterTodos.saveSettings(chat);
-        chat.settings.aiPersona = document.getElementById('ai-persona').value;
+        const persona = document.getElementById('ai-persona').value;
+        if (window.CharacterNetwork) window.CharacterNetwork.setPersona(chat.settings, persona);
+        else chat.settings.aiPersona = persona;
         
         // 保存动态年龄设置
         chat.settings.enableDynamicAge = document.getElementById('ai-dynamic-age-toggle').checked;
@@ -826,6 +800,7 @@
         chat.settings.voiceCallUnderstandingMode = document.getElementById('voice-call-understanding-select').value;
         chat.settings.voiceCallTextFallback = document.getElementById('voice-call-text-fallback-switch').checked;
         chat.settings.aiAvatar = document.getElementById('ai-avatar-preview').src;
+        chat.settings.myRealName = document.getElementById('my-real-name-input').value.trim();
         chat.settings.myNickname = document.getElementById('my-nickname-input').value.trim() || '我';
         chat.settings.actionCooldownMinutes = parseInt(document.getElementById('ai-action-cooldown-input').value) || 10;
 
@@ -843,7 +818,29 @@
         );
       }
 
-      await db.chats.put(chat);
+      const previousNarratorSettings = {
+        enableNarratorMode: chat.settings.enableNarratorMode,
+        customNarratorPrompt: chat.settings.customNarratorPrompt,
+        enableChatFiles: chat.settings.enableChatFiles
+      };
+      chat.settings.enableNarratorMode = narratorModeToggle.checked;
+      chat.settings.customNarratorPrompt = narratorPromptDraft;
+      chat.settings.enableChatFiles = document.getElementById('enable-chat-files-toggle').checked;
+      try {
+        if (window.CharacterNetworkSettings) await window.CharacterNetworkSettings.saveChat(chat);
+        else await db.chats.put(chat);
+      } catch (error) {
+        Object.assign(chat.settings, previousNarratorSettings);
+        if (!chat.isGroup) {
+          chat.settings.myRealName = previousRealName;
+          chat.settings.aiPersona = previousPersona;
+          if (previousPersonaParagraphIds === undefined) delete chat.settings.personaParagraphIds;
+          else chat.settings.personaParagraphIds = previousPersonaParagraphIds;
+        }
+        showToast(error.message || '聊天设置保存失败，请重试。', 'error');
+        return;
+      }
+      window.ChatFiles?.sync(chat);
       if (remarkChangeMessage) appendMessage(remarkChangeMessage, chat);
       if (!chat.isGroup) {
         await syncCharacterNameInGroups(chat);

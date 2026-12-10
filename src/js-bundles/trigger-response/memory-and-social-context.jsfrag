@@ -37,7 +37,7 @@
           userProfileContext += '当你在任何系统提示、动态评论或挂载的群聊记忆中看到这些名字时，它们都指代的是【你的聊天对象】。';
 
           let contactsList = '';
-          const friendChats = allChats.filter(c =>
+          const friendChats = network ? network.inferredFriends(chat, network.rows(chat.settings)) : allChats.filter(c =>
             !c.isGroup &&
             c.id !== chat.id &&
             c.groupId === chat.groupId &&
@@ -151,27 +151,7 @@
               timeContext = lastUserMsg ? `- **对话状态**: 用户刚刚在 ${formatTimestampForAI(lastUserMsg.timestamp)} 发送了消息。` : '- **对话状态**: (暂无有效对话历史)';
             }
           }
-          const readingContext = formatReadingStateForAI(chatId);
-
-
-          const summary3Hours = generateSummaryForTimeframe(chat, 3, 'hours');
-          const summary6Hours = generateSummaryForTimeframe(chat, 6, 'hours');
-          const summary9Hours = generateSummaryForTimeframe(chat, 9, 'hours');
-          const summaryToday = generateSummaryForTimeframe(chat, 1, 'days');
-          const summary3Days = generateSummaryForTimeframe(chat, 3, 'days');
-          const summary7Days = generateSummaryForTimeframe(chat, 7, 'days');
-
-          let multiLayeredSummaryContext = '';
-          if (summary3Hours || summary6Hours || summary9Hours || summaryToday || summary3Days || summary7Days) {
-            multiLayeredSummaryContext += `\n# 智能总结 (基于不同时间维度的对话回顾)\n`;
-            if (summary3Hours) multiLayeredSummaryContext += summary3Hours;
-            if (summary6Hours) multiLayeredSummaryContext += summary6Hours;
-            if (summary9Hours) multiLayeredSummaryContext += summary9Hours;
-            if (summary3Hours || summary6Hours || summary9Hours) multiLayeredSummaryContext += '\n';
-            if (summaryToday) multiLayeredSummaryContext += summaryToday;
-            if (summary3Days) multiLayeredSummaryContext += summary3Days;
-            if (summary7Days) multiLayeredSummaryContext += summary7Days;
-          }
+          const multiLayeredSummaryContext = await buildIntelligentSummaryContext(chat);
           let groupContext = "\n# 你所在的群聊 (你可以向这些群聊发送消息)\n";
           // 获取用户的本名 (用于在群成员列表中排除)
           const userOriginalName = state.qzoneSettings.nickname || '{{user}}';
@@ -233,16 +213,6 @@
     - 当你想表达强烈情感时，请积极使用此功能。 `;
           }
           const weatherContext = !chat.isGroup ? await getWeatherContextForPrompt(chat) : "";
-          let narratorInstruction = '';
-          if (chat.settings.enableNarratorMode) {
-            narratorInstruction = `
-# 【旁白模式开启 (必须执行)】
-- 你【必须】在回复的JSON数组中，包含至少一个类型为 "narration" 的对象。
-- 用于描写当前场景的气氛、环境变化、或者以第三人称视角的心理活动。
-- 格式: \`{"type": "narration", "content": "空气中弥漫着尴尬的气息，窗外的蝉鸣声显得格外刺耳..."}\`
-- 位置: 可以放在对话前作为铺垫，也可以放在对话后作为留白。
-`;
-          }
           // --- To-Do List Context Injection (新版：读今天所有 + 未来待办 + 临近提醒) ---
           let todoListContext = "";
           if (chat.settings.enableTodoList && chat.todoList && chat.todoList.length > 0) {
@@ -666,7 +636,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           let resolvedMemoryContextForPrompt = '';
           const memModeSingle = chat.settings.memoryMode || (chat.settings.enableStructuredMemory ? 'structured' : 'diary');
           if (memModeSingle === 'vector' && window.vectorMemoryManager) {
-            resolvedMemoryContextForPrompt = await window.vectorMemoryManager.serializeForPrompt(chat);
+            resolvedMemoryContextForPrompt = await window.vectorMemoryManager.serializeForPrompt(chat, '', apiOperation);
           } else {
             resolvedMemoryContextForPrompt = getMemoryContextForPrompt(chat);
           }
@@ -686,6 +656,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             'aiPersona': chat.settings.aiPersona,
             'latestThoughtContext': latestThoughtContext,
             'worldBookContent': worldBookContent || '(当前无特殊世界观设定，以现实逻辑为准)',
+            'characterNetworkContext': characterNetworkContext,
             'memoryContextForPrompt': resolvedMemoryContextForPrompt,
             'linkedMemoryContext': linkedMemoryContext,
             'multiLayeredSummaryContext': multiLayeredSummaryContext,
@@ -737,10 +708,13 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           const characterBondContext = window.CharacterBond ? window.CharacterBond.getPromptContext(chat, lastVisibleUserMessage) : '';
           if (characterBondContext) systemPrompt += `\n\n${characterBondContext}`;
 
+          changingPromptParts = [timeContext, contextMapSingle.timePerceptionContext];
           systemPrompt = processPromptWithSettings(systemPrompt, 'single', chat);
           if (linkedMemoryContext && !systemPrompt.includes(linkedMemoryContext)) {
             systemPrompt += linkedMemoryContext;
           }
+          const phoneQQMemory = window.CPhoneQQ?.memoryContext(chat);
+          if (phoneQQMemory) systemPrompt += '\n\n' + phoneQQMemory;
 
           messagesPayload = filteredHistory.map(msg => {
             if (window.RemarkNames.getEvent(msg, chat)) return null;
@@ -750,12 +724,12 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               if (msg.type === 'narration') {
                 return {
                   role: 'user',
-                  content: `(Timestamp: ${msg.timestamp}) [旁白] ${msg.content}`
+                  content: `(Timestamp: ${msg.timestamp}) [旁白] ${window.RemarkNames.displayNarration(msg, chat)}`
                 };
               } else if (msg.type === 'pat_message') {
                 return {
                   role: 'user',
-                  content: `(Timestamp: ${msg.timestamp}) [系统] ${msg.content}`
+                  content: `(Timestamp: ${msg.timestamp}) [系统] ${window.RemarkNames.displayNotice(msg, chat)}`
                 };
               }
             }

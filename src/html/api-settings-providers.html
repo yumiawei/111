@@ -1,17 +1,14 @@
-                </div>
-                <div class="settings-item" style="justify-content: space-around;">
-                    <button id="google-imagen-test-btn" class="settings-mini-btn">🧪 测试生成</button>
-                </div>
-                <div id="google-imagen-test-result" style="display: none; padding: 10px 15px;">
-                    <div style="font-weight: bold; color: #333; margin-bottom: 10px;">生成结果：</div>
-                    <div style="text-align: center; background: #f8f9fa; padding: 15px; border-radius: 8px; border: 1px solid #e9ecef;">
-                        <img id="google-imagen-result-image" style="max-width: 100%; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
-                    </div>
-                </div>
+            <!-- OpenAI GPT Image -->
+            <div class="settings-item">
+                <label for="openai-image-switch">启用 GPT 生图</label>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="openai-image-switch" aria-controls="openai-image-details">
+                    <span class="slider"></span>
+                </label>
             </div>
 
             <!-- GPT 生图详情 (JS控制显示/隐藏) -->
-            <div id="openai-image-details" style="display:none; background-color: #f9f9f9; border-top: 0.5px solid #ebedf0;">
+            <div id="openai-image-details" class="image-api-details" style="display:none;">
                 <div class="settings-item">
                     <label>API 地址</label>
                     <div class="settings-right">
@@ -167,46 +164,6 @@
                 </div>
             </div>
 
-            <!-- NovelAI 详情 (JS控制显示/隐藏) -->
-            <div id="novelai-details" style="display:none;">
-                <div class="nai-field">
-                    <label for="novelai-endpoint">生图地址</label>
-                    <input type="url" id="novelai-endpoint" placeholder="留空使用官网，或粘贴公益站／中转站地址" autocomplete="off">
-                    <small>基础地址和完整生图地址都可以填写。使用站点提供的 API 地址。</small>
-                </div>
-                <div class="nai-field">
-                    <label for="novelai-model">模型（可搜索或手动填写）</label>
-                    <div class="nai-model-row">
-                        <input type="text" id="novelai-model" list="novelai-model-options" placeholder="选择或输入站点模型名" autocomplete="off">
-                        <button type="button" id="novelai-fetch-models-btn" class="settings-mini-btn">拉取模型</button>
-                    </div>
-                    <datalist id="novelai-model-options"></datalist>
-                    <small>拉取只读取清单，不会生图。不提供清单的站点也可手动填写。</small>
-                </div>
-                <div class="settings-item">
-                    <label>API Key</label>
-                    <div class="settings-right">
-                        <div style="position:relative; width:100%;">
-                             <input type="password" id="novelai-api-key" placeholder="填写官网或当前站点的 Key" autocomplete="off">
-                             <span id="novelai-key-toggle" style="position: absolute; right: 0; top: 50%; transform: translateY(-50%); cursor: pointer;">🧐</span>
-                        </div>
-                    </div>
-                </div>
-                <details>
-                    <summary>高级连接设置</summary>
-                    <div class="nai-field"><label for="novelai-protocol">连接方式</label><select id="novelai-protocol"><option value="auto">自动（通常无需调整）</option><option value="native">NovelAI 原生</option><option value="images">OpenAI 图片兼容</option></select><small>站点说明要求“Images / OpenAI 生图”时，选择图片兼容。自动模式优先使用 NovelAI 原生。</small></div>
-                    <div class="nai-field"><label for="novelai-address-mode">地址填写方式</label><select id="novelai-address-mode"><option value="auto">自动识别常见路径</option><option value="base">基础地址（补全生图路径）</option><option value="full">完整地址（原样使用）</option></select><small>站点给的地址使用特殊路径时，选“完整地址”。</small></div>
-                    <div class="nai-field"><label for="novelai-models-url">模型列表地址（选填）</label><input type="url" id="novelai-models-url" placeholder="通常留空，特殊站点填写完整模型列表地址" autocomplete="off"></div>
-                    <div class="nai-field"><label for="novelai-model-family">模型版本</label><select id="novelai-model-family"><option value="auto">按模型名识别</option><option value="v3">V3</option><option value="v4">V4</option><option value="v45">V4.5</option><option value="v5">V5</option></select><small>站点使用自定义别名时，按站点说明选择对应版本。</small></div>
-                    <div class="nai-field"><label for="novelai-proxy-scope">跨域代理范围</label><select id="novelai-proxy-scope"><option value="official">只用于官网（保留旧设置）</option><option value="always">也用于自定义站点</option></select><small>代理地址仍在“生成参数”中设置。多数公益站可以直接连接。</small></div>
-                </details>
-                <p id="novelai-status" role="status" aria-live="polite"></p>
-                <div class="settings-item" style="justify-content: space-around;">
-                    <button type="button" id="novelai-save-connection-btn" class="settings-mini-btn">保存连接</button>
-                    <button id="novelai-settings-btn" class="settings-mini-btn">⚙️ 生成参数</button>
-                    <button id="novelai-test-btn" class="settings-mini-btn">🧪 测试生成</button>
-                </div>
-            </div>
         </div>
 
         <!-- 云服务与存储 -->
@@ -309,6 +266,17 @@
                  <div class="settings-item"><label>仓库名</label><div class="settings-right"><input type="text" id="github-repo" placeholder="如: my-backup"></div></div>
                  <div class="settings-item"><label>Token</label><div class="settings-right"><div style="position:relative; width:100%;"><input type="password" id="github-token"><span id="github-token-toggle" style="position: absolute; right: 0; top: 50%; transform: translateY(-50%); cursor: pointer;">🧐</span></div></div></div>
                  <div class="settings-item"><label>文件名</label><div class="settings-right"><input type="text" id="github-filename" value="ephone_backup.json"></div></div>
+                 <div class="settings-item">
+                     <div>
+                         <label for="github-backup-call-history">云备份包含模型调用历史</label>
+                         <div class="settings-desc">调用历史可能含聊天内容。只有选了「包含」，手动和自动云备份才会上传这部分资料。</div>
+                     </div>
+                     <select id="github-backup-call-history" class="settings-select">
+                         <option value="" disabled>请选择</option>
+                         <option value="no">不包含</option>
+                         <option value="yes">包含</option>
+                     </select>
+                 </div>
                  
                  <!-- GitHub Proxy -->
                  <div class="settings-item">
@@ -339,7 +307,46 @@
                 </div>
             </div>
         </div>
-        <!-- 性能 -->
+         <div class="settings-section" id="self-hosted-backup-settings" data-api-category="service">
+             <div class="settings-item">
+                 <label for="self-hosted-backup-enabled">自建云备份</label>
+                 <label class="toggle-switch">
+                     <input type="checkbox" id="self-hosted-backup-enabled" aria-controls="self-hosted-backup-details">
+                     <span class="slider"></span>
+                 </label>
+             </div>
+             <div id="self-hosted-backup-details" hidden>
+                 <div class="settings-item">
+                     <label for="self-hosted-backup-url">服务器地址</label>
+                     <div class="settings-right"><input type="text" inputmode="url" id="self-hosted-backup-url" placeholder="https://backup.example.com" autocomplete="off" spellcheck="false"></div>
+                 </div>
+                 <div class="settings-item">
+                     <label for="self-hosted-backup-token">访问密码</label>
+                     <div class="settings-right"><input type="password" id="self-hosted-backup-token" autocomplete="off"></div>
+                 </div>
+                 <div class="settings-item">
+                     <div>
+                         <label for="self-hosted-backup-interval">自动备份间隔（分钟）</label>
+                         <div class="settings-desc">打开 EPhone 时运行。填 0 只手动上传。</div>
+                     </div>
+                     <div class="settings-right"><input type="number" id="self-hosted-backup-interval" class="settings-num-input" min="0" max="1440" step="1" value="0"></div>
+                 </div>
+                 <div class="settings-item">
+                     <div>
+                         <label for="self-hosted-backup-history">备份模型调用历史</label>
+                         <div class="settings-desc">这部分记录可能含聊天内容。</div>
+                     </div>
+                     <label class="toggle-switch"><input type="checkbox" id="self-hosted-backup-history" aria-label="备份模型调用历史"><span class="slider"></span></label>
+                 </div>
+                 <div class="settings-item" style="justify-content: center; flex-wrap: wrap; gap: 8px;">
+                     <button type="button" id="self-hosted-backup-save" class="settings-mini-btn">保存并测试连接</button>
+                     <button type="button" id="self-hosted-backup-upload" class="settings-mini-btn" disabled>上传备份</button>
+                     <button type="button" id="self-hosted-backup-restore" class="settings-mini-btn" disabled>恢复备份</button>
+                 </div>
+                 <div class="settings-item"><output id="self-hosted-backup-status" class="settings-desc" role="status">请先填写你自己的服务器资料。</output></div>
+             </div>
+         </div>
+         <!-- 性能 -->
         <div class="settings-header" data-api-category="system">性能与显示</div>
         <div class="settings-section">
             <div class="settings-item">
@@ -471,11 +478,32 @@
                 </div>
             </div>
             
+            <button type="button" class="settings-item chat-prompt-version-trigger" id="open-chat-prompt-version" aria-haspopup="dialog" aria-controls="chat-prompt-version-dialog">
+              <span>底层聊天提示词</span>
+              <span class="chat-prompt-version-current"><span id="current-chat-prompt-version">330原版</span><svg width="7" height="12" viewBox="0 0 7 12" fill="none" aria-hidden="true"><path d="m1 1 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </button>
+            <dialog id="chat-prompt-version-dialog" aria-labelledby="chat-prompt-version-title" aria-describedby="chat-prompt-version-description">
+              <form id="chat-prompt-version-form">
+                <h2 id="chat-prompt-version-title">底层聊天提示词</h2>
+                <p id="chat-prompt-version-description">全局应用，从下一次聊天回复生效。</p>
+                <fieldset aria-label="选择提示词版本">
+                  <label><span>330原版</span><input type="radio" name="chat-prompt-version" value="330" checked required></label>
+                  <label><span>yuan版</span><input type="radio" name="chat-prompt-version" value="yuan"></label>
+                  <label id="chat-prompt-version-custom" hidden><span>自定义聊天提示词</span><input type="radio" name="chat-prompt-version" value="custom"></label>
+                </fieldset>
+                <p id="chat-prompt-version-error" role="alert" hidden></p>
+                <div class="chat-prompt-version-actions">
+                  <button type="button" id="cancel-chat-prompt-version">取消</button>
+                  <button type="submit" id="save-chat-prompt-version">应用</button>
+                </div>
+              </form>
+            </dialog>
+
             <div class="settings-item custom-thoughts-setting" style="flex-direction: column; align-items: stretch;">
                 <div class="custom-thoughts-header">
                     <div class="custom-thoughts-info">
                         <div class="custom-thoughts-title">自定义聊天提示词</div>
-                        <div class="custom-thoughts-desc">开启后可自定义AI聊天时使用的提示词（分单聊/群聊/线下模式）</div>
+                        <div class="custom-thoughts-desc">开启后可编辑自定义方案，并在「底层聊天提示词」中选用。</div>
                     </div>
                     <label class="toggle-switch">
                         <input type="checkbox" id="custom-chat-prompt-switch">

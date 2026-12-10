@@ -13,7 +13,10 @@
   }
 
   function composeStoredPromptEntries(scope) {
-    const items = getStoredPromptEntries(scope);
+    return composePromptEntries(getStoredPromptEntries(scope));
+  }
+
+  function composePromptEntries(items) {
     if (!Array.isArray(items)) return null;
     return items
       .filter(item => item && item.enabled !== false && typeof item.content === 'string' && item.content.trim())
@@ -575,14 +578,26 @@
     return '';
   }
 
+  function getChatPromptVersion() {
+    const { chatPromptVersion: version, customChatPromptEnabled } = state.globalSettings;
+    if (version === '330' || version === 'yuan') return version;
+    return customChatPromptEnabled ? 'custom' : '330';
+  }
+
   /**
-   * 获取当前生效的聊天提示词核心指令（优先用户自定义，否则用默认）
+   * 获取所选版本中对应聊天场景的底层模板。
    * @param {string} chatType - 聊天类型
    * @returns {string} - 核心提示词内容
    */
   function getActiveChatPrompt(chatType) {
+    const version = getChatPromptVersion();
+    if (version === 'yuan') {
+      const template = composePromptEntries(window.yuanChatPromptEntries?.[chatType]);
+      return template || getDefaultChatPrompt(chatType);
+    }
+
     let customPrompt = '';
-    if (state.globalSettings.customChatPromptEnabled) {
+    if (version === 'custom') {
       const entriesPrompt = composeStoredPromptEntries(chatType);
       if (entriesPrompt && entriesPrompt.trim()) return entriesPrompt;
       switch(chatType) {
@@ -622,17 +637,30 @@
     
     // 仅对单聊应用多条回复设置
     if (chatType === 'single') {
-      if (chat && chat.settings.enableMultiReply) {
+      if (chat && !chat.isGroup && chat.settings.enableMultiReply) {
+        const { replyCountMode, replyCountThreshold } = chat.settings;
         const minCount = chat.settings.minReplyCount || 2;
         const maxCount = chat.settings.maxReplyCount || 5;
-        
-        // 动态注入回复条数指令
-        const multiReplyInstruction = `\n\n# 【回复条数控制】\n你每次回复时，必须发送 ${minCount}-${maxCount} 条消息。根据当前情绪和话题的复杂度，在这个范围内灵活选择具体条数。每条消息保持简短自然，像真人聊天一样。禁止每次都发送相同条数。\n`;
-        
-        // 在最高指令后面注入（替换原有的"根据情绪和话题决定发送的消息条数"部分）
+        let canVaryCount = minCount !== maxCount;
+        let countRequirement = canVaryCount ? `${minCount}-${maxCount} 条消息` : `${minCount} 条消息`;
+        if (Number.isSafeInteger(replyCountThreshold)) {
+          if (replyCountMode === 'less' && replyCountThreshold >= 2) {
+            canVaryCount = replyCountThreshold > 2;
+            countRequirement = canVaryCount ? `1 至 ${replyCountThreshold - 1} 条消息` : '1 条消息';
+          } else if (replyCountMode === 'more' && replyCountThreshold >= 0 && Number.isSafeInteger(replyCountThreshold + 1)) {
+            countRequirement = `至少 ${replyCountThreshold + 1} 条消息`;
+            canVaryCount = true;
+          }
+        }
+
+        const varyInstruction = canVaryCount ? '根据当前情绪和话题的复杂度，在允许的条数内灵活选择。' : '';
+        const repeatInstruction = canVaryCount ? '禁止每次都发送相同条数。' : '';
+        const multiReplyInstruction = `\n\n# 【回复条数控制】\n你每次回复时，必须发送 ${countRequirement}。${varyInstruction}每条消息保持简短自然，像真人聊天一样。${repeatInstruction}\n`;
+
+        // 替换默认模板中的条数要求，自定义模板没有这段文案时则在开头注入。
         processedPrompt = processedPrompt.replace(
           /每次回复像真实聊天一样,根据情绪和话题决定发送的消息条数，禁止每次回复相同条数，拆分为短句/g,
-          `每次回复必须发送${minCount}-${maxCount}条消息，根据情绪和话题在此范围内灵活选择，拆分为短句`
+          `每次回复必须发送 ${countRequirement}。${varyInstruction}每条消息拆分为自然的短句`
         );
         
         // 如果没有匹配到，则在开头注入
@@ -653,6 +681,7 @@
   }
   
   window.getActiveChatPrompt = getActiveChatPrompt;
+  window.getChatPromptVersion = getChatPromptVersion;
   window.getActiveThoughtsPrompt = getActiveThoughtsPrompt;
   window.getActiveSummaryPrompt = getActiveSummaryPrompt;
   window.getDefaultThoughtsPrompt = getDefaultThoughtsPrompt;

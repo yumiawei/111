@@ -93,8 +93,7 @@
                   renderCharSimulatedQQ();
                   break;
                 case 'char-qq-conversation-screen':
-                  const convoIndex = document.querySelector('#char-chat-list .chat-list-item')?.dataset.conversationIndex || 0;
-                  openCharSimulatedConversation(parseInt(convoIndex));
+                  openCharSimulatedConversation();
                   break;
               }
             }
@@ -834,10 +833,7 @@
 
       renderBookLibrary(e.target.value);
     });
-    const debouncedUpdateReadingContext = debounce(updateReadingContextOnScroll, 300);
-
-
-    document.getElementById('reading-content')?.addEventListener('scroll', debouncedUpdateReadingContext);
+    document.getElementById('reading-content')?.addEventListener('scroll', updateReadingContextOnScroll, { passive: true });
     const tempSlider = document.getElementById('api-temperature-slider');
     const tempInput = document.getElementById('api-temperature-input');
     const topPSlider = document.getElementById('api-top-p-slider');
@@ -884,6 +880,7 @@
         }
     };
 
+    initConfigDisplay('api-temperature-enabled', 'api-temperature-config');
     if (topPEnabledCheckbox) {
         topPEnabledCheckbox.checked = !!state.globalSettings.apiTopPEnabled;
         initConfigDisplay('api-top-p-enabled', 'api-top-p-config');
@@ -939,21 +936,20 @@
 
 
     document.getElementById('manage-product-categories-btn')?.addEventListener('click', openProductCategoryManager);
-    document.getElementById('close-product-category-manager-btn')?.addEventListener('click', () => {
-      document.getElementById('product-category-manager-modal').classList.remove('visible');
-
-
-      openProductEditor(editingProductId);
+    document.getElementById('close-product-category-manager-btn')?.addEventListener('click', closeProductCategoryManager);
+    document.querySelectorAll('.shopping-form-modal [aria-describedby]').forEach(input => {
+      input.addEventListener('input', () => setShoppingFieldError(input, ''));
     });
     document.getElementById('add-new-product-category-btn')?.addEventListener('click', addNewProductCategory);
     document.getElementById('existing-product-categories-list')?.addEventListener('click', (e) => {
-      if (e.target.classList.contains('delete-group-btn')) {
-        deleteProductCategory(parseInt(e.target.dataset.id));
-      }
+      const deleteButton = e.target.closest('.delete-product-category-btn');
+      if (deleteButton) deleteProductCategory(Number(deleteButton.dataset.id));
     });
 
 
-    document.getElementById('add-product-variation-btn')?.addEventListener('click', () => addProductVariationInput());
+    document.getElementById('add-product-variation-btn')?.addEventListener('click', () => {
+      addProductVariationInput().querySelector('.variation-name-input').focus();
+    });
 
 
     document.getElementById('cancel-variation-selection-btn')?.addEventListener('click', () => {

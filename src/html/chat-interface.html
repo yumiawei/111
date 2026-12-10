@@ -8,7 +8,7 @@
         <div id="reading-restore-btn" style="display: none;">📖</div>
         <div id="reading-window">
           <div class="reading-header"> <span id="reading-title">未选择书籍</span>
-            <div class="reading-controls"> <button id="reading-display-settings-btn" title="阅读显示设置" style="font-size:17px;">Aa</button><button id="toggle-reading-fullscreen-btn" title="切换全屏">
+            <div class="reading-controls"> <button id="reading-display-settings-btn" title="阅读设置" aria-label="阅读设置" style="font-size:17px;">Aa</button><button id="toggle-reading-fullscreen-btn" title="切换全屏">
         <svg class="icon-maximize" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
         </svg>
@@ -28,6 +28,11 @@
           </div>
           <div id="reading-content">
             <p>点击“导入”按钮，<br>从本地.txt文件或网络URL加载书籍内容。</p>
+          </div>
+          <div id="reading-discussion-tools" class="reading-discussion-tools" hidden>
+            <button type="button" id="reading-char-position" disabled title="定位 CHAR 上次收到的正文">CHAR 尚未收到正文</button>
+            <button type="button" id="reading-clear-cutoff" hidden>取消截止点</button>
+            <button type="button" id="reading-open-notes">标记 / 笔记</button>
           </div>
           <div class="reading-footer"> <button id="prev-page-btn">上一页</button> <span id="page-indicator">0 / 0</span> <button id="next-page-btn">下一页</button> </div>
         </div>
@@ -163,7 +168,11 @@
               <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path>
               <circle cx="12" cy="13" r="3"></circle>
             </svg>
-          </button> <button id="upload-image-btn" class="chat-action-icon-btn action-button" title="上传图片"> <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          </button>
+          <button id="send-file-btn" type="button" class="chat-action-icon-btn action-button" title="发送文件" aria-label="发送文件" hidden>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l9.9-9.9a3.1 3.1 0 0 1 4.4 4.4L9.6 17a1.4 1.4 0 0 1-2-2l8.7-8.7"/></svg>
+          </button>
+          <button id="upload-image-btn" class="chat-action-icon-btn action-button" title="上传图片"> <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M21 3.5H3C2.44772 3.5 2 3.94772 2 4.5V19.5C2 20.0523 2.44772 20.5 3 20.5H21C21.5523 20.5 22 20.0523 22 19.5V4.5C22 3.94772 21.5523 3.5 21 3.5Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
               <path d="M16.5 13.5C17.6046 13.5 18.5 12.6046 18.5 11.5C18.5 10.3954 17.6046 9.5 16.5 9.5C15.3954 9.5 14.5 10.3954 14.5 11.5C14.5 12.6046 15.3954 13.5 16.5 13.5Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
               <path d="M22 14.5L18 10.5L10.3333 18.5M12.5 16L9 12.5L2 19.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
@@ -294,6 +303,12 @@
               <rect x="9" y="8" width="2" height="8" rx="1" fill="currentColor"></rect>
               <rect x="13" y="8" width="2" height="8" rx="1" fill="currentColor"></rect>
             </svg> </button>
+          <button id="open-image-reference-btn" class="chat-action-icon-btn action-button" type="button" title="锁脸生图" aria-label="锁脸生图" aria-haspopup="dialog">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 9V5a1 1 0 0 1 1-1h4m6 0h4a1 1 0 0 1 1 1v4m0 6v4a1 1 0 0 1-1 1h-4m-6 0H5a1 1 0 0 1-1-1v-4"/>
+              <circle cx="12" cy="10" r="2.5"/><path d="M8 16a4 4 0 0 1 8 0"/>
+            </svg>
+          </button>
 </div>
         <div id="chat-input-main-row"> <button id="chat-expand-btn" class="chat-action-icon-btn action-button" title="展开功能">+</button><textarea id="chat-input" rows="1" placeholder="输入消息..."></textarea>
           <div id="input-actions-wrapper"> <button id="wait-reply-btn" title="等待回复"><img src="https://i.postimg.cc/q72zq80N/ECE92-BBC-BE57-48-E9-BB2-C-345-B6019-C4-B2.png" alt="等待回复"></button> <button id="send-btn" class="action-button">发送</button> </div>
@@ -345,6 +360,7 @@
         <div id="sticker-grid"></div>
         <div id="sticker-action-bar"> <label class="select-all-label" style="display: flex; align-items: center; gap: 5px;"> <input type="checkbox" id="select-all-stickers-checkbox"> 全选 </label><button id="move-selected-stickers-btn" style="background-color: #ff9800; margin-left: 5px;">移动 (0)</button> <button id="export-selected-stickers-btn" style="background-color: #007bff;">导出 (0)</button><button id="delete-selected-stickers-btn">删除 (0)</button> </div>
       </div> <input type="file" id="sticker-upload-input" accept="image/*" style="display: none;"> <input type="file" id="image-upload-input" accept="image/*" multiple style="display: none;"> <input type="file" id="camera-capture-input" accept="image/*" capture="environment" style="display: none;">
+      <input type="file" id="chat-file-picker" multiple hidden>
       <div id="music-player-overlay">
         <div class="music-player-window">
           <div class="music-player-top-actions">

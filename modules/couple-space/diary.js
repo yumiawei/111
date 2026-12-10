@@ -95,14 +95,16 @@ ${commentsText}`;
     const messages = [{ role: 'user', content: prompt }];
     const isGemini = proxyUrl === GEMINI_API_URL;
     let response;
+    const apiTrace = globalThis.ApiCallInspector?.step(null, "总结指定日记", { path: "情侣空间 → 日记", chat: state.chats[data.charId], trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.diaryId, type: "日记" } });
     if (isGemini) {
       const geminiConfig = toGeminiRequestData(model, apiKey, prompt, messages);
-      response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, geminiConfig.data);
+      response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, { ...geminiConfig.data, apiTrace });
     } else {
       response = await fetchCoupleSpaceWithTimeout(`${proxyUrl}/v1/chat/completions`, {
+        apiTrace,
         method: 'POST',
         headers: getCoupleSpaceRequestHeaders(apiKey),
-        body: JSON.stringify({ model, messages: [{ role: 'system', content: prompt }, ...messages], temperature: 0.5 })
+        body: JSON.stringify({ model, messages: [{ role: 'system', content: prompt }, ...messages], temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.5 })
       });
     }
     if (!response.ok) throw new Error('API请求失败');
@@ -115,7 +117,7 @@ ${commentsText}`;
   }
 }
 
-function buildDiaryAiContext(chat) {
+async function buildDiaryAiContext(chat) {
   const myNickname = chat.settings.myNickname || '我';
   const charName = chat.name;
 
@@ -124,7 +126,7 @@ function buildDiaryAiContext(chat) {
   try { memoryContext = getMemoryContextForPrompt(chat); } catch(e) {}
 
   // Short-term memory (recent chat)
-  const maxMemory = parseInt(chat.settings.maxMemory) || 10;
+  const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 10);
   const recentHistory = chat.history.filter(m => !m.isExcluded && !m.isHidden).slice(-maxMemory);
   let shortTermMemory = '';
   if (recentHistory.length > 0) {
@@ -222,13 +224,10 @@ function buildDiaryAiContext(chat) {
 
   // Summary
   let summaryContext = '';
-  if (typeof generateSummaryForTimeframe === 'function') {
-    try {
-      const s1 = generateSummaryForTimeframe(chat, 1, 'days');
-      const s3 = generateSummaryForTimeframe(chat, 3, 'days');
-      if (s1) summaryContext += s1;
-      if (s3) summaryContext += s3;
-    } catch(e) {}
+  try {
+    summaryContext = (await getIntelligentSummaryLines(chat, [24, 72])).join('');
+  } catch (error) {
+    console.warn('[智能总结]', error);
   }
 
   // Checklist context
@@ -446,7 +445,7 @@ async function generateCoupleSpaceDiaryAi(chat, data) {
   const { proxyUrl, apiKey, model } = getCoupleSpaceApiConfig();
   if (!proxyUrl || !model) throw new Error('API未配置');
 
-  const ctx = buildDiaryAiContext(chat);
+  const ctx = await buildDiaryAiContext(chat);
 
   let recentDiariesText = '';
   if (data.recentDiaries && data.recentDiaries.length > 0) {
@@ -527,17 +526,19 @@ ${ctx.currentTime}
 
   const isGemini = proxyUrl === GEMINI_API_URL;
   let response;
+  const apiTrace = globalThis.ApiCallInspector?.step(null, "写日记", { path: "情侣空间 → 日记", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.diaryId, type: "日记" } });
   if (isGemini) {
     const geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messages);
-    response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, geminiConfig.data);
+    response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, { ...geminiConfig.data, apiTrace });
   } else {
     response = await fetchCoupleSpaceWithTimeout(`${proxyUrl}/v1/chat/completions`, {
+      apiTrace,
       method: 'POST',
       headers: getCoupleSpaceRequestHeaders(apiKey),
       body: JSON.stringify({
         model,
         messages: [{ role: 'system', content: systemPrompt }, ...messages],
-        temperature: state.globalSettings.apiTemperature || 0.8,
+        temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
                 top_p: state.globalSettings.apiTopP !== undefined ? state.globalSettings.apiTopP : 1.0,
                 presence_penalty: state.globalSettings.apiPresencePenalty !== undefined ? state.globalSettings.apiPresencePenalty : 0.0,
                 frequency_penalty: state.globalSettings.apiFrequencyPenalty !== undefined ? state.globalSettings.apiFrequencyPenalty : 0.0
@@ -555,7 +556,7 @@ async function generateCoupleSpaceDiaryComment(chat, data) {
   const { proxyUrl, apiKey, model } = getCoupleSpaceApiConfig();
   if (!proxyUrl || !model) throw new Error('API未配置');
 
-  const ctx = buildDiaryAiContext(chat);
+  const ctx = await buildDiaryAiContext(chat);
 
   let taskDesc = '';
   if (data.diaryAuthor === 'user') {
@@ -592,17 +593,19 @@ ${ctx.memoryContext ? '# 你的记忆\n' + ctx.memoryContext : ''}
 
   const isGemini = proxyUrl === GEMINI_API_URL;
   let response;
+  const apiTrace = globalThis.ApiCallInspector?.step(null, "评论日记", { path: "情侣空间 → 日记", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.diaryId, type: "日记" } });
   if (isGemini) {
     const geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messages);
-    response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, geminiConfig.data);
+    response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, { ...geminiConfig.data, apiTrace });
   } else {
     response = await fetchCoupleSpaceWithTimeout(`${proxyUrl}/v1/chat/completions`, {
+      apiTrace,
       method: 'POST',
       headers: getCoupleSpaceRequestHeaders(apiKey),
       body: JSON.stringify({
         model,
         messages: [{ role: 'system', content: systemPrompt }, ...messages],
-        temperature: state.globalSettings.apiTemperature || 0.8,
+        temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
                 top_p: state.globalSettings.apiTopP !== undefined ? state.globalSettings.apiTopP : 1.0,
                 presence_penalty: state.globalSettings.apiPresencePenalty !== undefined ? state.globalSettings.apiPresencePenalty : 0.0,
                 frequency_penalty: state.globalSettings.apiFrequencyPenalty !== undefined ? state.globalSettings.apiFrequencyPenalty : 0.0
@@ -719,7 +722,7 @@ async function askAiIfShouldWriteDiary(chat) {
   const { proxyUrl, apiKey, model } = getCoupleSpaceApiConfig();
   if (!proxyUrl || !model) return false;
 
-  const ctx = buildDiaryAiContext(chat);
+  const ctx = await buildDiaryAiContext(chat);
 
   const prompt = `你是"${ctx.charName}"。根据你最近和"${ctx.myNickname}"的互动，判断今天是否有值得写进日记的事情。
 
@@ -733,17 +736,19 @@ ${ctx.summaryContext ? '对话总结:\n' + ctx.summaryContext : ''}
   try {
     const isGemini = proxyUrl === GEMINI_API_URL;
     let response;
+    const apiTrace = globalThis.ApiCallInspector?.step(null, "判断是否自动写日记", { path: "情侣空间 → 日记", chat, trigger: '自动任务' });
     if (isGemini) {
       const geminiConfig = toGeminiRequestData(model, apiKey, prompt, [{ role: 'user', content: '今天要写日记吗？' }]);
-      response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, geminiConfig.data);
+      response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, { ...geminiConfig.data, apiTrace });
     } else {
       response = await fetchCoupleSpaceWithTimeout(`${proxyUrl}/v1/chat/completions`, {
+        apiTrace,
         method: 'POST',
         headers: getCoupleSpaceRequestHeaders(apiKey),
         body: JSON.stringify({
           model,
           messages: [{ role: 'system', content: prompt }, { role: 'user', content: '今天要写日记吗？' }],
-          temperature: 0.5
+          temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.5
         })
       });
     }

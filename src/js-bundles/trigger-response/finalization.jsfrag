@@ -9,8 +9,7 @@
               if (foundAvatar) {
                 chat.settings.groupAvatar = foundAvatar.url;
 
-                const changerMember = window.CharacterIdentity.member(chat, msgData);
-                const changerDisplayName = changerMember ? changerMember.groupNickname : msgData.name;
+                const changerDisplayName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
 
                 const systemMessage = {
                   role: 'system',
@@ -28,14 +27,18 @@
               }
             }
             continue;
-          case 'system_message':
+          case 'system_message': {
+            const content = window.RemarkNames.generatedNarration(chat, msgData.content);
+            if (!content) continue;
             aiMessage = {
               role: 'system',
               type: 'pat_message',
-              content: msgData.content,
+              content,
+              ...(!chat.isGroup && /\{\{\s*user\s*\}\}/i.test(msgData.content) ? { narrationTemplate: msgData.content } : {}),
               timestamp: Date.now()
             };
             break;
+          }
           case 'share_link':
             aiMessage = {
               ...baseMessage,
@@ -130,7 +133,8 @@
                 role: 'assistant',
                 senderName: msgData.name || chat.name,
                 type: 'recalled_message',
-                content: '对方撤回了一条消息',
+                senderId: msgData.actorId,
+                content: `${window.RemarkNames.eventName(chat, msgData.name, msgData.actorId)}撤回了一条消息`,
                 timestamp: tempMessageData.timestamp,
                 recalledData: {
                   originalType: 'text',
@@ -161,7 +165,8 @@
           case 'text':
             aiMessage = {
               ...baseMessage,
-              content: String(msgData.content || msgData.message)
+              content: String(msgData.content || msgData.message),
+              ...(groupReply && msgData.recoveredGroupText ? { recoveredGroupText: true } : {})
             };
             break;
           case 'sticker':
@@ -241,6 +246,11 @@
               ...baseMessage,
               ...msgData
             };
+            if (typeof aiMessage.description === 'string') {
+              aiMessage.description = window.RemarkNames.generatedNarration(chat, aiMessage.description);
+            }
+            aiMessage.content = window.RemarkNames.offlineNarration(chat, aiMessage.content);
+            if (![aiMessage.description, aiMessage.dialogue, aiMessage.content].some(text => typeof text === 'string' && text.trim())) continue;
             break;
 
           case 'naiimag':
@@ -248,7 +258,7 @@
             if (typeof generateNaiImageFromPrompt === 'function') {
               try {
                 const aiPrompt = msgData.prompt || 'a beautiful scene';
-                const generatedData = await generateNaiImageFromPrompt(aiPrompt, chat.id);
+                const generatedData = await generateNaiImageFromPrompt(aiPrompt, chat.id, undefined, traceApi('按聊天内容生成图片'));
                 aiMessage = {
                   ...baseMessage,
                   type: 'naiimag',
@@ -405,6 +415,7 @@
               }
 
               const response = await fetch(apiUrl, {
+                apiTrace: traceApi('按角色回复中的指令生成图片'),
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -592,7 +603,7 @@
               console.log('📸 Google Imagen图片生成开始，AI提供的prompt:', msgData.prompt);
               const googlePrompt = msgData.prompt || 'a beautiful scene';
 
-              const googleResult = await generateGoogleImagenFromPrompt(googlePrompt);
+              const googleResult = await generateGoogleImagenFromPrompt(googlePrompt, traceApi('按角色回复生成图片'));
 
               aiMessage = {
                 ...baseMessage,
@@ -613,7 +624,7 @@
           case 'openaiimag':
             try {
               const openAIPrompt = msgData.prompt || msgData.image_prompt || msgData.description || 'A beautiful scene';
-              const openAIResult = await generateOpenAIImageFromPrompt(openAIPrompt);
+              const openAIResult = await generateOpenAIImageFromPrompt(openAIPrompt, [], traceApi('按角色回复生成图片'));
               aiMessage = {
                 ...baseMessage,
                 type: 'openaiimag',
@@ -660,6 +671,9 @@
             break;
         }
 
+        if (groupReply && aiMessage && !aiMessage.isHidden && aiMessage.type !== 'thought_chain_block' && aiMessage.type !== 'mcp_activity') {
+          committedMessageCount++;
+        }
         if (aiMessage) {
           if (chat.settings.enableBilingualMode && window.languagePolicy && (aiMessage.type === 'text' || aiMessage.type === 'voice_message' || !aiMessage.type)) {
             const languageParts = window.languagePolicy.splitContent(aiMessage.content);
@@ -676,7 +690,7 @@
               }
             };
           }
-          chat.history.push(aiMessage);
+          if (aiMessage.type !== 'file_message') chat.history.push(aiMessage);
           if (window.CharacterBond) window.CharacterBond.onMessageSaved(chat, aiMessage);
           if (!isViewingThisChat) {
             chat.unreadCount = (chat.unreadCount || 0) + 1;
@@ -778,12 +792,12 @@
       if (needsImmediateReaction) {
         if (replyGuardianTaskId && window.ReplyTaskStore) {
           const completedTask = await safelyUpdateReplyGuardian(() =>
-            window.ReplyTaskStore.complete(replyGuardianTaskId, { messageCount: messagesArray.length })
+            window.ReplyTaskStore.complete(replyGuardianTaskId, { messageCount: groupReply ? committedMessageCount : messagesArray.length })
           );
           replyGuardianTaskSettled = !!completedTask;
         }
         if (window.GenerationAdjustments) window.GenerationAdjustments.end(chatId);
-        await triggerAiResponse({ chatId });
+        await triggerAiResponse({ chatId, apiOperation, apiAction: '生成即时后续反应', apiTrigger: '上一轮回复要求立即反应' });
         return;
       }
       const previousTodos = chat.todoList;
@@ -805,18 +819,25 @@
       if (window.GenerationAdjustments) await window.GenerationAdjustments.consume(generationGuidance);
       if (options.onCommitted) options.onCommitted();
       if (replyGuardianTaskId && window.ReplyTaskStore) {
-        const completedTask = await safelyUpdateReplyGuardian(() =>
-          window.ReplyTaskStore.complete(replyGuardianTaskId, { messageCount: messagesArray.length })
-        );
-        replyGuardianTaskSettled = !!completedTask;
+        if (groupReply?.pending.size && !committedMessageCount && !callHasBeenHandled) {
+          replyGuardianTaskSettled = true;
+          await safelyUpdateReplyGuardian(() =>
+            window.ReplyTaskStore.fail(replyGuardianTaskId, new Error('群聊回复有待确认的发言。'))
+          );
+        } else {
+          const completedTask = await safelyUpdateReplyGuardian(() =>
+            window.ReplyTaskStore.complete(replyGuardianTaskId, { messageCount: groupReply ? committedMessageCount : messagesArray.length })
+          );
+          replyGuardianTaskSettled = !!completedTask;
+        }
       }
 
-      const qzoneActionTaken = messagesArray.some(action =>
+      const qzoneActionTaken = messagesArray.some(action => action && (
         action.type === 'qzone_post' ||
         action.type === 'qzone_like' ||
         action.type === 'qzone_comment' ||
         action.type === 'repost'
-      );
+      ));
 
 
       if (qzoneActionTaken) {
@@ -847,13 +868,14 @@
         return;
       }
 
+      const errorMessage = String(error.message).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
       if (!chat.isGroup && chat.relationship?.status === 'pending_ai_approval') {
         chat.relationship.status = 'blocked_by_ai';
-        await showCustomAlert('申请失败', `AI在处理你的好友申请时出错了，请稍后重试。\n错误信息: ${error.message}`);
+        await showCustomAlert('申请失败', `AI在处理你的好友申请时出错了，请稍后重试。\n错误信息: ${errorMessage}`);
       } else {
         await showCustomAlert(
           'API 调用失败',
-          `发生了一个错误，AI未能成功响应。\n\n错误详情:\n${error.message}`
+          `发生了一个错误，AI未能成功响应。\n\n错误详情:\n${errorMessage}`
         );
       }
 

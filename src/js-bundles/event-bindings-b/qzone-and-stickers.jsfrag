@@ -414,39 +414,20 @@
 
     document.getElementById('selection-favorite-btn').addEventListener('click', async () => {
       if (selectedMessages.size === 0) return;
-      const chat = state.chats[state.activeChatId];
+      const chatId = state.activeChatId;
+      const chat = state.chats[chatId];
       if (!chat) return;
 
-      const favoritesToAdd = [];
-      const timestampsToFavorite = [...selectedMessages];
-
-      for (const timestamp of timestampsToFavorite) {
-
-        const existing = await db.favorites.where('originalTimestamp').equals(timestamp).first();
-
-        if (!existing) {
-          const messageToSave = chat.history.find(msg => msg.timestamp === timestamp);
-          if (messageToSave) {
-            favoritesToAdd.push({
-              type: 'chat_message',
-              content: messageToSave,
-              chatId: state.activeChatId,
-              timestamp: Date.now(),
-              originalTimestamp: messageToSave.timestamp
-            });
-          }
-        }
+      const messages = Array.from(selectedMessages, timestamp => chat.history.find(message => message.timestamp === timestamp))
+        .filter(Boolean);
+      try {
+        const count = await setChatMessageFavorites(chatId, messages);
+        await showCustomAlert(count ? '收藏成功' : '提示', count ? `已成功收藏 ${count} 条消息。` : '选中的消息均已收藏过。');
+        if (state.activeChatId === chatId) exitSelectionMode();
+      } catch (error) {
+        console.error('批量收藏消息失败', error);
+        showToast('收藏失败，请重试', 'error');
       }
-
-      if (favoritesToAdd.length > 0) {
-        await db.favorites.bulkAdd(favoritesToAdd);
-        allFavoriteItems = await db.favorites.orderBy('timestamp').reverse().toArray();
-        await showCustomAlert('收藏成功', `已成功收藏 ${favoritesToAdd.length} 条消息。`);
-      } else {
-        await showCustomAlert('提示', '选中的消息均已收藏过。');
-      }
-
-      exitSelectionMode();
     });
 
 
@@ -588,26 +569,34 @@
     });
 
 
-    const customCssInputForPreview = document.getElementById('custom-css-input');
+    const chatCustomCssInput = document.getElementById('custom-css-input');
     const chatFontSizeSlider = document.getElementById('chat-font-size-slider');
-    chatFontSizeSlider.addEventListener('input', () => {
-      document.getElementById('chat-font-size-value').textContent = `${chatFontSizeSlider.value}px`;
+    const chatFontSizeValue = document.getElementById('chat-font-size-value');
+    const resetChatFontSizeBtn = document.getElementById('reset-chat-font-size-btn');
+    const resetCustomCssBtn = document.getElementById('reset-custom-css-btn');
+    const updateChatAppearancePreview = () => {
+      chatFontSizeValue.textContent = `${chatFontSizeSlider.value}px`;
+      resetChatFontSizeBtn.disabled = chatFontSizeSlider.value === chatFontSizeSlider.defaultValue;
+      resetCustomCssBtn.disabled = !chatCustomCssInput.value;
       updateSettingsPreview();
+    };
+    chatFontSizeSlider.addEventListener('input', updateChatAppearancePreview);
+    chatCustomCssInput.addEventListener('input', updateChatAppearancePreview);
+
+    resetChatFontSizeBtn.addEventListener('click', () => {
+      chatFontSizeSlider.value = chatFontSizeSlider.defaultValue;
+      updateChatAppearancePreview();
     });
-    customCssInputForPreview.addEventListener('input', updateSettingsPreview);
+    resetCustomCssBtn.addEventListener('click', () => {
+      chatCustomCssInput.value = '';
+      updateChatAppearancePreview();
+    });
 
 
     document.getElementById('reset-theme-btn').addEventListener('click', () => {
       document.getElementById('theme-default').checked = true;
       updateSettingsPreview();
     });
-
-    document.getElementById('reset-custom-css-btn').addEventListener('click', () => {
-      document.getElementById('custom-css-input').value = '';
-      updateSettingsPreview();
-    });
-
-
 
     document.getElementById('lyrics-vertical-pos').addEventListener('change', updateSettingsPreview);
     document.getElementById('lyrics-horizontal-pos').addEventListener('change', updateSettingsPreview);
@@ -909,10 +898,7 @@
       triggerAiInVoiceCallAction();
     });
 
-    document.getElementById('cancel-call-btn').addEventListener('click', () => {
-      videoCallState.isAwaitingResponse = false;
-      showScreen('chat-interface-screen');
-    });
+    document.getElementById('cancel-call-btn').addEventListener('click', cancelOutgoingCall);
 
 
     document.getElementById('join-call-btn').addEventListener('click', handleUserJoinCall);

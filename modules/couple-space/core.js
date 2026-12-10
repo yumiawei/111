@@ -473,12 +473,11 @@ async function unbindCoupleSpace(charId) {
   // 检查是否开启了基本感知
   const chat = state.chats[charId];
   if (chat && chat.settings.enableCoupleSpacePrompt) {
-    const myNickname = chat.settings.myNickname || '我';
-    const charName = chat.name || '';
+    const { user, character } = window.RemarkNames.participantNames(chat);
     const unbindMsg = {
       role: 'system',
       type: 'system_notification',
-      content: `[系统提示："${myNickname}"刚刚解除了与"${charName}"的情侣空间绑定。]`,
+      content: `[系统提示：${user}刚刚解除了${character ? `与${character}的` : ''}情侣空间绑定。]`,
       isHidden: true,
       timestamp: Date.now()
     };
