@@ -287,13 +287,84 @@
         `<textarea id="${inputId}" placeholder="" rows="4" style="width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ccc; font-size: 16px; box-sizing: border-box; resize: vertical;"></textarea>` :
         `<input type="${type}" id="${inputId}" placeholder="">`;
 
-      modalBody.innerHTML = messageHtml + extraHtml + expandHtml + inputHtml;
+      // 通话「你说」弹窗的说话转文字（options.voiceInput）：录音走现有真实语音管线，
+      // 转写通道遵循当前聊天的通话/语音理解方式设置，转完填入输入框由用户确认。
+      const voiceHtml = options.voiceInput ? `
+        <div style="display: flex; align-items: center; gap: 10px; margin-top: 12px;">
+          <button type="button" id="custom-prompt-voice-btn" style="flex: none; padding: 9px 16px; border: none; border-radius: 999px; background: #f06595; color: #fff; font-size: 14px; font-weight: bold; cursor: pointer;">🎙 说话转文字</button>
+          <span id="custom-prompt-voice-status" style="font-size: 13px; color: #888; line-height: 1.45;">不想打字就点它，说完再点一下</span>
+        </div>` : '';
+
+      modalBody.innerHTML = messageHtml + extraHtml + expandHtml + inputHtml + voiceHtml;
       const input = document.getElementById(inputId);
       // 通过 value 保留长文本中的换行、引号和 HTML 字符，避免被解析为弹窗标记。
       input.value = initialValue;
       const expandBtn = modalBody.querySelector('.custom-prompt-expand');
       if (expandBtn) {
         expandBtn.addEventListener('click', () => openFullscreenEditor(inputId, title));
+      }
+
+      // 说话转文字按钮：点一下录音，再点一下停止并转写填入输入框。
+      let voiceTimer = null;
+      const stopVoiceTimer = () => { if (voiceTimer) { clearInterval(voiceTimer); voiceTimer = null; } };
+      const cancelVoiceRecording = () => {
+        stopVoiceTimer();
+        if (window.voiceRecording?.isRecording('call')) window.voiceRecording.cancelRecording('call');
+      };
+      const voiceBtn = document.getElementById('custom-prompt-voice-btn');
+      const voiceStatus = document.getElementById('custom-prompt-voice-status');
+      if (voiceBtn && voiceStatus) {
+        let voiceBusy = false;
+        const setVoiceUi = (btnText, statusText, isError = false) => {
+          voiceBtn.textContent = btnText;
+          voiceStatus.textContent = statusText;
+          voiceStatus.style.color = isError ? '#d6336c' : '#888';
+        };
+        voiceBtn.addEventListener('click', async () => {
+          if (voiceBusy) return;
+          if (!window.voiceRecording?.transcribeCallClip) {
+            setVoiceUi('🎙 说话转文字', '语音组件尚未加载，请刷新页面，或直接打字', true);
+            return;
+          }
+          if (!window.voiceRecording.isRecording('call')) {
+            voiceBusy = true;
+            const started = await window.voiceRecording.startCallRecording();
+            voiceBusy = false;
+            if (!started) {
+              setVoiceUi('🎙 说话转文字', '没能开始录音，看一下上面的提示，或直接打字', true);
+              return;
+            }
+            const startedAt = Date.now();
+            setVoiceUi('⏹ 停止并转文字', '录音中 0 秒…说完再点一下按钮');
+            stopVoiceTimer();
+            voiceTimer = setInterval(() => {
+              const seconds = Math.floor((Date.now() - startedAt) / 1000);
+              voiceStatus.textContent = `录音中 ${seconds} 秒…说完再点一下按钮`;
+            }, 500);
+            return;
+          }
+          stopVoiceTimer();
+          voiceBusy = true;
+          voiceBtn.disabled = true;
+          setVoiceUi('转写中…', '正在把录音转成文字，稍等一下');
+          try {
+            const result = await window.voiceRecording.transcribeCallClip();
+            if (result.text) {
+              input.value = input.value.trim() ? `${input.value.trim()} ${result.text}` : result.text;
+              setVoiceUi('🎙 再说一段', '已转成文字，看一眼没问题就点确定');
+              input.focus();
+            } else if (result.resolvedMode === 'none' && !result.error) {
+              setVoiceUi('🎙 说话转文字', '还没配转文字通道：去聊天详情里把语音理解方式选成 Groq 等通道，再回来试', true);
+            } else {
+              setVoiceUi('🎙 说话转文字', `转写没成功${result.error ? `：${result.error}` : ''}。可以重试，或直接打字`, true);
+            }
+          } catch (error) {
+            setVoiceUi('🎙 说话转文字', `转写没成功：${error?.message || '未知错误'}。可以重试，或直接打字`, true);
+          } finally {
+            voiceBusy = false;
+            voiceBtn.disabled = false;
+          }
+        });
       }
 
       // 绑定额外的格式化按钮事件（如果有）
@@ -340,6 +411,7 @@
         confirmBtn.style.display = 'block';
 
         confirmBtn.onclick = () => {
+          cancelVoiceRecording();
           resolve(input.value);
           hideCustomModal();
         };
@@ -361,6 +433,7 @@
         cancelBtn.style.display = 'block';
 
         cancelBtn.onclick = () => {
+          cancelVoiceRecording();
           resolve(null);
           hideCustomModal();
         };

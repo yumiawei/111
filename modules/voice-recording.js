@@ -545,6 +545,25 @@
     return prepareCallResult(recording);
   }
 
+  // 通话「你说」弹窗的说话转文字：停止当前通话录音并只转写，不弹兜底输入框、不发原声。
+  async function transcribeCallClip() {
+    const recording = await stopRecording('call', false);
+    if (!recording || recording.deliveryClaimed) {
+      return { text: '', error: '没有录到声音，请重试', resolvedMode: 'none', duration: 0 };
+    }
+    recording.deliveryClaimed = true;
+    const appState = window.state;
+    const chat = appState?.chats?.[recording.chatId || appState?.activeChatId] || getActiveChat();
+    if (!chat) return { text: '', error: '找不到当前聊天', resolvedMode: 'none', duration: recording.duration || 0 };
+    const result = await processClip(recording, chat, true);
+    return {
+      text: (result.text || '').trim(),
+      error: result.error || '',
+      resolvedMode: result.resolvedMode,
+      duration: result.duration || recording.duration || 0
+    };
+  }
+
   function refreshSettingsUi() {
     const realVoiceEnabled = Boolean(document.getElementById('enable-real-voice-switch')?.checked);
     const configContainer = document.getElementById('real-voice-config-container');
@@ -613,7 +632,7 @@
   else init();
 
   window.voiceRecording = {
-    startRecording, stopRecording, startCallRecording, stopCallRecording,
+    startRecording, stopRecording, startCallRecording, stopCallRecording, transcribeCallClip,
     isRecording: source => Boolean(
       (activeSession && (!source || activeSession.source === source)) ||
       (pendingStart && (!source || pendingStart.source === source))

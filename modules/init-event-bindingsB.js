@@ -3382,7 +3382,7 @@ window.initEventBindingsB = function(state, db) {
       }
       if (inputMode !== 'text' && !window.voiceRecording) showToast('真实语音组件尚未加载，已切换为文字输入', 'error');
       setUserVoiceSpeaking(true);
-      const userInput = await showCustomPrompt('你说', '请输入你想说的话...');
+      const userInput = await showCustomPrompt('你说', '请输入你想说的话...', '', 'text', '', { voiceInput: true });
       setUserVoiceSpeaking(false);
       if (userInput && userInput.trim()) {
         triggerAiInVoiceCallAction(userInput.trim());
@@ -3536,7 +3536,7 @@ window.initEventBindingsB = function(state, db) {
         userAvatar.classList.add('speaking');
       }
 
-      const userInput = await showCustomPrompt('你说', '请输入你想说的话...');
+      const userInput = await showCustomPrompt('你说', '请输入你想说的话...', '', 'text', '', { voiceInput: true });
 
 
       if (userAvatar) {

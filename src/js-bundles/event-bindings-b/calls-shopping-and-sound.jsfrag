@@ -96,7 +96,7 @@
         userAvatar.classList.add('speaking');
       }
 
-      const userInput = await showCustomPrompt('你说', '请输入你想说的话...');
+      const userInput = await showCustomPrompt('你说', '请输入你想说的话...', '', 'text', '', { voiceInput: true });
 
 
       if (userAvatar) {
