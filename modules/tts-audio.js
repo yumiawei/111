@@ -759,6 +759,8 @@
   window.playSilentAudio = playSilentAudio;
   window.stopSilentAudio = stopSilentAudio;
   window.stopTtsQueue = stopTtsQueue;
+  // 连续说话模式用：角色朗读生成/播放中或队列里还有没读的，都算忙。
+  window.isCallTtsBusy = () => isTtsPlaying || ttsQueue.length > 0;
   window.stopChatMessageTtsOnly = stopChatMessageTtsOnly;
   window.stopAllTtsPlayback = stopAllTtsPlayback;
   window.playVideoCallPureTTS = playVideoCallPureTTS;

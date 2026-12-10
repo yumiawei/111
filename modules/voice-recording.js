@@ -116,7 +116,7 @@
     }
   }
 
-  async function startRecording(source) {
+  async function startRecording(source, options = {}) {
     if (activeSession || pendingStart) return false;
     const chat = getActiveChat();
     if (!chat) {
@@ -131,7 +131,7 @@
       notify('当前浏览器不支持网页录音，请更新浏览器并通过 HTTPS 打开', 'error');
       return false;
     }
-    const pending = { source, stopRequested: false, cancelled: false, resolveStop: null, stopPromise: null };
+    const pending = { source, quiet: Boolean(options.quiet), stopRequested: false, cancelled: false, resolveStop: null, stopPromise: null };
     pending.stopPromise = new Promise(resolve => { pending.resolveStop = resolve; });
     pendingStart = pending;
     let acquiredStream = null;
@@ -144,7 +144,7 @@
         stream.getTracks().forEach(track => track.stop());
         if (pendingStart === pending) pendingStart = null;
         pending.resolveStop(null);
-        if (!pending.cancelled) {
+        if (!pending.cancelled && !pending.quiet) {
           const chatMode = source === 'call'
             ? (chat.settings?.voiceCallInputMode || 'text')
             : (chat.settings?.realVoiceOperation || 'tap');
@@ -163,7 +163,7 @@
       const completion = new Promise(resolve => { complete = resolve; });
       const mode = getUnderstandingMode(chat, source === 'call');
       const session = {
-        source, chatId: chat.id, stream, recorder, chunks: [], startedAt: Date.now(),
+        source, quiet: Boolean(options.quiet), chatId: chat.id, stream, recorder, chunks: [], startedAt: Date.now(),
         recognizedText: '', recognitionError: '', recognition: null, completion, complete,
         timer: null, maxTimer: null, cancelled: false, mode
       };
@@ -182,8 +182,10 @@
       }
       if (mode === 'browser') startLegacyRecognition(session);
       const maxSeconds = Math.max(5, Number(chat.settings?.voiceMaxDuration) || 60);
-      session.timer = setInterval(() => updateRecordingUi(true, source, Math.floor((Date.now() - session.startedAt) / 1000)), 500);
-      session.maxTimer = setTimeout(() => {
+      // quiet（连续说话分段）：不弹录音指示、不走上限自动发送，分段节奏由连续模式自己管。
+      if (!session.quiet) {
+        session.timer = setInterval(() => updateRecordingUi(true, source, Math.floor((Date.now() - session.startedAt) / 1000)), 500);
+        session.maxTimer = setTimeout(() => {
         if (activeSession === session) {
           notify(`已达到 ${maxSeconds} 秒录音上限`);
           if (source === 'chat') finishChatRecording(false);
@@ -193,8 +195,9 @@
             });
           }
         }
-      }, maxSeconds * 1000);
-      updateRecordingUi(true, source, 0);
+        }, maxSeconds * 1000);
+        updateRecordingUi(true, source, 0);
+      }
       return true;
     } catch (error) {
       if (pendingStart === pending) pendingStart = null;
@@ -536,7 +539,7 @@
     };
   }
 
-  async function startCallRecording() { return startRecording('call'); }
+  async function startCallRecording(options) { return startRecording('call', options); }
 
   async function stopCallRecording(cancelled = false) {
     const recording = await stopRecording('call', cancelled);
@@ -637,7 +640,9 @@
       (activeSession && (!source || activeSession.source === source)) ||
       (pendingStart && (!source || pendingStart.source === source))
     ),
-    cancelRecording: source => stopRecording(source, true), refreshSettingsUi, refreshAvailability
+    cancelRecording: source => stopRecording(source, true), refreshSettingsUi, refreshAvailability,
+    // 连续说话模式用当前录音流做音量检测（VAD）。
+    getActiveStream: () => activeSession?.stream || null
   };
 
   window.addEventListener('pagehide', event => {

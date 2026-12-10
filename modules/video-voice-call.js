@@ -1995,6 +1995,8 @@ ${worldBookContent}
   window.handleUserJoinVoiceCall = handleUserJoinVoiceCall;
   window.updateVoiceCallTimer = updateVoiceCallTimer;
   window.triggerAiInVoiceCallAction = triggerAiInVoiceCallAction;
+  // 连续说话模式用：任一通话回复正在生成时为 true。
+  window.isCallReplyPending = () => Boolean(videoCallRequestController || voiceCallRequestController);
   window.handleUserPat = handleUserPat;
   window.handleUserPatSelf = handleUserPatSelf;
   window.showCallMessageActions = showCallMessageActions;
