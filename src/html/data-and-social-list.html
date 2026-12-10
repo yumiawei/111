@@ -5,19 +5,19 @@
     </div>
     <div class="modal-body">
       <p>在此备份文件中找到了以下数据：</p>
-      <ul id="import-preview-list" style="text-align: left; margin-left: 20px; max-height: 200px; overflow-y: auto; background: #f9f9f9; padding: 10px; border-radius: 8px;">
+      <ul id="import-preview-list" style="text-align: left; margin-left: 20px; max-height: 200px; overflow-y: auto; padding: 10px;">
         </ul>
       <hr style="opacity: 0.2; margin: 20px 0;">
       <p style="font-weight: bold;">请选择导入方式：</p>
     </div>
     <div class="modal-footer" style="flex-direction: column; gap: 10px;">
       <button class="save btn-danger" id="confirm-full-import-btn" style="width: 100%; background-color: #ff3b30; border-color: #ff3b30;">
-        <strong>完全导入 (覆盖所有数据)</strong>
-        <small style="display: block; font-weight: normal; opacity: 0.8;">将删除本地所有数据，并替换为备份文件中的数据。</small>
+        <strong>完全导入</strong>
+        <small style="display: block; font-weight: normal; opacity: 0.8;">用备份替换对应资料。备份里缺少的资料由你选择保留或清除。</small>
       </button>
       <button class="save" id="confirm-selective-import-btn" style="width: 100%;">
         <strong>选择性导入 (合并数据)</strong>
-        <small style="display: block; font-weight: normal; opacity: 0.8;">将备份文件中的数据【添加】到您现有的数据中。</small>
+        <small style="display: block; font-weight: normal; opacity: 0.8;">只合并你勾选的资料。相同的记录会用备份里的内容更新。</small>
       </button>
       <button class="cancel" id="cancel-import-options-btn" style="width: 100%; margin-top: 8px;" data-lang-key="cancel">取消</button>
     </div>
@@ -144,7 +144,7 @@
       </div>
       <div id="memories-view" class="chat-list-view">
         <div class="header"> <span class="back-btn" id="memories-back-btn">‹</span> <span>我们的回忆</span> <span class="action-btn" id="add-countdown-btn">+</span> </div>
-        <div id="memories-list" class="list-container" style="padding: 15px; display: flex; flex-direction: column; gap: 15px;"> </div>
+        <div id="memories-list" class="list-container"></div>
       </div>
       <div id="npc-list-view" class="chat-list-view">
         <div class="header"> <span class="back-btn" id="npc-list-back-btn">‹</span> <span>NPC 列表</span>

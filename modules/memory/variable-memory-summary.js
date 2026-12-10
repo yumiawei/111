@@ -229,11 +229,7 @@ async function handleVectorResetTimestamp(chat) {
 
   const confirmed = await showCustomConfirm('确认重置', message);
   if (confirmed) {
-    vm.settings.lastExtractedMsgIndex = -1;
-    vm.settings.lastExtractedSourceKey = '';
-    vm.settings.extractionProgressError = '';
-    vm.settings.autoExtractionBlocked = false;
-    vm.settings.autoExtractionPending = false;
+    resetVectorExtractionProgress(vm);
     if (vm.extractionTask) vm.extractionTask.status = 'cancelled';
     await db.chats.put(chat);
     showToast('已重置进度，下次将重新提取', 'success');

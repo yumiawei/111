@@ -33,10 +33,16 @@ async function performSmartMemoryConversion(chat, allItems, selectedIndices, kee
   let structuredToDelete = {};
   let longTermToDelete = [];
 
+  const inspector = globalThis.ApiCallInspector;
+  const apiOperation = inspector?.step(null, '智能转换旧记忆', { path: '记忆 → 旧记忆', chat, trigger: '手动选择旧记忆' });
   for (let batchIdx = 0; batchIdx < totalBatches; batchIdx++) {
     const startIdx = batchIdx * BATCH_SIZE;
     const endIdx = Math.min(startIdx + BATCH_SIZE, totalItems);
     const batchIndices = selectedIndices.slice(startIdx, endIdx);
+    const apiTrace = inspector?.step(apiOperation, '转换本批旧记忆', {
+      target: { id: batchIdx + 1, type: '批次' },
+      objects: batchIndices.map(index => ({ id: index + 1, type: '选中的记忆位置' }))
+    });
     const currentVm = window.vectorMemoryManager.getVariableMemory(chat);
     const fragmentCheckpoint = JSON.parse(JSON.stringify(currentVm.fragments));
     const savedSuccessCount = successCount;
@@ -109,12 +115,13 @@ ${formattedMemories}
       let data;
       if (isGemini && typeof toGeminiRequestData === 'function') {
         const geminiConfig = toGeminiRequestData(model, apiKey, prompt, [{ role: 'user', content: '请开始智能转换。' }]);
-        data = await window.MemoryExtractionSupport.requestData(geminiConfig.url, geminiConfig.data);
+        data = await window.MemoryExtractionSupport.requestData(geminiConfig.url, { ...geminiConfig.data, apiTrace });
       } else {
         data = await window.MemoryExtractionSupport.requestData(`${proxyUrl}/v1/chat/completions`, {
+          apiTrace,
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-          body: JSON.stringify({ model, messages: [{ role: 'system', content: prompt }, { role: 'user', content: '请开始智能转换。' }], temperature: 0.3 })
+          body: JSON.stringify({ model, messages: [{ role: 'system', content: prompt }, { role: 'user', content: '请开始智能转换。' }], temperature: window.state?.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.3 })
         });
       }
 

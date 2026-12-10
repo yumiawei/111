@@ -270,15 +270,17 @@ async function executeStructuredSummary(chat, messages, updateTimestamp = false)
   let isGemini = proxyUrl.includes('generativelanguage');
   let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, [{ role: 'user', content: '请提取结构化记忆。' }]);
 
+  const apiTrace = globalThis.ApiCallInspector?.step(null, "总结所选聊天消息", { path: "记忆 → 结构化记忆", chat, objects: globalThis.ApiCallInspector?.messageRange(messages) });
   const response = isGemini
-    ? await fetch(geminiConfig.url, geminiConfig.data)
+    ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace })
     : await fetch(`${proxyUrl}/v1/chat/completions`, {
+        apiTrace,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
         body: JSON.stringify({
           model,
           messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: '请提取结构化记忆。' }],
-          temperature: 0.3
+          temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.3
         })
       });
 

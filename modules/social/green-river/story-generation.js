@@ -14,23 +14,24 @@
     }
   }
 
-  async function callGreenRiverModel(systemPrompt, userPrompt, temperature = 0.75, signal) {
+  async function callGreenRiverModel(systemPrompt, userPrompt, temperature = 0.75, signal, apiTrace) {
     const { proxyUrl, apiKey, model } = state.apiConfig;
     if (!proxyUrl || !model) throw new Error('请先完成API设置');
     const messages = [{ role: 'user', content: userPrompt }];
     let response;
     if (proxyUrl.includes('generativelanguage')) {
       const geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messages);
-      response = await fetch(geminiConfig.url, Object.assign({}, geminiConfig.data, { signal }));
+      response = await fetch(geminiConfig.url, Object.assign({}, geminiConfig.data, { signal, apiTrace }));
     } else {
       response = await fetch(`${proxyUrl}/v1/chat/completions`, {
+        apiTrace,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
         signal,
         body: JSON.stringify({
           model,
           messages: [{ role: 'system', content: systemPrompt }, ...messages],
-          temperature,
+          temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : temperature,
           ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
           ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
           ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
@@ -206,14 +207,16 @@ ${worldContext || '没有选中的世界书内容'}
     return bible.readerProfiles;
   }
 
-  async function generateReaderCommentsForChapter(story, chapter, signal) {
+  async function generateReaderCommentsForChapter(story, chapter, signal, apiOperation) {
     if (!story.settings.readerCommentsEnabled) return [];
     const profiles = getOrCreateReaderProfiles(story);
     const limits = commentLimits(story.settings);
     const toneMap = { mixed: '自然混合', gentle: '总体温和', funny: '偏轻松吐槽', serious: '偏认真分析' };
     const paragraphs = chapter.paragraphs.map((item, index) => `[${index}] ${item.text}`).join('\n\n');
     const prompt = `你正在为小说《${story.title}》的《${chapter.title}》生成真实自然的段评。\n读者档案：${profiles.map(p => `${p.name}（${p.type}：${p.voice}）`).join('；')}\n评论气氛：${toneMap[story.settings.readerCommentTone] || toneMap.mixed}。\n只在信息揭露、情绪转折、关系推进、喜剧点、伏笔呼应或章末钩子等值得评论的位置发言。不要机械覆盖每段，不要复述正文，不要让所有人都用“啊啊啊、救命、磕到了”。读者可以观点不同，但不能知道本章尚未揭示的信息。最多选择 ${limits.paragraphCount} 个段落，每段最多 ${limits.perParagraph} 条。\n\n正文：\n${paragraphs}\n\n只输出合法JSON：{"readerComments":[{"segmentIndex":0,"comments":[{"name":"必须来自读者档案","content":"自然评论","likes":0}]}]}`;
-    const result = extractGreenRiverJson(await callGreenRiverModel('你负责生成小说读者段评，不修改正文。', prompt, 0.85, signal));
+    const result = extractGreenRiverJson(await callGreenRiverModel('你负责生成小说读者段评，不修改正文。', prompt, 0.85, signal,
+      globalThis.ApiCallInspector?.step(apiOperation, '生成读者段评', { path: '绿江 → 小说', target: { id: story.id, name: story.title, type: '小说' },
+        objects: [{ id: chapter.id, name: chapter.title, type: '章节' }] })));
     return GreenRiverStoryEngine.attachCommentAnchors(chapter, result.readerComments || []);
   }
 
@@ -277,7 +280,10 @@ ${worldContext || '没有选中的世界书内容'}
       const targetMin = Math.max(150, Math.floor(requested * 0.85));
       const targetMax = Math.max(targetMin + 100, Math.ceil(requested * 1.25));
       const systemPrompt = buildGreenRiverWritingPrompt({ story: contextStory, author, continuity, charsContext, worldContext, userPersona, userDirection, mode, targetMin, targetMax, isReroll });
-      const result = extractGreenRiverJson(await callGreenRiverModel(systemPrompt, '请根据全部资料完成本次小说写作。', 0.76, grGenerationController.signal));
+      const apiOperation = globalThis.ApiCallInspector?.step(null, isReroll ? '重新生成正文' : '生成正文', {
+        path: '绿江 → 小说', target: { id: story.id, name: story.title, type: '小说' }
+      });
+      const result = extractGreenRiverJson(await callGreenRiverModel(systemPrompt, '请根据全部资料完成本次小说写作。', 0.76, grGenerationController.signal, apiOperation));
       const content = String(result.content || '').trim();
       if (content.length < 80) throw new Error('AI返回的正文过短，未保存本次结果');
       const newChapter = {
@@ -291,7 +297,7 @@ ${worldContext || '没有选中的世界书内容'}
         readerComments: [], revisions: [], generationInstruction: userDirection, writingMode: mode, timestamp: Date.now()
       };
       if (story.settings.readerCommentsEnabled) {
-        try { newChapter.readerComments = await generateReaderCommentsForChapter(contextStory, newChapter, grGenerationController.signal); }
+        try { newChapter.readerComments = await generateReaderCommentsForChapter(contextStory, newChapter, grGenerationController.signal, apiOperation); }
         catch (commentError) { if (commentError.name === 'AbortError') throw commentError; console.warn('正文已完成，但段评生成失败：', commentError); }
       }
       const generatedBibleState = engine.clone(contextStory.storyBible);

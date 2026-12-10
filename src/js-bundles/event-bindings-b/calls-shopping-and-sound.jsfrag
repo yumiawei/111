@@ -1,37 +1,44 @@
+      const isGroupCall = currentCallState.isGroupCall;
+      if (!isVideoCall) currentCallState.isAwaitingResponse = false;
       if (!chat) return;
 
       const callTypeText = isVideoCall ? '视频通话' : '语音通话';
+      const { user, character } = window.RemarkNames.participantNames(chat);
 
-      if (currentCallState.isGroupCall) {
+      if (isGroupCall) {
         currentCallState.isUserParticipating = false;
 
         const systemNote = {
           role: 'system',
-          content: `[系统提示：用户拒绝了${callTypeText}邀请，但你们可以自己开始。请你们各自决策是否加入。]`,
+          content: `[系统提示：${user}拒绝了${callTypeText}邀请。其余群成员可以自行决定是否加入。]`,
           timestamp: Date.now(),
           isHidden: true
         };
         chat.history.push(systemNote);
         await db.chats.put(chat);
 
-        await triggerAiResponse();
+        await triggerAiResponse({ chatId: chat.id, apiAction: '群成员回应拒接', apiPath: '聊天 → ' + callTypeText,
+          apiTrigger: '拒接通话邀请', apiMessage: systemNote });
 
       } else {
         const declineMessage = {
           role: 'user',
-          content: `我拒绝了你的${callTypeText}请求。`,
+          content: `${user}拒绝了${character ? `${character}的` : ''}${callTypeText}请求。`,
           timestamp: Date.now()
         };
         chat.history.push(declineMessage);
         await db.chats.put(chat);
 
-        showScreen('chat-interface-screen');
-        appendMessage(declineMessage, chat);
+        if (state.activeChatId === chat.id) {
+          showScreen('chat-interface-screen');
+          appendMessage(declineMessage, chat);
+        }
 
-        triggerAiResponse();
+        triggerAiResponse({ chatId: chat.id, apiAction: '生成拒接后的回复', apiPath: '聊天 → ' + callTypeText,
+          apiTrigger: '拒接通话邀请', apiMessage: declineMessage });
       }
 
-      currentCallState.isAwaitingResponse = false;
+      if (isVideoCall) currentCallState.isAwaitingResponse = false;
     });
 
 
@@ -46,13 +53,20 @@
       const isVideoCall = callType === 'video';
       
       const currentCallState = isVideoCall ? videoCallState : voiceCallState;
+      const chat = state.chats[currentCallState.activeChatId];
+      if (!chat) {
+        currentCallState.isAwaitingResponse = false;
+        return;
+      }
+      if (isVideoCall && document.getElementById('outgoing-call-screen').dataset.callType === 'voice') {
+        cancelOutgoingCall();
+      }
       
       currentCallState.initiator = 'ai';
       currentCallState.isUserParticipating = true;
-      currentCallState.activeChatId = state.activeChatId;
+      state.activeChatId = chat.id;
 
       if (currentCallState.isGroupCall) {
-        const chat = state.chats[currentCallState.activeChatId];
         const requester = chat.members.find(m => m.name === currentCallState.callRequester);
         if (requester) {
           currentCallState.participants = [requester];
@@ -157,11 +171,12 @@
       if (confirmed) {
         chat.relationship.status = 'blocked_by_user';
         chat.relationship.blockedTimestamp = Date.now();
+        const { user, character } = window.RemarkNames.participantNames(chat);
 
 
         const hiddenMessage = {
           role: 'system',
-          content: `[系统提示：你刚刚被用户拉黑了。在对方解除拉黑之前，你无法再主动发起对话，也无法回应。]`,
+          content: `[系统提示：${user}拉黑了${character || '此聊天'}。解除拉黑前，聊天暂停。]`,
           timestamp: Date.now() + 1,
           isHidden: true
         };
@@ -184,7 +199,7 @@
 
       if (e.target.id === 'force-apply-check-btn') {
         alert("正在手动触发好友申请流程，请稍后...\n如果API调用成功，将弹出提示。如果失败，也会有错误提示。如果长时间无反应，说明AI可能决定暂时不申请。");
-        await triggerAiFriendApplication(chat.id);
+        await triggerAiFriendApplication(chat.id, '点手动触发好友申请');
         renderChatInterface(chat.id);
         return;
       }
@@ -192,11 +207,12 @@
       if (e.target.id === 'unblock-btn') {
         chat.relationship.status = 'friend';
         chat.relationship.blockedTimestamp = null;
+        const { user, character } = window.RemarkNames.participantNames(chat);
 
 
         const hiddenMessage = {
           role: 'system',
-          content: `[系统提示：用户刚刚解除了对你的拉黑。现在你们可以重新开始对话了。]`,
+          content: `[系统提示：${user}解除了${character ? `对${character}的` : ''}拉黑。聊天已恢复。]`,
           timestamp: Date.now(),
           isHidden: true
         };
@@ -206,7 +222,7 @@
         await db.chats.put(chat);
         renderChatInterface(chat.id);
         renderChatList();
-        triggerAiResponse();
+        triggerAiResponse({ chatId: chat.id, apiAction: '解除拉黑后回复', apiTrigger: '点解除拉黑', apiMessage: hiddenMessage });
       } else if (e.target.id === 'accept-friend-btn') {
         // 【修复】1. 先获取AI的申请理由，防止被清除
         const applicationReason = chat.relationship.applicationReason || '（对方没有留下理由，但我们和好了）';
@@ -264,7 +280,7 @@
           renderChatList();
 
 
-          triggerAiResponse();
+          triggerAiResponse({ chatId: chat.id, apiAction: '决定是否通过好友申请', apiTrigger: '发送好友申请' });
         }
       }
     });
@@ -671,15 +687,8 @@
 
     audioPlayer.addEventListener('timeupdate', updateMusicProgressBar);
 
-    audioPlayer.addEventListener('error', (e) => {
-      console.error('[音乐播放] 音频加载/播放错误:', e);
+    audioPlayer.addEventListener('error', () => {
       if (audioPlayer.error) {
-        console.error('[音乐播放] 错误详情:', {
-          code: audioPlayer.error.code,
-          message: audioPlayer.error.message,
-          src: audioPlayer.src
-        });
-
         // 显示友好的错误提示
         let errorMsg = '音频播放失败: ';
         switch (audioPlayer.error.code) {
@@ -713,8 +722,7 @@
     });
 
     // 添加音频加载错误处理
-    audioPlayer.addEventListener('error', (e) => {
-      console.error('[音频播放错误]', e);
+    audioPlayer.addEventListener('error', () => {
       if (audioPlayer.error) {
         const errorMessages = {
           1: 'MEDIA_ERR_ABORTED: 音频加载被中止',
@@ -723,9 +731,9 @@
           4: 'MEDIA_ERR_SRC_NOT_SUPPORTED: 不支持的音频格式或无法找到音频源'
         };
         const errorMsg = errorMessages[audioPlayer.error.code] || '未知错误';
-        console.error(`[音频错误] ${errorMsg}`, audioPlayer.src);
+        console.error(`[音频错误] ${errorMsg}`);
 
-        // 在线曲目先刷新临时地址并自动寻找同曲备用来源。
+        // 在线曲目由播放器重新获取可用音源。
         if (audioPlayer.error.code === 2 || audioPlayer.error.code === 4) {
           const currentTrack = musicState.playlist[musicState.currentIndex];
           if (currentTrack?.onlineSource && typeof retryOnlineTrackPlayback === 'function') {

@@ -535,15 +535,26 @@
 
     <!-- API调用历史查看器模态窗口 -->
     <div id="api-history-modal" class="modal">
-      <div class="modal-content" style="height: 90%; max-width: 900px;">
+      <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="api-history-title">
         <div class="modal-header">
-          <span>API调用历史 - 提示词和返回数据</span>
+          <span id="api-history-title">API 调用历史</span>
         </div>
-        <div class="modal-body" style="padding: 0; height: calc(100% - 100px); overflow: hidden; display: flex; flex-direction: column;">
-          <div style="padding: 15px; border-bottom: 1px solid var(--border-color); background: var(--bg-secondary);">
-            <div style="color: var(--text-secondary); font-size: 13px; margin-bottom: 10px;">
-              记录了每次API调用的完整请求和响应数据，包括发送的提示词、系统提示、历史消息以及AI返回的原始数据
-            </div>
+        <div class="modal-body api-history-body">
+          <section id="latest-api-call" class="latest-api-call" aria-labelledby="latest-api-call-title" hidden>
+            <h3 id="latest-api-call-title">最新一条 · 当前会话</h3>
+            <p id="latest-api-call-status" class="api-history-hint" role="status"></p>
+            <details id="latest-api-call-request" hidden>
+              <summary>实际发送的请求和提示词</summary>
+              <pre></pre>
+            </details>
+            <details id="latest-api-call-response" hidden>
+              <summary>接口返回的数据</summary>
+              <pre></pre>
+            </details>
+            <button type="button" id="latest-api-call-export" class="form-button-secondary" hidden>导出本条 JSON</button>
+          </section>
+          <div id="api-history-toolbar" hidden>
+            <h3>已保存的历史记录</h3>
             <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
               <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 13px;">
                 <input type="checkbox" id="api-history-select-all" style="cursor: pointer;">
@@ -557,7 +568,7 @@
               </button>
             </div>
           </div>
-          <div id="api-history-list" style="flex: 1; overflow-y: auto; padding: 15px;">
+          <div id="api-history-list">
             <!-- API调用历史列表将动态生成 -->
           </div>
         </div>

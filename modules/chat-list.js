@@ -11,6 +11,9 @@
   function showScreen(screenId) {
     // 检查是否从你画我猜屏幕离开
     const currentActiveScreen = document.querySelector('.screen.active');
+    if (currentActiveScreen?.id === 'character-phone-screen' && screenId !== 'character-phone-screen') {
+      window.leaveCPhoneQQ?.();
+    }
     if (currentActiveScreen?.id === 'font-settings-screen' && screenId !== 'font-settings-screen' && !fontLeavingAllowed) {
       void leaveFontSettings(screenId);
       return;
@@ -480,9 +483,12 @@
               if (musicState.isActive && musicState.activeChatId === chat.id) {
                 await endListenTogetherSession(false);
               }
+              await db.transaction('rw', db.chats, db.imageReferences, async () => {
+                await db.chats.delete(chat.id);
+                await db.imageReferences.where('chatId').equals(chat.id).delete();
+              });
               delete state.chats[chat.id];
               if (state.activeChatId === chat.id) state.activeChatId = null;
-              await db.chats.delete(chat.id);
               renderChatList();
             }
             break;

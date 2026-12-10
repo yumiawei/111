@@ -25,7 +25,8 @@
   <link rel="stylesheet" href="css/voice-recording.css?v=0.0.37-real-voice">
   <link rel="stylesheet" href="css/phone/frame-and-minimal-chat.css?v=0.0.38-chat-header">
   <link rel="stylesheet" href="css/media/nai-gallery.css?v=0.0.36">
-  <link rel="stylesheet" href="css/chat/settings.css?v=0.0.36">
+  <link rel="stylesheet" href="css/chat/settings.css?v=image-reference-controls">
+  <link rel="stylesheet" href="css/chat/member-editor.css">
   <link rel="stylesheet" href="css/chat/language-settings.css?v=0.0.38">
   <link rel="stylesheet" href="css/settings/ios-controls.css?v=0.0.36">
   <link rel="stylesheet" href="css/settings/model-search.css">
@@ -35,6 +36,7 @@
   <link rel="stylesheet" href="css/chat/message-actions.css?v=0.0.45-white-action-borders">
   <link rel="stylesheet" href="css/finance/alipay-modern.css?v=0.0.36">
   <link rel="stylesheet" href="css/finance/auction.css?v=0.0.52-ios-layout-rollback">
+  <link rel="stylesheet" href="css/finance/shopping-editor.css">
   <link rel="stylesheet" href="css/todo/todo-list.css?v=0.0.36">
   <link rel="stylesheet" href="css/social/green-river.css?v=0.0.52-ios-layout-rollback">
   <link rel="stylesheet" href="css/mail/mail-app.css?v=0.0.52-ios-layout-rollback">
@@ -55,6 +57,7 @@
   <link rel="stylesheet" href="css/chat/quick-replies-and-exclusions.css?v=0.0.36">
   <link rel="stylesheet" href="css/media/watch-together.css?v=0.0.36">
   <link rel="stylesheet" href="css/media/video-messages.css?v=20261102">
+  <link rel="stylesheet" href="css/chat/file-messages.css">
   <link rel="stylesheet" href="css/games/truth-game.css?v=0.0.36">
   <link rel="stylesheet" href="css/games/draw-and-guess.css?v=0.0.36">
   <link rel="stylesheet" href="css/tools/mobile-console.css?v=0.0.36">
@@ -75,12 +78,14 @@
   <link rel="stylesheet" href="css/memory/world-memory-time.css?v=20261001-world-time">
   <link rel="stylesheet" href="css/memory/normal-memory.css?v=20261001-normal-memory">
   <link rel="stylesheet" href="css/memory/group-memory.css">
+  <link rel="stylesheet" href="css/memory/memory-cards.css">
   <link rel="stylesheet" href="css/online/app.css?v=0.0.36">
   <link rel="stylesheet" href="css/mcp/app.css?v=0.0.37-ios-safe-area">
   <link rel="stylesheet" href="css/health/period-tracker.css?v=0.0.36">
   <link rel="stylesheet" href="css/productivity/focus-timer.css?v=0.0.41-focus">
   <link rel="stylesheet" href="css/core/extra.css?v=0.0.36">
   <link rel="stylesheet" href="css/settings/prompt-entries.css?v=0.0.43">
+  <link rel="stylesheet" href="css/settings/chat-prompt-version.css">
   <link rel="stylesheet" href="css/settings/preference-controls.css?v=20261102">
   <meta name="theme-color" content="#000000">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -92,6 +97,10 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
   <script src="https://unpkg.com/dexie/dist/dexie.js" defer></script>
+  <script src="modules/ai/model-prompt-cache.js" defer></script>
+  <script src="modules/ai/api-call-inspector.js" defer></script>
+  <script src="modules/ai/api-call-inspector-ui.js" defer></script>
+  <link rel="stylesheet" href="css/tools/api-call-inspector.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
   <script src="https://phoebeboo.github.io/mewoooo/pp.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/streamsaver@2.0.6/StreamSaver.min.js" defer></script>
@@ -100,7 +109,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js" defer></script>
-  <script src="update-notification.js?v=20261103-release" defer></script>
+  <script src="update-notification.js?v=20261206-announcement" defer></script>
   <script src="modules/memory/thought-chain-manager.js?v=0.0.36" defer></script>
   <script src="modules/online/manager.js?v=0.0.36" defer></script>
   <script src="modules/online/integration.js?v=0.0.36" defer></script>
@@ -128,6 +137,9 @@
   <script src="modules/ui-loaders.js?v=0.0.41-richtext" defer></script>
   <!-- 第三层：核心聊天功能 -->
   <script src="modules/character/identity.js" defer></script>
+  <script src="modules/character/relationship-network.js" defer></script>
+  <script src="modules/character/relationship-network-ui.js" defer></script>
+  <link rel="stylesheet" href="css/chat/character-network.css">
   <script src="modules/chat-list.js?v=fonts-20261001" defer></script>
   <script src="modules/chat/interface-core.js?v=fonts-20261001" defer></script>
   <script src="modules/chat/language-policy.js?v=0.0.38" defer></script>
@@ -137,6 +149,7 @@
   <script src="modules/chat-input.js?v=20261103-char-todos" defer></script>
   <script src="modules/social/character-bond.js?v=0.0.42" defer></script>
   <script src="modules/chat/remark-names.js?v=20261103-char-todos" defer></script>
+  <script src="modules/memory/short-term-memory.js" defer></script>
   <!-- 第四层：AI 核心 -->
   <script src="modules/ai/context-and-uploads.js?v=20261001-world-time" defer></script>
   <script src="modules/ai/response-parser.js?v=0.0.36" defer></script>
@@ -175,6 +188,7 @@
   <script src="modules/media/image/nai-presets.js?v=0.0.36-perf1" defer></script>
   <script src="modules/media/image/generation-providers.js?v=0.0.36-perf1" defer></script>
   <script src="modules/media/image/generation-exports.js?v=0.0.36-perf1" defer></script>
+  <script src="modules/media/image/character-references.js" defer></script>
   <script src="modules/media/image/gallery-shell.js?v=0.0.36-perf1" defer></script>
   <script src="modules/media/image/gallery-core.js?v=0.0.36-perf1" defer></script>
   <script src="modules/media/image/gallery-downloads.js?v=0.0.36-perf1" defer></script>
@@ -186,10 +200,13 @@
   <script src="modules/data/backup/github-backup.js?v=0.0.36" defer></script>
   <script src="modules/data/backup/github-large-data.js?v=0.0.36" defer></script>
   <script src="modules/data/backup/automatic-backup.js?v=0.0.36" defer></script>
-  <script src="modules/settings/prompt-templates.js?v=20261001-remark-source" defer></script>
+  <script src="modules/data/backup/self-hosted-backup.js" defer></script>
+  <script src="modules/settings/yuan-chat-prompt-entries.js" defer></script>
+  <script src="modules/settings/prompt-templates.js?v=20261130-chat-prompt-version" defer></script>
+  <script src="modules/settings/chat-prompt-version.js" defer></script>
   <script src="modules/settings/prompt-entry-manager.js?v=0.0.43" defer></script>
   <script src="modules/settings/embedding-api.js?v=20261023" defer></script>
-  <script src="modules/settings/api-presets.js?v=0.0.36" defer></script>
+  <script src="modules/settings/api-presets.js?v=20261130-chat-prompt-version" defer></script>
   <script src="modules/settings/sound-presets.js?v=0.0.36" defer></script>
   <script src="modules/settings/appearance-screen.js?v=0.0.36" defer></script>
   <script src="modules/settings/css-presets.js?v=0.0.36" defer></script>
@@ -225,6 +242,7 @@
   <script src="modules/phone/cphone/core.js?v=0.0.36-perf1" defer></script>
   <script src="modules/phone/cphone/personal-data.js?v=0.0.36-perf1" defer></script>
   <script src="modules/phone/cphone/diary.js?v=0.0.36-perf1" defer></script>
+  <script src="modules/phone/cphone/qq-life.js" defer></script>
   <script src="modules/phone/cphone/qq.js?v=0.0.36-perf1" defer></script>
   <script src="modules/phone/cphone/album-browser-shopping.js?v=0.0.36-perf1" defer></script>
   <script src="modules/phone/cphone/generated-apps.js?v=0.0.36-perf1" defer></script>
@@ -241,6 +259,7 @@
   <script src="modules/games/werewolf/prompt-and-summary.js?v=20261001-normal-memory" defer></script>
   <script src="modules/games/werewolf/discussion.js?v=0.0.36" defer></script>
   <script src="modules/games/werewolf/voting-and-endgame.js?v=0.0.36" defer></script>
+  <script src="modules/reading-page.js" defer></script>
   <script src="modules/reading-room.js?v=0.0.37-book-title" defer></script>
   <script src="modules/social/douban/feed.js?v=0.0.36" defer></script>
   <script src="modules/social/douban/post-detail.js?v=0.0.36" defer></script>
@@ -314,6 +333,8 @@
   <script src="modules/init-avatar-frames.js?v=0.0.36" defer></script>
   <script src="modules/init-db-schema.js?v=0.0.41-focus" defer></script>
   <script src="modules/media/video-messages.js?v=20261102" defer></script>
+  <script src="modules/chat/file-formats.js" defer></script>
+  <script src="modules/chat/file-messages.js" defer></script>
   <script src="modules/memory/world-memory-time.js?v=20261001-world-time" defer></script>
   <script src="modules/memory/world-memory-time-ui.js?v=20261001-world-time" defer></script>
   <script src="modules/mcp/manager.js?v=0.0.36" defer></script>

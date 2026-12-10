@@ -406,7 +406,7 @@
 
     if (state.activeChatId === chatId) {
       appendMessage(userMsg, chat);
-      triggerAiResponse();
+      triggerAiResponse({ chatId, apiAction: '对转账作出回应', apiTrigger: '发出转账', apiMessage: userMsg });
     } else {
       openChat(chatId);
     }

@@ -224,8 +224,18 @@
     return track;
   }
 
+  function getNeteaseSongId(track) {
+    const source = track?.onlineSource || track;
+    const id = source?.neteaseId || ((source?.source || source?.platform) === 'netease' ? source.id : '');
+    return /^\d+$/.test(id) ? String(id) : '';
+  }
+
   async function resolveSong(track, options = {}) {
     const sourceTrack = identityFromTrack(track);
+    const songId = options.useNeteaseAccount && getNeteaseSongId(sourceTrack);
+    const session = songId && loadSession();
+    if (session) return resolveNeteaseAccountSong(sourceTrack, songId, session);
+
     let resolvedTrack = sourceTrack;
     let url = '';
 
@@ -290,6 +300,7 @@
         source: song.source || song.platform || 'netease',
         provider: song.provider || '',
         id: String(song.id || ''),
+        ...(song.neteaseId && { neteaseId: song.neteaseId }),
         mid: song.mid || '',
         playUrl: withHttps(song.playUrl || ''),
         lyricUrl: withHttps(song.lyricUrl || ''),
@@ -298,6 +309,8 @@
       onlineResolvedAt: resolvedUrl ? Date.now() : 0
     };
   }
+
+  let sessionRevision = 0;
 
   function loadSession() {
     try {
@@ -317,6 +330,7 @@
 
   function clearSession() {
     localStorage.removeItem(SESSION_KEY);
+    sessionRevision++;
   }
 
   function accountError(stage, reason, code = '', retryable = false) {
@@ -331,14 +345,22 @@
     // Keep login credentials out of URLs, and do not depend on third-party browser cookies.
     const values = { ...params, noCookie: true };
     if (session?.cookie) values.cookie = session.cookie;
+    const query = { timestamp: Date.now(), noCookie: true };
     try {
-      const response = await fetch(endpoint(`${session?.node || NETEASE_LOGIN_NODE}${path}`, { timestamp: Date.now(), noCookie: true }), {
+      if (path === '/song/url' && session) {
+        // The public node can cache by URL even for POST requests.
+        query.requestId = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+      }
+      const response = await fetch(endpoint(`${session?.node || NETEASE_LOGIN_NODE}${path}`, query), {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams(values).toString(),
-        credentials: 'omit', cache: 'no-store', signal: controller.signal
+        credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal
       });
       if (!response.ok) {
+        if (session && (response.status === 301 || response.status === 401)) {
+          throw accountError(stage, '登录已失效，请重新扫码', 'login_expired');
+        }
         throw accountError(stage, `登录服务返回 HTTP ${response.status}，请稍后重试`, response.status,
           response.status === 429 || response.status >= 500);
       }
@@ -362,6 +384,45 @@
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async function resolveNeteaseAccountSong(track, id, session) {
+    const stage = '播放网易云歌曲';
+    const revision = sessionRevision;
+    const isCurrent = () => {
+      const current = loadSession();
+      return revision === sessionRevision && current?.cookie === session.cookie && current.node === session.node;
+    };
+    let result;
+    try {
+      result = await neteaseRequest('/song/url', { id, br: 128000 }, session, stage);
+    } catch (error) {
+      if (!isCurrent()) throw accountError(stage, '登录账号已变更，请重新播放', 'account_changed');
+      if (error.code === 'login_expired') clearSession();
+      throw error;
+    }
+    if (!isCurrent()) throw accountError(stage, '登录账号已变更，请重新播放', 'account_changed');
+    const song = Array.isArray(result.data) && result.data.find(item => String(item?.id) === id);
+    if (!song) throw accountError(stage, '音乐服务未返回该歌曲，请稍后重试', 'invalid_song');
+    if (Number(song.code) === 301) {
+      clearSession();
+      throw accountError(stage, '登录已失效，请重新扫码', 'login_expired');
+    }
+    if (Number(song.code) >= 500 || Number(song.code) === 429) {
+      throw accountError(stage, '音乐服务暂时不可用，请稍后重试', 'playback_service', true);
+    }
+    const streamDuration = Number(song.time);
+    const shorterThanTrack = (track.source || track.platform) === 'netease' && String(track.id) === id &&
+      streamDuration > 0 && Number(track.duration) - streamDuration > 10000;
+    if (Number(song.code) !== 200 || !song.url || shorterThanTrack || (song.freeTrialInfo != null && song.freeTrialInfo !== 'null')) {
+      throw accountError(stage, '当前账号仅可试听或无法完整播放这首歌，可在网易云音乐 App 查看权限', 'song_unavailable');
+    }
+    let url;
+    try { url = new URL(withHttps(song.url)); } catch (_) { /* validated below */ }
+    if (url?.protocol !== 'https:' || !/(^|\.)music\.(126\.net|163\.com)$/.test(url.hostname) || url.username || url.password) {
+      throw accountError(stage, '音乐服务未返回可用的网易云音源，请稍后重试', 'invalid_song_url');
+    }
+    return { url: url.href, identity: { ...track, platform: 'netease', source: 'netease', id }, isCurrent };
   }
 
   async function getLoginStatus(session = loadSession()) {
@@ -403,7 +464,11 @@
     if (result?.code !== 803 || typeof result.cookie !== 'string' || !result.cookie.trim()) {
       throw accountError('保存登录', '扫码已确认，但登录服务未返回登录凭证，请重新扫码', 'missing_cookie');
     }
-    try { return saveSession(result.cookie, null); } catch (_) {
+    try {
+      const session = saveSession(result.cookie, null);
+      sessionRevision++;
+      return session;
+    } catch (_) {
       throw accountError('保存登录', '浏览器无法保存登录状态，请检查存储空间或浏览器设置后重试', 'storage');
     }
   }
@@ -460,12 +525,14 @@
     searchPlatform,
     getPlaylist: id => getMetingCollection('playlist', id),
     getAlbum: id => getMetingCollection('album', id),
+    getNeteaseSongId,
     resolveSong,
     loadLyrics,
     toPlaylistTrack,
     refreshIdentity,
     account: {
       node: NETEASE_LOGIN_NODE,
+      sessionKey: SESSION_KEY,
       loadSession,
       clearSession,
       getLoginStatus,

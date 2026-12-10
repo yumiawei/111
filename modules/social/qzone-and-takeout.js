@@ -733,15 +733,17 @@
       let statusText;
       switch (message.status) {
         case 'paid':
-          const payerName = message.paidBy || '对方';
-          const payerDisplayName = typeof getDisplayNameInGroup === 'function' ? getDisplayNameInGroup(chat, payerName) : payerName;
-          statusText = `由 ${payerDisplayName} 为您代付成功`;
+          const { user } = window.RemarkNames.participantNames(chat);
+          const oldUserPayment = message.role !== 'user' && (!chat.isGroup || message.paidBy === (chat.settings.myNickname || '我'));
+          const payer = window.RemarkNames.eventName(chat, message.paidBy, message.paidById || (oldUserPayment ? 'user' : undefined));
+          const requester = message.role === 'user' ? user : window.RemarkNames.eventName(chat, message.senderName, message.senderId);
+          statusText = escapeHTML(`${payer}${requester ? `为${requester}` : ''}完成代付`);
           break;
         case 'rejected':
           statusText = '代付请求已被拒绝';
           break;
         default:
-          statusText = '等待对方处理';
+          statusText = '待处理';
           break;
       }
       detailsHtml = `
@@ -806,6 +808,8 @@
 
     let systemContent;
     const myNickname = chat.isGroup ? (chat.settings.myNickname || '我') : '我';
+    const { user } = window.RemarkNames.participantNames(chat);
+    const requester = window.RemarkNames.eventName(chat, originalMessage.senderName, originalMessage.senderId);
 
     if (choice === 'paid') {
       if (typeof processTransaction === 'function') {
@@ -815,11 +819,12 @@
 
       originalMessage.status = choice;
       originalMessage.paidBy = myNickname;
-      systemContent = `[系统提示：你 (${myNickname}) 为 ${originalMessage.senderName} 的外卖订单（时间戳: ${originalTimestamp}）完成了支付。此订单已关闭，其他成员不能再支付。]`;
+      originalMessage.paidById = 'user';
+      systemContent = `[系统提示：${user}${requester ? `为${requester}` : ''}完成了外卖代付（时间戳: ${originalTimestamp}）。此订单已关闭。]`;
     } else {
       originalMessage.status = choice;
 
-      systemContent = `[系统提示：你 (${myNickname}) 拒绝了 ${originalMessage.senderName} 的外卖代付请求（时间戳: ${originalTimestamp}）。]`;
+      systemContent = `[系统提示：${user}拒绝了${requester ? `${requester}的` : ''}外卖代付请求（时间戳: ${originalTimestamp}）。]`;
     }
 
 

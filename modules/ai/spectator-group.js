@@ -46,7 +46,7 @@
 
 
 
-      const maxMemory = parseInt(chat.settings.maxMemory) || 10;
+      const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 10);
       const historySlice = chat.history.filter(m => !m.isExcluded && m.type !== 'thought_chain_block').slice(-maxMemory);
       const filteredHistory = await filterHistoryWithDoNotSendRules(historySlice, chatId);
 
@@ -146,6 +146,7 @@ ${linkedContents}
       let currencyExchangeContext = chat.settings.enableDynamicCurrency ? getCurrencyExchangeContext() : '';
 
       let systemPromptTemplate = window.getActiveChatPrompt ? window.getActiveChatPrompt('spectator') : '';
+      const network = window.CharacterNetwork;
       
       const contextMap = {
         'thoughtChainContextHead': thoughtChainContextHead,
@@ -161,6 +162,7 @@ ${linkedContents}
         'chat.name': chat.name,
         'longTermMemoryContext': longTermMemoryContext,
         'worldBookContent': worldBookContent,
+        'characterNetworkContext': network ? network.describe(network.plan(chat, { includeBaseDetails: false }), chat) : '',
         'linkedMemoryContext': linkedMemoryContext,
         'historySliceStr': historySlice.map(msg => `${getDisplayNameInGroup(chat, msg.senderName, msg.senderId)}: ${msg.content}`).join('\n'),
         'membersList': membersList,
@@ -179,6 +181,8 @@ ${linkedContents}
       }
 
       systemPrompt += window.CharacterIdentity.buildContext(chat);
+      if (network) systemPrompt = await network.complete(systemPrompt, chat, { baseline: worldBookContent, renderEntry: renderMacroEntry });
+      systemPrompt += window.RemarkNames.narrationGuidance(chat);
       let messagesPayload = filteredHistory.map(msg => ({
         role: 'user',
         content: `${getDisplayNameInGroup(chat, msg.senderName, msg.senderId)}: ${msg.content}`
@@ -193,11 +197,13 @@ ${linkedContents}
       }
 
       let isGemini = proxyUrl.includes('generativelanguage.googleapis.com');
+      systemPrompt = window.PromptMacros?.autoGeminiHead?.(systemPrompt, model, isGemini) ?? systemPrompt;
       let response;
 
+      const apiTrace = globalThis.ApiCallInspector?.step(null, "让围观群继续发言", { path: "聊天 → 围观群聊", chat, trigger: '手动操作', message: chat.history?.findLast(message => !message.isHidden) });
       if (isGemini) {
         let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload);
-        response = await fetch(geminiConfig.url, geminiConfig.data);
+        response = await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace });
       } else {
       let reqBody = {
             model: model,
@@ -205,19 +211,22 @@ ${linkedContents}
               role: 'system',
               content: systemPrompt
             }, ...messagesPayload],
-            temperature: state.globalSettings.apiTemperature || 0.9
+            temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.9
         };
         if (state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined) reqBody.top_p = state.globalSettings.apiTopP;
         if (state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens > 0) reqBody.max_tokens = state.globalSettings.apiMaxTokens;
         if (state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined) reqBody.presence_penalty = state.globalSettings.apiPresencePenalty;
         if (state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined) reqBody.frequency_penalty = state.globalSettings.apiFrequencyPenalty;
-        response = await fetch(`${proxyUrl}/v1/chat/completions`, {
+        const prepared = window.ModelPromptCache?.request(proxyUrl, apiKey, reqBody);
+        response = await fetch(prepared?.url || `${proxyUrl}/v1/chat/completions`, {
+          apiTrace,
           method: 'POST',
-          headers: {
+          headers: prepared?.headers || {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${apiKey}`
           },
-          body: JSON.stringify(reqBody)
+          body: JSON.stringify(prepared?.body || reqBody),
+          ...(prepared?.native ? { credentials: 'omit', redirect: 'error' } : {})
         });
       }
 
@@ -279,6 +288,12 @@ ${linkedContents}
         }
 
         switch (msgData.type) {
+          case 'narration':
+          case 'system_message': {
+            const content = window.RemarkNames.generatedNarration(chat, msgData.content);
+            if (content) aiMessage = { ...baseMessage, role: 'system', type: msgData.type === 'narration' ? 'narration' : 'pat_message', content };
+            break;
+          }
           case 'thought_chain_block':
             aiMessage = {
               ...baseMessage,

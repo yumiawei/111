@@ -118,7 +118,7 @@ test('运行真实群后台发动态分支：同名B的帖子authorId为B', asyn
   f.context.action = { type: 'qzone_post', name: '杰克', actorId: 'b', content: 'B的动态' };
   const text = source('modules/ai/group-actions.js');
   const body = text.slice(text.indexOf("case 'qzone_post':"), text.indexOf("case 'qzone_comment':"));
-  await vm.runInContext(`(async () => {let visibleSystemMessage; const senderDisplayName='杰克（B）'; switch(action.type) { ${body} } })()`, f.context);
+  await vm.runInContext(`(async () => {let visibleSystemMessage; const senderName=action.name; switch(action.type) { ${body} } })()`, f.context);
   assert.equal(f.writtenPosts[0].authorId, 'b');
 });
 

@@ -223,6 +223,24 @@ test('public API accepts loopback origins on any local port', async () => {
   } finally { env.DB.close(); }
 });
 
+test('production feedback config allows the two app origins explicitly', async () => {
+  const { vars } = JSON.parse(fs.readFileSync(new URL('../wrangler-public.jsonc', import.meta.url), 'utf8'));
+  for (const [origin, status] of [
+    ['https://wq70.github.io', 204],
+    ['https://localhost', 204],
+    ['capacitor://localhost', 204],
+    ['https://localhost.example', 403],
+    ['capacitor://localhost.example', 403],
+    ['null', 403],
+  ]) {
+    const response = await publicWorker.fetch(new Request('https://api.example.test/health', {
+      method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'POST' }
+    }), vars);
+    assert.equal(response.status, status, origin);
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), status === 204 ? origin : null);
+  }
+});
+
 test('admin page script parses and private metadata stays out of public responses', async () => {
   const script = ADMIN_HTML.split('<script>')[1]?.split('</script>')[0];
   assert.ok(script);

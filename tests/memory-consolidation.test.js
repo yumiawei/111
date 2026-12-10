@@ -227,7 +227,7 @@ test('已有任务和范围选择取消不改变数据；清理锁后可再次�
   assert.equal(f.writes.length, 0);
 });
 
-function modalFixture(f, onOpen) {
+function modalFixture(f, onOpen, onOptions = () => {}) {
   const nodes = new Map();
   const node = id => {
     if (!nodes.has(id)) {
@@ -242,7 +242,16 @@ function modalFixture(f, onOpen) {
   }) };
   f.context.window._modalTitle = node('title');
   f.context.window._modalBody = node('body');
-  f.context.showCustomModal = () => { Promise.resolve().then(() => onOpen(node)); };
+  f.context.showCustomModal = () => {
+    Promise.resolve().then(() => {
+      if (node('title').textContent === '选择整理方式') {
+        onOptions(node);
+        node('custom-modal-confirm').onclick();
+      } else {
+        onOpen(node);
+      }
+    });
+  };
   f.context.hideCustomModal = () => {};
   f.context.renderVectorMemoryView = () => {};
   return node;
@@ -309,10 +318,12 @@ test('按时间线发送，失败组显示完整原因，重试只请求该组�
   const main = f.add('E', '默认时间线记录', { clockVersion: 1, timelineId: 'main', timelineName: '默认时间线' });
   const side = f.add('E', '平行时间线记录', { clockVersion: 1, timelineId: 'side', timelineName: '平行时间线' });
   const batches = [];
+  const requirements = [];
   f.context.showChoiceModal = async () => 'all';
-  f.manager.generateConsolidation = async (_, group) => {
+  f.manager.generateConsolidation = async (_, group, feedback) => {
     const ids = Array.from(group.originals, fragment => fragment.id);
     batches.push(ids);
+    requirements.push(feedback);
     if (batches.length === 2 || batches.length === 4) {
       throw new Error('整合输出不完整，请缩小范围或检查聊天模型的输出长度设置');
     }
@@ -328,14 +339,109 @@ test('按时间线发送，失败组显示完整原因，重试只请求该组�
     if (preview < 3) {
       assert.match(nodes('body').innerHTML, /默认时间线 · 整理失败/);
       assert.match(nodes('body').innerHTML, /整合输出不完整，请缩小范围或检查聊天模型的输出长度设置/);
+      assert.match(nodes('body').innerHTML, /vm-consolidation-feedback/);
+      nodes('vm-consolidation-feedback').value = '分别保留计划和结果';
       nodes(preview === 1 ? 'vm-group-retry-1' : 'vm-group-keep-1').onclick();
     } else nodes('custom-modal-confirm').onclick();
+  }, nodes => {
+    nodes('vm-consolidation-feedback').value = '保留原日期';
   });
   await f.context.openVectorConsolidation(f.chat);
   assert.deepEqual(batches, [[old], [main], [side], [main]]);
+  assert.deepEqual(requirements, ['保留原日期', '保留原日期', '保留原日期', '分别保留计划和结果']);
   assert.equal(f.writes.length, 1);
   assert.equal(f.manager.getFragment(f.chat, main).content, '默认时间线记录');
   assert.equal(f.manager.getFragment(f.chat, main).embedding, null);
+});
+
+test('同组只跳过状态冲突的合并，展示原条目并保存其他合格结果', async () => {
+  const rows = [];
+  const f = fixture({ rows });
+  const plan = f.add('E', '打算看电影', { status: 'plan' });
+  const done = f.add('E', '看完了电影', { status: 'completed' });
+  const first = f.add('U', '害怕打雷');
+  const second = f.add('M', '怕雷声');
+  rows.push(
+    { sourceIds: [plan, done], category: 'E', content: '看电影' },
+    { sourceIds: [first, second], category: 'U', content: '用户害怕雷声' }
+  );
+  f.context.showChoiceModal = async () => 'all';
+  modalFixture(f, nodes => {
+    if (nodes('title').textContent !== '整合完成，请确认') return;
+    assert.match(nodes('body').innerHTML, /已分别保留 · 事件状态不同/);
+    assert.match(nodes('body').innerHTML, /查看涉及的原记忆/);
+    assert.match(nodes('body').innerHTML, /4 条 → 3 条/);
+    nodes('custom-modal-confirm').onclick();
+  });
+  await f.context.openVectorConsolidation(f.chat);
+  assert.deepEqual(Array.from(f.chat.variableMemory.fragments, fragment => fragment.content),
+    ['打算看电影', '看完了电影', '用户害怕雷声']);
+  assert.equal(f.writes.length, 1);
+  f.add('U', '另一个事实');
+  await assert.rejects(f.manager.generateConsolidation(f.chat, f.manager.captureConsolidation(f.chat)), /未知或重复/);
+  rows.splice(1, 1, { sourceIds: [first], keep: true });
+  await assert.rejects(f.manager.generateConsolidation(f.chat, f.manager.captureConsolidation(f.chat)), /遗漏/);
+});
+
+test('按事件整理在预览后保存摘要及来源，原记忆和向量继续独立存在', async () => {
+  const rows = [];
+  const f = fixture({ rows });
+  const plan = f.add('E', '原定周六一起看电影', { status: 'plan' });
+  const cancelled = f.add('E', '周六的约定取消了', { status: 'cancelled', polarity: 'negative', memoryTime: new Date(2026, 8, 3).getTime() });
+  const done = f.add('E', '改到周日并看完了电影', { status: 'completed', memoryTime: new Date(2026, 8, 6).getTime() });
+  rows.push({ sourceIds: [plan, cancelled, done], content: '原定周六看电影，后来改到周日并看完。' });
+  const before = copy(f.chat.variableMemory.fragments);
+  f.manager.getEmbedding = async () => assert.fail('摘要不应生成检索向量');
+  f.context.showChoiceModal = async () => 'all';
+  let previewed = false, reopened = false;
+  modalFixture(f, nodes => {
+    if (nodes('title').textContent === '整理摘要，请确认') {
+      previewed = true;
+      assert.match(nodes('body').innerHTML, /3 条原记忆 · 1 份摘要/);
+      assert.match(nodes('body').innerHTML, /查看 3 条原记忆/);
+      assert.match(nodes('body').innerHTML, /已取消 · 否定/);
+      assert.equal(f.writes.length, 0);
+      nodes('custom-modal-confirm').onclick();
+    } else if (nodes('title').textContent === '整理摘要') {
+      reopened = true;
+      assert.match(nodes('body').innerHTML, /原定周六看电影，后来改到周日并看完/);
+      nodes('custom-modal-cancel').onclick();
+    }
+  }, nodes => {
+    nodes('vm-consolidation-mode').value = 'summary';
+    nodes('vm-consolidation-feedback').value = '保留改期经过';
+  });
+  await f.context.openVectorConsolidation(f.chat);
+  assert.ok(previewed);
+  assert.equal(f.writes.length, 1);
+  assert.match(f.requests[0].body.messages[0].content, /按事件或主题整理成摘要/);
+  assert.match(f.requests[0].body.messages[0].content, /保留改期经过/);
+  assert.deepEqual(f.writes[0].variableMemory.fragments, before);
+  assert.deepEqual(copy(f.chat.variableMemory.fragments), before);
+  const [summary] = f.writes[0].variableMemory.consolidationSummaries;
+  assert.deepEqual(summary.sources.map(source => source.id), [plan, cancelled, done]);
+  f.context.showSavedVectorConsolidationSummaries(f.writes[0]);
+  await Promise.resolve();
+  assert.ok(reopened);
+  f.manager.editFragment(f.chat, plan, { content: '原定周五一起看电影' });
+  assert.equal(f.manager.getConsolidationSummaries(f.chat).length, 0);
+});
+
+test('摘要拒绝单来源或跨时间线条目，保存失败可重试', async () => {
+  let fail = true;
+  const f = fixture({ put: async () => { if (fail) throw new Error('存储失败'); } });
+  const a = f.add('E', '计划', { clockVersion: 1, timelineId: 'main' });
+  const b = f.add('E', '完成', { clockVersion: 1, timelineId: 'main' });
+  const c = f.add('E', '另一条时间线', { clockVersion: 1, timelineId: 'other' });
+  const snapshot = { ...f.manager.captureConsolidation(f.chat), mode: 'summary' };
+  assert.throws(() => f.parse(snapshot, [{ sourceIds: [a], content: '摘要' }]), /至少两条/);
+  assert.throws(() => f.parse(snapshot, [{ sourceIds: [a, c], content: '摘要' }]), /不同时间线/);
+  const rows = f.parse(snapshot, [{ sourceIds: [a, b], content: '从计划到完成' }, { sourceIds: [c], keep: true }]);
+  await assert.rejects(f.manager.saveConsolidationSummaries(f.chat, snapshot, rows), /存储失败/);
+  assert.equal(f.manager.getConsolidationSummaries(f.chat).length, 0);
+  fail = false;
+  assert.equal(await f.manager.saveConsolidationSummaries(f.chat, snapshot, rows), 1);
+  assert.equal(f.manager.getConsolidationSummaries(f.chat).length, 1);
 });
 
 test('预览核对新旧原文后明确选择旧日期，确认时才归入目标时间线并合并', async () => {

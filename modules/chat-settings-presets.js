@@ -18,8 +18,13 @@
       enableOnlineOnlyRestriction: chat.settings.enableOnlineOnlyRestriction ?? null,
       minReplyCount: chat.settings.minReplyCount || 2,
       maxReplyCount: chat.settings.maxReplyCount || 5,
+      replyCountMode: chat.settings.replyCountMode || 'range',
+      replyCountThreshold: chat.settings.replyCountThreshold ?? null,
       injectThought: chat.settings.injectThought || false,
+      injectLatestThought: !!chat.settings.injectLatestThought,
+      thoughtInjectionRounds: chat.settings.thoughtInjectionRounds ?? 1,
       enableBackgroundActivity: chat.settings.enableBackgroundActivity || false,
+      backgroundQzoneOnly: chat.settings.backgroundQzoneOnly ?? null,
       allowAutoCartClear: chat.settings.allowAutoCartClear || false,
       viewMyPhoneInBackground: chat.settings.viewMyPhoneInBackground ?? null,
       viewMyPhoneChance: chat.settings.viewMyPhoneChance ?? null,
@@ -29,6 +34,11 @@
       
       // ===== 记忆设置 =====
       maxMemory: chat.settings.maxMemory || 10,
+      shortTermMemorySwitch: {
+        enabled: chat.settings.shortTermMemorySwitch?.enabled === true,
+        threshold: chat.settings.shortTermMemorySwitch?.threshold || 1,
+        after: chat.settings.shortTermMemorySwitch?.after || 100
+      },
       linkedMemoryCount: chat.settings.linkedMemoryCount || 5,
       autoMemory: chat.settings.autoMemory || false,
       autoMemoryInterval: chat.settings.autoMemoryInterval || 20,
@@ -186,7 +196,13 @@
     
     // 回复设置
     if (settings.enableMultiReply) {
-      features.push(`多条回复(${settings.minReplyCount}-${settings.maxReplyCount})`);
+      if (settings.replyCountMode === 'less') {
+        features.push(`回复小于 ${settings.replyCountThreshold} 条`);
+      } else if (settings.replyCountMode === 'more') {
+        features.push(`回复大于 ${settings.replyCountThreshold} 条`);
+      } else {
+        features.push(`多条回复(${settings.minReplyCount || 2}-${settings.maxReplyCount || 5})`);
+      }
     }
     
     // 后台活动
@@ -259,7 +275,11 @@
   }
   function sanitizeSettings(settings, groups = Object.keys(groupLabels)) {
     const allowed = Object.keys(getCurrentChatSettings({ settings: {} }));
-    return Object.fromEntries(allowed.filter(key => groups.includes(settingGroup(key)) && Object.hasOwn(settings || {}, key)).map(key => [key, clone(settings[key])]));
+    const safe = Object.fromEntries(allowed.filter(key => groups.includes(settingGroup(key)) && Object.hasOwn(settings || {}, key)).map(key => [key, clone(settings[key])]));
+    if (!Object.hasOwn(safe, 'replyCountMode') && (Object.hasOwn(safe, 'minReplyCount') || Object.hasOwn(safe, 'maxReplyCount'))) {
+      safe.replyCountMode = 'range';
+    }
+    return safe;
   }
   async function saveDefaults(defaults) {
     const next = { ...state.globalSettings, chatSettingsDefaults: clone(defaults) };

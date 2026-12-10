@@ -7,7 +7,7 @@ const FONT_SCOPE_SELECTORS = {
   worldBook: '#world-book-screen, #world-book-editor-screen',
   douban: '#douban-screen, #douban-post-detail-screen',
   alipay: '#alipay-screen, #fund-screen',
-  settings: '#font-settings-screen, #wallpaper-screen, #rendering-rules-screen, #preset-screen, #preset-editor-screen, #chat-settings-screen, #long-term-memory-screen, #api-settings-screen'
+  settings: '#font-settings-screen, #wallpaper-screen, #rendering-rules-screen, #preset-screen, #preset-editor-screen, #chat-settings-screen, #long-term-memory-screen, #api-settings-screen, #character-network-dialog, #character-network-editor, #narrator-prompt-dialog, .cn-entry'
 };
 const FONT_SCOPE_LABELS = {
   homeScreen: '主屏幕', qq: 'QQ (聊天)', cphone: 'Cphone', myphone: 'Myphone',

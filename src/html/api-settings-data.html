@@ -429,6 +429,16 @@
         </div>
 
         <!-- 许愿/反馈 -->
+        <dialog id="android-update-dialog" aria-labelledby="android-update-title">
+            <h2 id="android-update-title">应用更新</h2>
+            <p id="android-update-version"></p>
+            <p id="android-update-status" role="status"></p>
+            <div class="android-update-actions">
+                <button type="button" id="android-update-close">关闭</button>
+                <button type="button" id="android-update-apply" hidden>下载更新</button>
+            </div>
+        </dialog>
+
         <div class="settings-header" data-api-category="data">许愿 / 反馈</div>
         <div class="settings-section">
             <div class="settings-tip-wrapper">

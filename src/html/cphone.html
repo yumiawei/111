@@ -147,18 +147,29 @@
       </div>
       <div id="char-qq-screen" class="char-screen">
         <div class="header"> <span class="back-btn" onclick="switchToCharHomeScreen()">‹</span> <span>QQ</span>
-          <div class="header-actions"> <span class="action-btn" id="regenerate-char-qq-btn" title="重新生成"> <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4"></path>
-                <path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"></path>
-              </svg> </span> </div>
+          <div class="header-actions"><button type="button" class="cphone-qq-action" id="regenerate-char-qq-btn">更新今天</button></div>
+        </div>
+        <div class="cphone-qq-preferences">
+          <div class="cphone-qq-preference-row">
+            <label for="cphone-qq-save-and-remember" id="cphone-qq-save-label">保存聊天记录并记忆</label>
+            <label class="toggle-switch">
+              <input type="checkbox" id="cphone-qq-save-and-remember" role="switch" aria-labelledby="cphone-qq-save-label" aria-describedby="cphone-qq-save-description">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <p id="cphone-qq-save-description">开启后保存新对话，TA 在与你聊天时也会记得。关闭后，新对话仅本次可见，TA 会暂停引用已保存的记忆。</p>
+          <button type="button" class="cphone-qq-action cphone-qq-clear" id="cphone-qq-clear-history" hidden>清除已保存的记录和记忆</button>
         </div>
         <div id="char-chat-list" class="list-container"></div>
+        <p class="cphone-qq-status" id="cphone-qq-list-status" role="status" hidden></p>
       </div>
       <div id="char-qq-conversation-screen" class="char-screen">
         <div class="header"> <span class="back-btn" id="back-to-char-qq-list-btn">‹</span> <span id="char-conversation-partner-name"></span> <span style="width: 30px;"></span> </div>
         <div id="char-conversation-messages" class="list-container"> </div>
-        <div id="char-conversation-input-area" style="padding: 8px; border-top: 1px solid var(--border-color); display: flex; gap: 8px; background-color: #f7f7f7;"> <input type="text" id="char-simulated-input" placeholder="这是模拟对话，无法发送消息" data-lang-key-placeholder="cphoneSimulatedChatPlaceholder"disabled
-            style="flex-grow: 1; padding: 10px; border-radius: 6px; border: 1px solid #ddd; background: #eee;"> <button id="char-simulated-send-btn" style="padding: 0 20px; border: none; background-color: var(--accent-color); color: white; border-radius: 6px; font-weight: 500;">发送</button> </div>
+        <div class="cphone-qq-conversation-actions" id="char-conversation-input-area">
+          <p class="cphone-qq-status" id="cphone-qq-conversation-status" role="status" hidden></p>
+          <button type="button" class="cphone-qq-action cphone-qq-continue" id="cphone-qq-continue">让 TA 继续聊</button>
+        </div>
       </div>
       <div id="char-album-screen" class="char-screen">
         <div class="header"> <span class="back-btn" onclick="switchToCharHomeScreen()">‹</span> <span data-lang-key="cphoneAlbumTitle">TA的相册</span>

@@ -240,10 +240,11 @@
                     const targetChat = appState.chats ? appState.chats[targetId] : null;
                     if (targetChat) {
                         targetChat.history.push(doubanMsg);
+                        const { user, character } = window.RemarkNames.participantNames(targetChat);
 
                         targetChat.history.push({
                             role: 'system',
-                            content: `[系统提示：用户向你分享了豆瓣上的帖子/评论。请根据你的人设，对这些内容发表你的看法或吐槽。]`,
+                            content: `[系统提示：${user}${character ? `向${character}` : ''}分享了豆瓣内容。请根据人设回应。]`,
                             timestamp: Date.now() + 1,
                             isHidden: true
                         });
@@ -259,13 +260,14 @@
 
                 // 如果当前在被转发的聊天界面，触发AI回复
                 if (appState.activeChatId && selectedTargetIds.includes(appState.activeChatId)) {
+                    const replyOptions = { chatId: appState.activeChatId, apiAction: '回复转发的豆瓣内容', apiTrigger: '转发到当前聊天', apiMessage: doubanMsg };
                     if (typeof renderChatInterface === 'function') {
                         renderChatInterface(appState.activeChatId);
                     }
                     if (typeof triggerAiResponse === 'function') {
-                        triggerAiResponse();
+                        triggerAiResponse(replyOptions);
                     } else if (window.triggerAiResponse) {
-                        window.triggerAiResponse();
+                        window.triggerAiResponse(replyOptions);
                     }
                 }
             }

@@ -254,12 +254,14 @@
 
     // 生成聊天消息
     const myDisplayName = window.RemarkNames.participantNames(chat).user;
-    const senderDisplayName = packet.senderName === myOriginalName ? myDisplayName : packet.senderName;
+    const senderDisplayName = packet.role === 'user' || packet.senderName === myOriginalName ? myDisplayName
+      : window.RemarkNames.eventName(chat, packet.senderName, packet.senderId);
+    const packetName = `${senderDisplayName ? `${senderDisplayName}的` : ''}红包`;
 
     const visibleMessage = {
       role: 'system',
       type: 'pat_message',
-      content: `${myDisplayName}领取了${senderDisplayName}的红包`,
+      ...window.RemarkNames.userNameNotice(chat, '', `领取了${packetName}`),
       timestamp: timestamp++
     };
     chat.history.push(visibleMessage);
@@ -270,7 +272,7 @@
       const finishedMessage = {
         role: 'system',
         type: 'pat_message',
-        content: `${senderDisplayName} 的红包已被领完`,
+        content: `${packetName}已被领完`,
         timestamp: timestamp++
       };
       chat.history.push(finishedMessage);
@@ -283,11 +285,13 @@
           }
         });
       }
-      const luckyKingDisplayName = luckyKing.name === myOriginalName ? myDisplayName : (luckyKing.name || '无');
-      hiddenMessageContent = `[系统提示：${myDisplayName}领完了${senderDisplayName}的红包，手气王是${luckyKingDisplayName}。请对此事件发表评论。]`;
+      const luckyKingDisplayName = luckyKing.name === myOriginalName ? myDisplayName
+        : (luckyKing.name ? window.RemarkNames.eventName(chat, luckyKing.name) : '');
+      const winner = luckyKingDisplayName ? `，手气王是${luckyKingDisplayName}` : '';
+      hiddenMessageContent = `[系统提示：${myDisplayName}领完了${packetName}${winner}。请对此事件发表评论。]`;
 
     } else {
-      hiddenMessageContent = `[系统提示：${myDisplayName}领取了${senderDisplayName}的红包 (时间戳: ${packet.timestamp})。红包还未领完，可以使用 'open_red_packet' 指令领取。]`;
+      hiddenMessageContent = `[系统提示：${myDisplayName}领取了${packetName} (时间戳: ${packet.timestamp})。红包还未领完，可以使用 'open_red_packet' 指令领取。]`;
     }
 
     const hiddenMessage = {
@@ -516,7 +520,7 @@
 
 
     if (!isReclickingSameOption) {
-      hiddenMessageContent = `[系统提示：用户 (${myNickname}) 刚刚投票给了 "${choice}"。]`;
+      hiddenMessageContent = `[系统提示：${window.RemarkNames.participantNames(chat).user}刚刚投票给了“${choice}”。]`;
     }
 
 
@@ -547,7 +551,7 @@
       poll.isClosed = true;
 
       const resultSummary = poll.options.map(opt => `"${opt}"(${poll.votes[opt]?.length || 0}票)`).join('，');
-      const hiddenMessageContent = `[系统提示：用户手动结束了投票！最终结果为：${resultSummary}。]`;
+      const hiddenMessageContent = `[系统提示：${window.RemarkNames.participantNames(chat).user}手动结束了投票。最终结果为：${resultSummary}。]`;
 
       const hiddenMessage = {
         role: 'system',

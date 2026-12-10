@@ -17,6 +17,7 @@ function fixture() {
       addEventListener(event, handler) { this[event] = handler; },
       getAttribute() { return 'false'; }, setAttribute() {},
       appendChild(option) { this.options.push(option); },
+      prepend(option) { this.options.unshift(option); },
       dispatchEvent(event) { this[event.type]?.({ target: this }); }, focus() { this.focused = true; },
       set innerHTML(value) { this.options = []; }, get innerHTML() { return ''; } };
   }
@@ -134,7 +135,7 @@ test('独立世界时钟是共同时间基准，时区换算不会改锚点或�
   assert.equal(JSON.stringify(f.chat.settings.memoryTime), before);
 });
 
-test('群成员沿用关联角色时区，未关联成员可独立设置；群使用群的世界时钟', () => {
+test('群成员可覆盖时区而不影响单聊和其他群，老设置仍生效；群使用群的世界时钟', () => {
   const f = fixture();
   const group = { id: 'g', isGroup: true, settings: { enableTimePerception: true, timeZone: 'Asia/Shanghai' },
     members: [{ id: 'a', originalName: 'Alex', characterTimeZone: 'Asia/Tokyo' },
@@ -147,18 +148,50 @@ test('群成员沿用关联角色时区，未关联成员可独立设置；群�
   assert.deepEqual(Array.from(info.unknownCharacters), ['小明']);
   assert.equal(info.characters[0].dateKey, '2026-10-01');
   assert.match(f.a.buildContext({ chat: group }).context, /角色「Sam」当地时间.*17:00/);
-  f.nodes.get('member-time-zone-select').value = 'Asia/Tokyo';
-  f.a.saveMemberTimeZone(group.members[0]);
-  assert.equal(f.chat.settings.characterTimeZone, 'Asia/Tokyo');
-  assert.equal(f.a.getClockInfo(group).characters[0].timeText, '09:00');
-  f.nodes.get('member-time-zone-select').value = '';
-  f.a.saveMemberTimeZone(group.members[0]);
+  const [alex, sam, xiaoming] = group.members;
+  const otherGroup = { ...group, id: 'other', members: [{ ...alex }] };
+  const select = f.nodes.get('member-time-zone-select');
+  f.a.loadMemberTimeZone(alex);
+  assert.equal(select.value, 'inherit');
+  assert.match(select.options[0].textContent, /沿用角色时区.*纽约/);
+  f.a.saveMemberTimeZone(alex);
+  assert.equal(Object.hasOwn(alex, 'groupTimeZoneOverride'), false);
+  assert.equal(alex.characterTimeZone, 'Asia/Tokyo');
+
+  select.value = 'Asia/Tokyo';
+  f.a.saveMemberTimeZone(alex);
+  assert.equal(f.chat.settings.characterTimeZone, 'America/New_York');
+  assert.match(f.a.buildContext({ chat: group }).context, /角色「Alex」当地时间.*09:00/);
+  assert.match(f.a.buildContext({ chat: otherGroup }).context, /角色「Alex」当地时间.*20:00/);
+  f.a.loadMemberTimeZone(alex);
+  assert.equal(select.value, 'Asia/Tokyo');
+
+  select.value = '';
+  f.a.saveMemberTimeZone(alex);
   assert.equal(f.a.getClockInfo(group).characters.some(item => item.name === 'Alex'), false);
   assert.match(f.a.buildContext({ chat: group }).context, /「Alex」、「小明」未设置时区/);
   assert.doesNotMatch(f.a.buildContext({ chat: group }).context, /角色「(?:Alex|小明)」(?:当地时间|是否跨天)/);
-  f.nodes.get('member-time-zone-select').value = 'Europe/London';
-  f.a.saveMemberTimeZone(group.members[1]);
+
+  select.value = 'follow-user';
+  f.a.saveMemberTimeZone(alex);
+  assert.equal(f.a.getClockInfo(group).characters[0].timeText, '08:00');
+  select.value = 'inherit';
+  f.a.saveMemberTimeZone(alex);
+  f.chat.settings.characterTimeZone = 'Europe/Paris';
+  assert.equal(f.a.getClockInfo(group).characters[0].timeText, '02:00');
+  delete f.chat.settings.characterTimeZone;
+  assert.equal(f.a.getMemberTimeZone(alex), 'Asia/Tokyo');
+
+  f.a.loadMemberTimeZone(sam);
+  assert.equal(select.value, 'inherit');
+  assert.match(select.options[0].textContent, /沿用原群时区.*洛杉矶/);
+  select.value = 'Europe/London';
+  f.a.saveMemberTimeZone(sam);
   assert.equal(f.a.getClockInfo(group).characters.find(item => item.name === 'Sam').timeText, '01:00');
+  f.a.loadMemberTimeZone(xiaoming);
+  assert.equal(select.value, '');
+  f.a.saveMemberTimeZone(xiaoming);
+  assert.equal(Object.hasOwn(xiaoming, 'groupTimeZoneOverride'), false);
 });
 
 test('角色时区可加载、保存、回到跟随，不混入全局感知预设；私聊群聊界面正确切换', () => {
@@ -225,6 +258,7 @@ test('自定义回来提示词的当前时间和时段使用角色当地时间�
 
 test('视频、语音通话的实际 API 请求包含双方时间，关闭感知后不注入', async () => {
   const f = fixture(), requests = [];
+  f.context.document.getElementById('video-call-main').querySelector = () => null;
   f.state.worldBooks = [];
   f.state.apiConfig = { proxyUrl: 'https://mock.invalid', apiKey: 'mock', model: 'mock' };
   Object.assign(f.context, {

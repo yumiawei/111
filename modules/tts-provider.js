@@ -213,7 +213,8 @@
     }
     usage.requests++; usage.characters += Array.from(text).length; notifyUsage();
     let response;
-    try { response = await fetch(url.href, { method: 'POST', headers, body: JSON.stringify(body), signal, cache: 'no-store' }); }
+    try { response = await fetch(url.href, { method: 'POST', headers, body: JSON.stringify(body), signal,
+      apiTrace: config.apiTrace || globalThis.ApiCallInspector?.step(null, '测试或生成示例语音', { path: '语音设置 → 合成语音' }), cache: 'no-store' }); }
     catch (error) {
       if (config.provider === 'fish' && error.name !== 'AbortError') throw new Error('Fish 连接失败，请检查网络与接口地址；自定义地址需要允许浏览器跨域请求。');
       throw error;

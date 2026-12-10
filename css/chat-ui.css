@@ -910,15 +910,57 @@
                display: none;
            }
 
-           #remove-bg-btn {
-               padding: 8px 12px;
-               border: 1px solid #ff3b30;
-               color: #ff3b30;
-               background-color: var(--secondary-bg);
-               border-radius: 5px;
+           .chat-background-actions {
+               width: 100%;
+               justify-content: flex-end;
+               flex-wrap: wrap;
+           }
+
+           .chat-background-actions button {
+               font-family: inherit;
+           }
+
+           #chat-settings-screen .chat-setting-reset-btn {
+               flex: none;
+               font-family: inherit;
+           }
+
+           #chat-settings-screen .chat-setting-reset-btn:disabled {
+               opacity: 0.45;
+               cursor: default !important;
+               transform: none !important;
+           }
+
+           #chat-font-size-value {
+               color: var(--text-secondary);
+               font-size: 12px;
+               font-variant-numeric: tabular-nums;
+           }
+
+           #chat-settings-screen #chat-font-size-slider {
+               width: 100%;
+               margin: 0;
+           }
+
+           .chat-appearance-header,
+           .chat-custom-css-label {
+               display: flex;
+               align-items: center;
+               gap: 8px;
+           }
+
+           .chat-appearance-header {
+               justify-content: space-between;
+           }
+
+           .chat-custom-css-expand {
+               display: grid;
+               place-items: center;
+               padding: 4px;
+               border: 0;
+               background: transparent;
+               color: var(--text-secondary);
                cursor: pointer;
-               font-size: 14px;
-               display: none;
            }
 
            .ai-generated-image {

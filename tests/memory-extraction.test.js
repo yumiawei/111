@@ -22,6 +22,7 @@ function fixture(count = 10, options = {}) {
       return response(options.result ?? '[]');
     }
   });
+  vm.runInContext(source('modules/character/thought-history.js'), context);
   for (const file of ['extraction-support', 'vector-memory', 'extraction-runner', 'variable-memory-summary', 'summary-orchestration']) vm.runInContext(source(`modules/memory/${file}.js`), context);
   const manager = context.window.vectorMemoryManager;
   if (!options.realEmbedding) manager.getEmbedding = async () => null;
@@ -31,6 +32,158 @@ function fixture(count = 10, options = {}) {
 function response(content, extra = {}) {
   return { ok: true, json: async () => ({ choices: [{ message: { content }, finish_reason: extra.finish || 'stop' }], ...extra }) };
 }
+
+function bindClearChat(f, clearMemory = false) {
+  const bundle = source('modules/init-event-bindingsB.js');
+  const start = bundle.indexOf("    document.getElementById('clear-chat-btn').addEventListener");
+  const end = bundle.indexOf('    const setupFileUpload', start);
+  let clear;
+  const getElementById = f.context.document.getElementById;
+  f.context.document.getElementById = id => id === 'clear-chat-btn'
+    ? { addEventListener: (_, callback) => { clear = callback; } }
+    : getElementById(id);
+  f.context.state.globalSettings = { promptClearMemoryOnChatClear: true };
+  f.context.showCustomConfirm = async title => title !== '清空长期记忆' || clearMemory;
+  f.context.renderChatInterface = () => {};
+  f.context.renderChatList = () => {};
+  vm.runInContext(bundle.slice(start, end), f.context);
+  return clear;
+}
+
+test('手动提取后清空聊天并保留长期记忆，新消息重新计数并自动提取', async () => {
+  const f = fixture(30, { fetch: async (_, __, count) => response(count === 1
+    ? '[{"content":"保留的旧记忆","sourceMessageIds":[1],"timeBasis":"message"}]' : '[]') });
+  await f.context.handleVectorNewMessagesSummary(f.chat);
+  assert.equal(f.chat.variableMemory.settings.lastExtractedMsgIndex, 29);
+  const retainedId = f.chat.variableMemory.fragments[0].id;
+  const clear = bindClearChat(f);
+  f.chat.variableMemory.settings.autoExtractionMsgInterval = 5;
+  await clear();
+
+  const saved = f.writes.at(-1);
+  assert.equal(saved.history.length, 0);
+  assert.equal(saved.variableMemory.settings.lastExtractedMsgIndex, -1);
+  assert.equal(saved.variableMemory.settings.lastExtractedSourceKey, '');
+  assert.equal(saved.variableMemory.settings.autoExtractionBlocked, false);
+  assert.equal(saved.variableMemory.settings.extractionProgressError, '');
+  assert.equal(saved.variableMemory.extractionTask, undefined);
+  assert.equal(saved.variableMemory.fragments[0].id, retainedId);
+
+  const reloaded = JSON.parse(JSON.stringify(saved));
+  f.context.state.chats.a = reloaded;
+  reloaded.history = fixture(5).chat.history.map(message => ({ ...message,
+    id: 'new-' + message.id, content: '清空后 ' + message.content }));
+  assert.equal(f.manager.getStats(reloaded).unextractedMessages, 5);
+  await f.context.checkAndTriggerAutoSummary('a');
+  assert.equal(f.requests.length, 2);
+  assert.match(f.requests[1].body.messages[0].content, /清空后 事件0/);
+  assert.equal(f.manager.getStats(reloaded).unextractedMessages, 0);
+  assert.equal(reloaded.variableMemory.fragments[0].id, retainedId);
+});
+
+test('一并清除长期记忆时丢弃旧提取任务并清空新版和旧版向量记忆', async () => {
+  const f = fixture(6, { result: '[{"content":"旧记忆","sourceMessageIds":[1],"timeBasis":"message"}]' });
+  await f.context.handleVectorNewMessagesSummary(f.chat);
+  f.chat.vectorMemory = { fragments: [{ content: '旧版片段' }], coreMemories: [{ content: '旧版核心' }] };
+  const memory = f.chat.variableMemory;
+  memory._migrated = true;
+  memory.extractionTask.status = 'paused';
+  memory.settings.autoExtractionBlocked = true;
+  memory.settings.autoExtractionPending = true;
+  const clear = bindClearChat(f, true);
+  await clear();
+
+  const saved = f.writes.at(-1);
+  assert.equal(saved.history.length, 0);
+  assert.equal(saved.variableMemory.fragments.length, 0);
+  assert.equal(saved.vectorMemory.fragments.length, 0);
+  assert.equal(saved.vectorMemory.coreMemories.length, 0);
+  assert.equal(saved.variableMemory.extractionTask, undefined);
+  assert.equal(saved.variableMemory.settings.lastExtractedMsgIndex, -1);
+  assert.equal(saved.variableMemory.settings.lastExtractedSourceKey, '');
+  assert.equal(saved.variableMemory.settings.autoExtractionBlocked, false);
+  assert.equal(saved.variableMemory.settings.autoExtractionPending, false);
+});
+
+test('清空还未迁移的旧版聊天时保留旧记忆，新消息不被迁移逻辑跳过', async () => {
+  const f = fixture(8);
+  f.chat.vectorMemory = { lastExtractionTimestamp: f.chat.history.at(-1).timestamp,
+    coreMemories: [{ content: '保留旧版核心' }] };
+  const clear = bindClearChat(f);
+  await clear();
+
+  const saved = f.writes.at(-1);
+  assert.equal(saved.variableMemory.settings.lastExtractedMsgIndex, -1);
+  assert.equal(saved.variableMemory.fragments[0].content, '保留旧版核心');
+  saved.history.push({ id: 'new', content: '新消息', role: 'user', timestamp: Date.now() });
+  assert.equal(f.manager.getStats(saved).unextractedMessages, 1);
+  assert.equal(saved.variableMemory.fragments.length, 1);
+});
+
+test('清空聊天会取消并等待正在提取的旧任务，迟到结果不能重新阻塞新聊天', async () => {
+  let markStarted, releaseResponse;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const pendingResponse = new Promise(resolve => { releaseResponse = resolve; });
+  const f = fixture(6, { fetch: async (_, request) => {
+    markStarted(request.signal);
+    return pendingResponse;
+  } });
+  const clear = bindClearChat(f);
+  const extracting = f.context.executeVectorExtractionInBatches(f.chat, f.chat.history, false);
+  const signal = await started;
+  const clearing = clear();
+  try {
+    await new Promise(setImmediate);
+    assert.equal(signal.aborted, true);
+    assert.equal(f.chat.history.length, 6);
+  } finally {
+    releaseResponse(response('[{"content":"迟到的旧记忆","sourceMessageIds":[1],"timeBasis":"message"}]'));
+    await Promise.all([extracting, clearing]);
+  }
+
+  const saved = f.writes.at(-1);
+  assert.equal(saved.history.length, 0);
+  assert.equal(saved.variableMemory.fragments.length, 0);
+  assert.equal(saved.variableMemory.extractionTask, undefined);
+  assert.equal(saved.variableMemory.settings.autoExtractionBlocked, false);
+  assert.equal(f.manager._extractionLocks.has(f.chat), false);
+});
+
+test('高级数据清理整段记录时保存进度重置，并防止旧聊天在清理过程中开始提取', async () => {
+  const f = fixture(6, { result: '[{"content":"保留的旧记忆","sourceMessageIds":[1],"timeBasis":"message"}]' });
+  await f.context.handleVectorNewMessagesSummary(f.chat);
+  f.chat.variableMemory.settings.autoExtractionMsgInterval = 1;
+  f.chat.history.push({ id: 'old-pending', content: '待提取的旧消息', role: 'user', timestamp: Date.now() });
+
+  const wizard = source('modules/data/cleanup-wizard.js');
+  const start = wizard.indexOf('  async function handleConfirmDataClear()');
+  const end = wizard.indexOf('  // ========== 高级数据清理向导', start);
+  const alerts = [];
+  f.context.selectedCharsForClear = ['a'];
+  f.context.document.querySelectorAll = () => [{ dataset: { typeId: 'chat' } }];
+  f.context.document.getElementById = id => id === 'data-clear-wizard-modal' ? { classList: { remove() {} } } : null;
+  f.context.showCustomAlert = async title => { alerts.push(title); };
+  f.context.renderChatList = () => {};
+  f.context.loadAllDataFromDB = async () => { f.context.state.chats.a = JSON.parse(JSON.stringify(f.writes.at(-1))); };
+  f.context.db.chats.get = async () => JSON.parse(JSON.stringify(f.chat));
+  f.context.db.transaction = async (_, __, perform) => {
+    await f.context.checkAndTriggerAutoSummary('a');
+    assert.equal(f.requests.length, 1);
+    await perform();
+  };
+  vm.runInContext(wizard.slice(start, end), f.context);
+  await f.context.handleConfirmDataClear();
+
+  assert.equal(alerts.at(-1), '清理完成');
+  const cleared = f.context.state.chats.a;
+  assert.equal(cleared.history.length, 0);
+  assert.equal(cleared.variableMemory.settings.lastExtractedMsgIndex, -1);
+  assert.equal(cleared.variableMemory.fragments.length, 1);
+  cleared.history.push({ id: 'new-pending', content: '清理后的消息', role: 'user', timestamp: Date.now() });
+  await f.context.checkAndTriggerAutoSummary('a');
+  assert.equal(f.requests.length, 2);
+  assert.match(f.requests[1].body.messages[0].content, /清理后的消息/);
+});
 
 test('330、500、1000条及超过4万字符，默认均只有一次提取请求', async () => {
   for (const count of [330, 500, 1000]) {

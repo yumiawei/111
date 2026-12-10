@@ -251,6 +251,7 @@
   }
 
   async function renderChatInterface(chatId, options = {}) {
+    window.ChatFiles?.sync(state.chats[chatId]);
     const scrollPosition = options.preserveScroll ? captureChatScrollPosition(chatId) : null;
     const preserveHistoryMode = scrollPosition && !scrollPosition.atBottom && scrollPosition.historyMode;
     state.isViewingHistoryMode = !!preserveHistoryMode;

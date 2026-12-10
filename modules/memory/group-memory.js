@@ -51,7 +51,7 @@
     if (!message.isHidden) return true;
     return String(speaker(chat, message)?.id ?? '') === String(member.id);
   }
-  async function context(chat, query = '') {
+  async function context(chat, query = '', apiOperation) {
     const sections = [];
     for (const member of members(chat)) {
       if (!enabled(chat, member)) continue;
@@ -59,7 +59,7 @@
       if (!data) continue;
       const scoped = actor(chat, member, clone(data));
       let text;
-      if (mode(chat) === 'vector') text = await window.vectorMemoryManager.serializeForPrompt(scoped, query);
+      if (mode(chat) === 'vector') text = await window.vectorMemoryManager.serializeForPrompt(scoped, query, apiOperation);
       else if (mode(chat) === 'structured') text = window.structuredMemoryManager.serializeForPrompt(scoped);
       else {
         let entries = scoped.longTermMemory;
@@ -100,7 +100,7 @@
     try { await db.chats.put(chat); }
     catch (error) { chat.settings = previous; chat.groupMemory = oldData; throw error; }
   }
-  async function request(prompt, signal) {
+  async function request(prompt, signal, apiTrace) {
     const config = state.apiConfig || {};
     const secondary = config.secondaryProxyUrl && config.secondaryApiKey && config.secondaryModel;
     const proxyUrl = secondary ? config.secondaryProxyUrl : config.proxyUrl;
@@ -111,17 +111,23 @@
     let data;
     if (String(proxyUrl).includes('generativelanguage')) {
       const req = toGeminiRequestData(model, apiKey, prompt, [{ role: 'user', content: '请开始整理本群记忆。' }]);
-      data = await window.MemoryExtractionSupport.requestData(req.url, { ...req.data, signal });
+      data = await window.MemoryExtractionSupport.requestData(req.url, { ...req.data, signal, apiTrace });
     } else data = await window.MemoryExtractionSupport.requestData(`${String(proxyUrl).replace(/\/+$/, '')}/v1/chat/completions`, {
-      method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages: [{ role: 'system', content: prompt }, { role: 'user', content: '请开始整理本群记忆。' }], temperature: 0.3 })
+      apiTrace, method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: prompt }, { role: 'user', content: '请开始整理本群记忆。' }], temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.3 })
     });
     if (['length', 'MAX_TOKENS', 'content_filter', 'SAFETY', 'RECITATION'].includes(data.choices?.[0]?.finish_reason || data.candidates?.[0]?.finishReason)) throw new Error('模型输出不完整，本批未保存，请缩小范围后重试');
     const text = data.choices?.[0]?.message?.content ?? (typeof getGeminiResponseText === 'function' ? getGeminiResponseText(data) : '');
     if (typeof text !== 'string' || !text.trim()) throw new Error('模型返回为空，本批未保存');
     return text.replace(/^```\w*\s*/, '').replace(/```\s*$/, '').trim();
   }
-  async function extract(chat, member, data, messages, selectedMode, signal) {
+  async function extract(chat, member, data, messages, selectedMode, signal, apiOperation) {
+    const inspector = globalThis.ApiCallInspector;
+    const action = { diary: '总结成员日记记忆', structured: '提取成员结构化记忆', vector: '提取成员向量记忆' }[selectedMode];
+    const apiTrace = inspector?.step(apiOperation, action, {
+      target: { id: member.id, name: member.groupNickname || member.originalName, type: '群成员' },
+      objects: inspector.messageRange(messages)
+    });
     const scoped = actor(chat, member, data);
     const history = messages.map((m, i) => {
       const author = speaker(chat, m);
@@ -132,14 +138,14 @@
     const range = '以下每条消息自带日期；相对时间以该消息日期为准，无可靠日期请标为时间不明。';
     const restriction = `\n# 群内成员视角\n本次只为成员ID ${JSON.stringify(String(member.id))}、群昵称 ${JSON.stringify(member.groupNickname)}、本名 ${JSON.stringify(member.originalName)} 保存记忆。\n只记录该成员参与、在场可知的群内经历；不能编造私聊、其他群的经历，不能把其他成员的视角写成自己的。以下多人记录是同一个群，第一人称只代表此成员。\n`;
     if (selectedMode === 'diary') {
-      const raw = await request(`你是${JSON.stringify(member.originalName)}。人设：${member.persona || ''}。${restriction}\n阅读记录并用第一人称提取重要事件、事实、计划和关系变化。过去日期不等于计划已完成。没有相关经历时返回空字符串。只输出 JSON：{"summary":"记忆正文"}\n${history}`, signal);
+      const raw = await request(`你是${JSON.stringify(member.originalName)}。人设：${member.persona || ''}。${restriction}\n阅读记录并用第一人称提取重要事件、事实、计划和关系变化。过去日期不等于计划已完成。没有相关经历时返回空字符串。只输出 JSON：{"summary":"记忆正文"}\n${history}`, signal, apiTrace);
       const result = JSON.parse(raw);
       if (!result || typeof result.summary !== 'string') throw new Error('日记总结格式不正确，本批未保存');
       if (result.summary.trim()) data.longTermMemory.push({ id: `gm-${Date.now()}-${Math.random().toString(36).slice(2)}`, content: result.summary.trim(), timestamp: Date.now(), source: 'group-independent', sourceKeys: messages.map(key) });
     } else if (selectedMode === 'structured') {
       const manager = window.structuredMemoryManager;
       const prompt = await (manager.buildSummaryPromptForRequest || manager.buildSummaryPrompt).call(manager, scoped, history, range);
-      const raw = await request(prompt + restriction, signal);
+      const raw = await request(prompt + restriction, signal, apiTrace);
       const entries = manager.parseMemoryEntries(raw, scoped);
       if (!entries.length && !/^(?:无|暂无|无新增记忆|没有值得记录的信息|\[\])\s*[。.!！]?$/.test(raw)) throw new Error('未返回有效结构化条目，本批未保存');
       manager.mergeEntries(scoped, entries);
@@ -147,7 +153,7 @@
     } else {
       const manager = window.vectorMemoryManager;
       const prompt = manager.buildExtractionPrompt(scoped, history, range, {});
-      const raw = await request(prompt + restriction, signal);
+      const raw = await request(prompt + restriction, signal, apiTrace);
       const entries = manager.parseExtractionResult(raw).map(item => ({ ...item, ...window.MemoryExtractionSupport.resolveTime(item, messages) }));
       await manager.mergeExtractedMemories(scoped, entries, null, { signal });
       data.variableMemory = scoped.variableMemory;
@@ -160,6 +166,9 @@
     const lockKey = String(chat.id);
     if (locks.has(lockKey)) { if (options.auto) return 0; throw new Error('本群已有记忆总结任务'); }
     const controller = new AbortController(); locks.set(lockKey, controller);
+    const apiOperation = globalThis.ApiCallInspector?.step(null, null, {
+      path: '群聊 → 成员独立记忆', chat, trigger: options.auto ? '达到自动总结条件' : '手动操作'
+    });
     let batches = 0;
     try {
       ensure(chat);
@@ -182,7 +191,7 @@
           const batch = pending.slice(offset, offset + batchSize), keys = batch.map(key);
           const next = clone(chat.groupMemory), staged = next.members[memberKey(member)];
           options.onProgress?.(`${member.groupNickname || member.originalName} · ${Math.min(offset + batch.length, pending.length)}/${pending.length} 条`);
-          await extract(chat, member, staged, batch, selectedMode, controller.signal);
+          await extract(chat, member, staged, batch, selectedMode, controller.signal, apiOperation);
           if (signature(chat) !== started) throw new Error('群设置或成员发生变化，本批未保存，请重新开始');
           if (!options.messages) {
             const liveKeys = new Set(eligible(chat).map(key));

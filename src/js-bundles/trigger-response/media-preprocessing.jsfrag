@@ -33,12 +33,12 @@
                 localStorage.removeItem('coupleSpaceLastId');
               }
               
-              const myNickname = chat.settings.myNickname || '我';
+               const { user, character } = window.RemarkNames.participantNames(chat);
               
               const unbindMsg = {
                 role: 'system',
                 type: 'system_notification',
-                content: `[系统提示："${chat.originalName || chat.name}"主动解除了与"${myNickname}"的情侣空间绑定。]`,
+                 content: `[系统提示：${character}主动解除了${user ? `与${user}的` : ''}情侣空间绑定。]`,
                 timestamp: messageTimestamp++
               };
               chat.history.push(unbindMsg);
@@ -61,7 +61,7 @@
           case 'couple_invite_decision': {
             const pendingInvite = chat.history.findLast(m => m.type === 'couple_invite' && m.status === 'pending');
             if (pendingInvite) {
-              const myNickname = chat.settings.myNickname || '我';
+               const { user, character } = window.RemarkNames.participantNames(chat);
               const isAccept = msgData.decision === 'accept';
 
               // 更新原始邀请卡片状态
@@ -81,8 +81,8 @@
               const hiddenMsg = {
                 role: 'system',
                 content: isAccept
-                  ? `[系统提示：${chat.name}接受了${myNickname}的邀请，你们已经开启了情侣空间。]`
-                  : `[系统提示：${chat.name}拒绝了${myNickname}的情侣空间邀请。]`,
+                   ? `[系统提示：${character}接受了${user ? `${user}的` : ''}邀请，情侣空间已开启。]`
+                   : `[系统提示：${character}拒绝了${user ? `${user}的` : ''}情侣空间邀请。]`,
                 timestamp: Date.now() + 1,
                 isHidden: true
               };
@@ -397,9 +397,10 @@
               }
 
               // 将查看结果作为隐藏的系统消息注入到对话中
+               const { user, character } = window.RemarkNames.participantNames(chat);
               const viewResultMessage = {
                 role: 'system',
-                content: `[系统提示：你查看了${chat.settings.myNickname || '用户'}的手机，以下是真实数据]\n\n${viewResults.join('\n\n')}\n\n[请基于以上真实数据给出你的感想和反应，不要编造内容]`,
+                 content: `[系统提示：${character}查看了${user ? `${user}的` : ''}手机，以下是真实数据]\n\n${viewResults.join('\n\n')}\n\n[请基于以上真实数据给出你的感想和反应，不要编造内容]`,
                 timestamp: Date.now(),
                 isHidden: true
               };
@@ -409,59 +410,7 @@
             }
             continue;
           case 'update_thoughts':
-            if (!chat.isGroup) {
-              if (msgData.heartfelt_voice) {
-                chat.heartfeltVoice = String(msgData.heartfelt_voice);
-              }
-              if (msgData.random_jottings) {
-                chat.randomJottings = String(msgData.random_jottings);
-              }
-              
-              // 动态收集自定义心声变量
-              if (!chat.customThoughts) {
-                chat.customThoughts = {};
-              }
-              for (const key in msgData) {
-                if (!['type', 'heartfelt_voice', 'random_jottings', 'actorId', 'senderId', 'name'].includes(key)) {
-                  chat.customThoughts[key] = String(msgData[key]);
-                }
-              }
-
-              if (!Array.isArray(chat.thoughtsHistory)) {
-                chat.thoughtsHistory = [];
-              }
-              
-              const currentThought = {
-                heartfeltVoice: chat.heartfeltVoice,
-                randomJottings: chat.randomJottings,
-                customThoughts: JSON.parse(JSON.stringify(chat.customThoughts)),
-                timestamp: Date.now()
-              };
-              
-              chat.thoughtsHistory.push(currentThought);
-              if (chat.thoughtsHistory.length > 50) {
-                chat.thoughtsHistory.shift();
-              }
-
-              let thoughtForMemory = `[这是你上一轮的内心独白和思考]
-- 心声: ${chat.heartfeltVoice}
-- 散记: ${chat.randomJottings}`;
-
-              // 将自定义心声也加入记忆中
-              if (chat.customThoughts && Object.keys(chat.customThoughts).length > 0) {
-                for (const [key, value] of Object.entries(chat.customThoughts)) {
-                  thoughtForMemory += `\n- ${key}: ${value}`;
-                }
-              }
-
-              const hiddenThoughtMessage = {
-                role: 'system',
-                content: thoughtForMemory,
-                timestamp: Date.now(),
-                isHidden: true
-              };
-
-            }
+            if (!chat.isGroup) recordResponseThoughts(chat, msgData);
             continue;
           case 'change_user_nickname':
             if (!chat.isGroup && typeof msgData.new_name === 'string') {
@@ -473,7 +422,7 @@
                 const systemMessage = {
                   role: 'system',
                   type: 'pat_message',
-                  content: `${names.character}将对${names.user}的称呼改为“${newNickname}”。`,
+                   content: `${names.character}将${names.user ? `对${names.user}的` : ''}称呼改为“${newNickname}”。`,
                   timestamp: messageTimestamp++
                 };
                 chat.history.push(systemMessage);
@@ -506,7 +455,7 @@
               const systemNotice = {
                 role: 'system',
                 type: 'pat_message',
-                content: `[${chat.name} 更换了头像]`,
+                 content: `[${window.RemarkNames.participantNames(chat).character}更换了头像]`,
                 timestamp: Date.now()
               };
               chat.history.push(systemNotice);
@@ -526,10 +475,11 @@
             if (foundAvatar) {
               chat.settings.myAvatar = foundAvatar.url;
 
-              const systemNotice = {
+               const { user, character } = window.RemarkNames.participantNames(chat);
+               const systemNotice = {
                 role: 'system',
                 type: 'pat_message',
-                content: `[${chat.name} 更换了你的头像]`,
+                 content: `[${character}更换了${user ? `${user}的` : ''}头像]`,
                 timestamp: Date.now()
               };
               chat.history.push(systemNotice);
@@ -565,6 +515,7 @@
               const originalMsg = chat.history[requestMessageIndex];
               originalMsg.status = msgData.status;
               originalMsg.paidBy = msgData.status === 'paid' ? msgData.name : null;
+              originalMsg.paidById = msgData.status === 'paid' ? msgData.actorId : null;
               if (isViewingThisChat) {
                 const bubble = document.querySelector(`.message-bubble[data-timestamp="${msgData.for_timestamp}"]`);
                 if (bubble) {
@@ -608,7 +559,7 @@
                   console.log(`生成第${i + 1}张图片，prompt:`, aiPrompt);
 
                   if (typeof generateNaiImageFromPrompt === 'function') {
-                    const generatedData = await generateNaiImageFromPrompt(aiPrompt, chat.id);
+                    const generatedData = await generateNaiImageFromPrompt(aiPrompt, chat.id, undefined, traceApi('按聊天内容生成图片'));
                     generatedImageUrls.push(generatedData.imageUrl);
                     continue;
                   }
@@ -748,6 +699,7 @@
                   }
 
                   const response = await fetch(apiUrl, {
+                    apiTrace: traceApi('按聊天内容生成图片'),
                     method: 'POST',
                     headers: {
                       'Content-Type': 'application/json',

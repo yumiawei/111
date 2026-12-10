@@ -26,7 +26,8 @@
     await db.chats.put(chat);
     if (state.activeChatId === chat.id) await renderChatInterface(chat.id);
 
-    await triggerAiResponse({ chatId: chat.id, manual: true });
+    await triggerAiResponse({ chatId: chat.id, manual: true, apiAction: '重新生成回复', apiTrigger: '点重新生成',
+      apiMessage: previousHistory[lastAiMsgIndex] });
     // 无配置、停止或请求失败且没有新消息时，恢复被截去的原回复。
     if (JSON.stringify(chat.history) === regenerationBase) {
       chat.history = previousHistory;
@@ -38,6 +39,9 @@
 
   async function handleRegenerateCallResponse() {
     if (!videoCallState.isActive) return;
+    if (!videoCallState.isGroupCall) {
+      return triggerAiInCallAction(null, { regenerate: true });
+    }
 
     const lastUserSpeechIndex = videoCallState.callHistory.findLastIndex(msg => msg.role === 'user');
 
@@ -104,7 +108,7 @@
         throw new Error('API未配置');
       }
 
-      const maxMemory = parseInt(chat.settings.maxMemory) || 10;
+      const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 10);
       const historySlice = chat.history.filter(m => !m.isExcluded && m.type !== 'thought_chain_block').slice(-maxMemory);
       const filteredHistory = await filterHistoryWithDoNotSendRules(historySlice, chatId);
 
@@ -122,6 +126,8 @@
       const macroSession = window.PromptMacros?.session();
       const renderMacroEntry = (text, scope) => macroSession ? macroSession.render(text, scope) : Promise.resolve(text);
       const routeObservation = window.ModelRouteObserver?.start(model);
+      const network = window.CharacterNetwork;
+      const characterNetworkContext = network ? network.describe(network.plan(chat, { includeBaseDetails: false }), chat) : '';
       let worldBookContent = '';
       let allWorldBookIds = [...(chat.settings.linkedWorldBookIds || [])];
       state.worldBooks.forEach(wb => {
@@ -233,6 +239,7 @@ ${linkedContents}
         'aiPersona': chat.settings.aiPersona,
         'latestThoughtContext': '', // 推进时通常没有上一轮思考，故留空
         'worldBookContent': worldBookContent || '(当前无特殊世界观设定，以现实逻辑为准)',
+        'characterNetworkContext': characterNetworkContext,
         'memoryContextForPrompt': memoryContextForPrompt,
         'linkedMemoryContext': '',
         'multiLayeredSummaryContext': '',
@@ -283,6 +290,7 @@ ${linkedContents}
 
       systemPrompt += window.RemarkNames.buildContext(chat, filteredHistory);
       systemPrompt += window.CharacterIdentity.buildContext(chat);
+      if (network) systemPrompt = await network.complete(systemPrompt, chat, { baseline: worldBookContent, renderEntry: renderMacroEntry });
       let messagesForApi = filteredHistory.filter(msg => !window.RemarkNames.getEvent(msg, chat)).map(msg => ({
         role: msg.role,
         content: String(msg.content)
@@ -305,6 +313,12 @@ ${linkedContents}
       const propelGuidance = window.GenerationAdjustments ? await window.GenerationAdjustments.prepare(chat, { manual: true }) : null;
       if (propelGuidance) systemPrompt += propelGuidance.block;
       if (window.SmsEngine && !chat.isGroup) systemPrompt += await window.SmsEngine.qqContext(chat);
+      if (window.ChatFiles) {
+        const fileContext = await window.ChatFiles.modelMessage(chat, filteredHistory);
+        systemPrompt += window.ChatFiles.prompt(chat);
+        if (fileContext && window.ChatFiles.enabled(chat)) messagesForApi.unshift(fileContext);
+      }
+      systemPrompt = window.PromptMacros?.autoGeminiHead?.(systemPrompt, model, isGemini) ?? systemPrompt;
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       let reqBody = {
@@ -313,21 +327,25 @@ ${linkedContents}
               role: 'system',
               content: systemPrompt
             }, ...messagesForApi],
-            temperature: state.globalSettings.apiTemperature || 0.8,
+            temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
             ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
             ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
             ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
             ...(state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined ? { frequency_penalty: state.globalSettings.apiFrequencyPenalty } : {})
       };
+      const prepared = !isGemini && window.ModelPromptCache?.request(proxyUrl, apiKey, reqBody);
+      const apiTrace = globalThis.ApiCallInspector?.step(null, "推进剧情", { chat, path: chat.isGroup ? '聊天 → 群聊' : '聊天 → 私聊', trigger: '点推进', message: chat.history?.findLast(message => !message.isHidden) });
       const response = isGemini ?
-        await fetch(geminiConfig.url, geminiConfig.data) :
-        await fetch(`${proxyUrl}/v1/chat/completions`, {
+        await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) :
+        await fetch(prepared?.url || `${proxyUrl}/v1/chat/completions`, {
+          apiTrace,
           method: 'POST',
-          headers: {
+          headers: prepared?.headers || {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${apiKey}`
           },
-          body: JSON.stringify(reqBody)
+          body: JSON.stringify(prepared?.body || reqBody),
+          ...(prepared?.native ? { credentials: 'omit', redirect: 'error' } : {})
         });
 
       if (!response.ok) {
@@ -359,34 +377,30 @@ ${linkedContents}
 
       let messageTimestamp = Date.now();
       for (const msgData of processedActions) {
+        if (window.ChatFiles?.isAction(msgData) && !window.ChatFiles.enabled(chat)) continue;
         if (!await window.CharacterIdentity.prepare(chat, msgData, state.activeChatId === chat.id)) continue;
         if (window.SmsEngine && await window.SmsEngine.qqAction(chat, msgData)) continue;
-        const aiMessage = {
+        const baseMessage = {
           role: 'assistant',
           senderName: msgData.name || chat.originalName,
           senderId: msgData.actorId || null,
-          timestamp: messageTimestamp++,
-          content: msgData.content || msgData.message,
-          type: msgData.type || 'text',
+          timestamp: messageTimestamp++
         };
+        const aiMessage = window.ChatFiles?.isAction(msgData)
+          ? await window.ChatFiles.createAssistantFile(chat, msgData, baseMessage, filteredHistory)
+          : {
+              ...baseMessage,
+              content: msgData.content || msgData.message,
+              type: msgData.type || 'text'
+            };
+        if (!aiMessage) continue;
         if (msgData.type === 'update_thoughts') {
-          if (!chat.isGroup) {
-            if (msgData.heartfelt_voice) chat.heartfeltVoice = String(msgData.heartfelt_voice);
-            if (msgData.random_jottings) chat.randomJottings = String(msgData.random_jottings);
-            
-            // 推进时也动态收集自定义心声变量
-            if (!chat.customThoughts) {
-              chat.customThoughts = {};
-            }
-            for (const key in msgData) {
-              if (!['type', 'heartfelt_voice', 'random_jottings', 'actorId', 'senderId', 'name'].includes(key)) {
-                chat.customThoughts[key] = String(msgData[key]);
-              }
-            }
-          }
+          if (!chat.isGroup) recordResponseThoughts(chat, msgData);
           continue;
         }
-        chat.history.push(aiMessage);
+        if (aiMessage.type === 'file_message') {
+          if (!await window.ChatFiles.storeAssistantFile(chat, aiMessage)) continue;
+        } else chat.history.push(aiMessage);
         appendMessage(aiMessage, chat);
         await new Promise(resolve => setTimeout(resolve, Math.random() * 1000 + 800));
       }

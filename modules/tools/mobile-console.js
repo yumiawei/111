@@ -8,6 +8,8 @@
   const scriptSource = document.currentScript?.src;
   const release = scriptSource ? new URL(scriptSource, location.href).searchParams.get('v') : null;
   const records = [];
+  const apiErrorsByResult = new WeakMap();
+  const apiErrorStages = { network: '网络请求', http: 'HTTP 响应', stream: '读取流式回复', response: '读取回复' };
   const timers = new Map();
   const counters = new Map();
   const original = {};
@@ -193,6 +195,45 @@
       revision++; schedule();
     } catch (_) { /* 不改变网络请求结果 */ }
   }
+  function recordApiError(details, result, secrets = []) {
+    try {
+      const canLink = result && typeof result === 'object';
+      const previous = canLink && apiErrorsByResult.get(result);
+      if (previous && !records.includes(previous)) return;
+      const clean = (value, limit) => {
+        let text = String(value ?? '');
+        for (const secret of secrets) {
+          if (secret) text = text.split(secret).join('[已隐藏]').split(encodeURIComponent(secret)).join('[已隐藏]');
+        }
+        return clip(redact(text), limit);
+      };
+      const entry = {
+        ...previous?.args[0],
+        stage: details.stage,
+        ...(details.feature && { feature: clean(details.feature, 100) }),
+        ...(details.method && { method: clean(details.method, 30) }),
+        ...(details.endpoint && { endpoint: clean(safeUrl(details.endpoint), 4000) }),
+        ...(details.model && { model: clean(details.model, 200) }),
+        ...(Number.isInteger(details.status) && { status: details.status }),
+        ...(Number.isFinite(details.durationMs) && { durationMs: Math.round(details.durationMs) }),
+        ...(typeof details.stream === 'boolean' && { stream: details.stream }),
+        ...(details.contentType && { contentType: clean(details.contentType, 160) }),
+        ...(details.code != null && { code: clean(details.code, 160) }),
+        ...(details.detail && { detail: clean(details.detail, 1000) })
+      };
+      const message = [entry.feature, apiErrorStages[entry.stage], entry.model,
+        entry.status ? `HTTP ${entry.status}` : '无 HTTP 状态',
+        entry.durationMs != null ? `${entry.durationMs} ms` : '', entry.detail].filter(Boolean).join(' · ');
+      const source = details.source ? clean(details.source, 250) : previous?.source;
+      if (previous) {
+        Object.assign(previous, { message, args: [entry], source });
+        revision++; schedule();
+      } else {
+        const record = add('api-error', [entry], { message, source, failed: true });
+        if (record && canLink) apiErrorsByResult.set(result, record);
+      }
+    } catch (_) { /* 采集失败不改变 API 调用结果 */ }
+  }
   if (typeof window.fetch === 'function') {
     const nativeFetch = window.fetch;
     window.fetch = function (input, options) {
@@ -302,7 +343,7 @@
     entry.style.setProperty('--console-depth', record.groupDepth);
     const header = element('div', 'console-entry-header');
     const time = new Date(record.timestamp).toLocaleTimeString('zh-CN', { hour12: false }) + '.' + record.timestamp.slice(20, 23);
-    header.append(element('time', 'console-timestamp', time), element('span', 'console-level', record.type.toUpperCase()));
+    header.append(element('time', 'console-timestamp', time), element('span', 'console-level', record.type === 'api-error' ? 'API 报错' : record.type.toUpperCase()));
     if (record.method) header.append(element('span', 'console-method', record.method));
     entry.append(header, element('div', 'console-message', record.message));
     if (record.source) entry.append(element('div', 'console-source', record.source));
@@ -333,7 +374,7 @@
     const fragment = document.createDocumentFragment();
     selected.forEach(record => {
       let node = nodes.get(record.id);
-      const signature = record.message;
+      const signature = record.type === 'api-error' ? JSON.stringify(record.args) : record.message;
       if (!node || node.dataset.signature !== signature) {
         const wasOpen = node?.querySelector('details')?.open;
         node = row(record); node.dataset.id = record.id; node.dataset.signature = signature;
@@ -377,7 +418,7 @@
       schedule();
     }));
   }
-  window.EPhoneConsole = Object.freeze({ initUI, report, clear });
+  window.EPhoneConsole = Object.freeze({ initUI, report, clear, recordApiError });
   document.addEventListener('DOMContentLoaded', initUI, { once: true });
   add('info', ['控制台采集已启动：日志、异常及 fetch / XHR 请求；详情可展开，报告可导出。'], { stack: '' });
 })();

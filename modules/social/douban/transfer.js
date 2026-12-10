@@ -221,6 +221,7 @@
             if (id === undefined) {
               id = uid(key === 'characters' ? 'chat' : key === 'personas' ? 'persona' : 'worldbook');
               let record = { ...copy(incoming), id };
+              if (key === 'worldBooks') record.createdAt = Date.now();
               if (key === 'characters') {
                 record = { ...record, isGroup: false, history: [], longTermMemory: [], musicData: { totalTime: 0 },
                   relationship: { status: 'friend' }, status: { text: '在线', lastUpdate: Date.now(), isBusy: false },

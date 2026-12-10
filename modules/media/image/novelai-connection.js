@@ -76,11 +76,23 @@
       inpaintImg2ImgStrength: 1, characterPrompts: [], deliberate_euler_ancestral_bug: false, prefer_brownian: true});
     return p;
   }
-  function request(settings, model, prompt, negative) {
+  function request(settings, model, prompt, negative, characterReference) {
     const target = resolve(settings);
     const parameterSettings = target.protocol === 'images' && (!settings.model_family || settings.model_family === 'auto') && !/nai-diffusion-[345]/i.test(model)
       ? {...settings,model_family:'v45'} : settings;
     const p = parameters(parameterSettings, model, prompt, negative);
+    if (characterReference) {
+      if (!target.official || target.protocol !== 'native' || familyOf(model, settings.model_family) !== 'v45') {
+        throw new Error('NovelAI 角色参考需要官方原生接口和 V4.5 模型。');
+      }
+      Object.assign(p, {
+        director_reference_images: [characterReference],
+        director_reference_descriptions: [{caption: {base_caption: 'character', char_captions: []}}],
+        director_reference_information_extracted: [1],
+        director_reference_strength_values: [0.7],
+        director_reference_secondary_strength_values: [0.8]
+      });
+    }
     let body = {input: prompt, model, action: 'generate', parameters: p};
     if (target.protocol === 'images') {
       body = {model, prompt, size: `${p.width}x${p.height}`, n: 1, response_format: 'b64_json'};
@@ -215,17 +227,19 @@
       throw error;
     } finally { clearTimeout(timer); }
   }
-  async function generate(settings, model, key, prompt, negative) {
+  async function generate(settings, model, key, prompt, negative, characterReference, apiTrace) {
     if (!String(key || '').trim()) throw new Error('请先填写这个生图站点的API Key。');
-    const target = request(settings, model, prompt, negative);
+    const target = request(settings, model, prompt, negative, characterReference);
     const headers = {'Content-Type':'application/json', Authorization:'Bearer ' + key.trim()};
-    const imageUrl = await timedFetch(proxyUrl(target.url,settings), {method:'POST',headers,body:JSON.stringify(target.body)}, r => parseResponse(r,target));
+    const imageUrl = await timedFetch(proxyUrl(target.url,settings), {method:'POST',headers,body:JSON.stringify(target.body),
+      apiTrace: apiTrace || globalThis.ApiCallInspector?.step(null, '生成图片', { path: '生图 → NovelAI' })}, r => parseResponse(r,target));
     return {imageUrl, fullPrompt:prompt};
   }
   async function listModels(settings, key) {
     if (resolve(settings).official && !settings.models_url) return {models:builtinModels.slice(), builtin:true};
     const url = modelsUrl(settings);
-    return timedFetch(proxyUrl(url,settings), {method:'GET',headers:key?.trim() ? {Authorization:'Bearer ' + key.trim()} : {}}, async r => {
+    return timedFetch(proxyUrl(url,settings), {method:'GET',headers:key?.trim() ? {Authorization:'Bearer ' + key.trim()} : {},
+      apiTrace: globalThis.ApiCallInspector?.step(null, '读取可用生图模型', { path: '生图设置 → NovelAI' })}, async r => {
       if (!r.ok) throw new Error(r.status === 401 ? '这个站点拉取模型需要有效Key，请检查后再试。' : `拉取模型失败（${r.status}），可以保留当前模型或手动填写。`);
       const data = await r.json(), rows = Array.isArray(data) ? data : data.data || data.models;
       if (!Array.isArray(rows)) throw new Error('站点没有返回模型清单，可在高级连接设置中填写模型列表地址。');

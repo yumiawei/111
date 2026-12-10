@@ -98,15 +98,18 @@
     if (!out.proxyUrl || !out.model || !out.apiKey) throw new Error('请先在 API 设置中填写地址、密钥和模型，或为信息单独配置。');
     return out;
   }
-  async function request(c, cfg, system, user, signal, photos = []) {
+  async function request(c, cfg, system, user, signal, photos = [], trace = {}) {
+    const apiTrace = globalThis.ApiCallInspector?.step(null, trace.action || '生成短信内容', {
+      path: '信息 → 短信', chat: role(c), target: { id: c.id, name: c.name, type: '短信会话' }, ...trace
+    });
     const conf = apiConfig(c, cfg); const content = photos.length ? [{ type: 'text', text: user }, ...photos.slice(-3).map(url => ({ type: 'image_url', image_url: { url } }))] : user;
     const messages = [{ role: 'user', content }];
     const gemini = /generativelanguage\.googleapis\.com/.test(conf.proxyUrl);
     const req = gemini ? toGeminiRequestData(conf.model, conf.apiKey, system, messages) : {
       url: `${conf.proxyUrl.replace(/\/+$/, '').replace(/(?:\/v1)?\/chat\/completions$/, '').replace(/\/v1$/, '')}/v1/chat/completions`,
-      data: { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${conf.apiKey}` }, body: JSON.stringify({ model: conf.model, messages: [{ role: 'system', content: system }, ...messages], stream: false, temperature: state.globalSettings?.apiTemperature ?? .85,
+      data: { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${conf.apiKey}` }, body: JSON.stringify({ model: conf.model, messages: [{ role: 'system', content: system }, ...messages], stream: false, temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.85,
         ...(state.globalSettings?.apiMaxTokensEnabled ? { max_tokens: state.globalSettings.apiMaxTokens } : {}) }) } };
-    const response = await fetch(req.url, { ...req.data, signal });
+    const response = await fetch(req.url, { ...req.data, signal, apiTrace });
     if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.error?.message || `API 请求失败（${response.status}）`); }
     const data = await response.json(); const result = typeof getGeminiResponseText === 'function' ? getGeminiResponseText(data) : data.choices?.[0]?.message?.content;
     if (!text(result)) throw new Error('模型返回空内容，请重试。'); return text(result);
@@ -138,7 +141,10 @@
       const prompt = expandPrompt(cfg.customPrompt, c, cfg);
       const system = `${cfg.promptMode === 'replace' && prompt ? prompt : DEFAULT_PROMPT + (prompt ? '\n用户的短信风格要求：\n' + prompt : '')}\n你只扮演当前联系人，不能读取未提供的其他人的聊天。不把号码当现实电话号码。只输出 JSON：{"action":"reply|defer|ignore|block|unblock","read":true,"delayMinutes":0,"messages":[{"text":"短信正文","quoteId":"可选，引用已有消息id","reaction":"可选，♥/👍/👎/哈哈/!!/?"}],"relationship":"简短关系现状","offerQQ":false}。reply 立即来信；defer 将完整回复安排在稍后，delayMinutes 为1至1440；ignore 可以看了不回，messages为空；block 表示本号码拒收后续信息；unblock解除本号码的阻止。决定符合人物而非总是顺从，不自动改变QQ关系。offerQQ 只表示提出交换，是否添加由用户确认。正文不要包含协议或内部决策。\n${text(guidance) ? '本次额外要求：' + text(guidance).slice(0, 4000) : ''}`;
       try {
-        const out = parse(await request(c, cfg, system, `${proactive ? '你主动发起这次联系。' : regenerate ? '重新表达最后一轮，避免重复原话。' : '处理尚未回复的信息。'}\n当前时间：${new Date().toLocaleString('zh-CN')}\n材料：${JSON.stringify(context)}`, signal, rows.slice(-cfg.contextLimit).filter(m => m.direction === 'outgoing' && m.image).map(m => m.image)));
+        const out = parse(await request(c, cfg, system, `${proactive ? '你主动发起这次联系。' : regenerate ? '重新表达最后一轮，避免重复原话。' : '处理尚未回复的信息。'}\n当前时间：${new Date().toLocaleString('zh-CN')}\n材料：${JSON.stringify(context)}`, signal, rows.slice(-cfg.contextLimit).filter(m => m.direction === 'outgoing' && m.image).map(m => m.image), {
+          action: proactive ? '角色主动发短信' : regenerate ? '重新生成最后一轮短信' : '回复待处理短信',
+          message: regenerate ? lastIncoming : pending.at(-1), taskId: lease.id, trigger: '手动操作'
+        }));
         if (signal?.aborted) throw new DOMException('已停止', 'AbortError');
         const allowed = ['reply','defer','ignore','block','unblock']; if (!allowed.includes(out.action)) throw new Error('模型未返回有效的回复决定，请重试。');
         const parts = (Array.isArray(out.messages) ? out.messages : []).slice(0, 8).map(m => ({ text: text(typeof m === 'string' ? m : m.text).slice(0, 8000), quoteId: rows.some(r => r.id === m.quoteId) ? m.quoteId : '', reaction: ['♥','👍','👎','哈哈','!!','?'].includes(m.reaction) ? m.reaction : '' })).filter(m => m.text || (m.reaction && m.quoteId));
@@ -187,7 +193,9 @@
       const rows = (await messagesOf(contactId)).filter(m => !m.superseded && m.timestamp >= from && m.timestamp <= to);
       const existing = await memoriesOf(contactId), used = new Set(existing.flatMap(m => m.sourceIds || []));
       const fresh = rows.filter(m => !used.has(m.id)); if (!fresh.length) throw new Error('选定消息已整理过，或没有可总结的消息。');
-      const result = await request(c, cfg, `提取值得长期记住的事实、约定、关系变化与未决事项，不虚构，不重复现有记忆。仅返回JSON：{"memories":["简洁具体的记忆"]}。${expandPrompt(cfg.summaryPrompt, c, cfg)}`, JSON.stringify({ person: c.name, existing: existing.slice(-30).map(m => m.content), messages: fresh.slice(-300).map(m => ({ id: m.id, sender: m.direction, text: visibleText(m), time: m.timestamp })) }), signal);
+      const result = await request(c, cfg, `提取值得长期记住的事实、约定、关系变化与未决事项，不虚构，不重复现有记忆。仅返回JSON：{"memories":["简洁具体的记忆"]}。${expandPrompt(cfg.summaryPrompt, c, cfg)}`, JSON.stringify({ person: c.name, existing: existing.slice(-30).map(m => m.content), messages: fresh.slice(-300).map(m => ({ id: m.id, sender: m.direction, text: visibleText(m), time: m.timestamp })) }), signal, [], {
+        action: '总结短信记忆', objects: globalThis.ApiCallInspector?.messageRange(fresh.slice(-300)), taskId: lease.id
+      });
       const arr = parse(result).memories; if (!Array.isArray(arr)) throw new Error('记忆格式无效。');
       if (signal?.aborted) throw new DOMException('已停止', 'AbortError');
       const content = arr.map(text).filter(Boolean).slice(0, 20); if (!content.length) throw new Error('未提取到记忆。');
@@ -223,7 +231,7 @@
   async function encounter({ signal, scenario = '' } = {}) {
     const cfg = await getSettings(); if (!cfg.enabled) throw new Error('请先开启信息功能。');
     const dummy = { name: '陌生发件人', persona: '' };
-    const out = parse(await request(dummy, cfg, `创造一位能够长期交往的虚构陌生短信发件人。只知道用户明确提供的背景，不知道任何QQ私聊或其他角色秘密；身份、语气和来信理由具体自然，不默认恋爱。仅返回JSON：{"name":"真实姓名但未必告知用户","persona":"稳定详细人设、生活背景与语气","scenario":"号码来源和来信原因","content":"第一条短信","introduced":false}。${cfg.strangerPrompt}`, `相遇偏好：${text(scenario).slice(0, 2000) || '自然偶遇，可发错号码、旧号码、同城活动等'}\n用户公开姓名：${cfg.displayName || '未知'}。时间：${new Date().toLocaleString('zh-CN')}`, signal));
+    const out = parse(await request(dummy, cfg, `创造一位能够长期交往的虚构陌生短信发件人。只知道用户明确提供的背景，不知道任何QQ私聊或其他角色秘密；身份、语气和来信理由具体自然，不默认恋爱。仅返回JSON：{"name":"真实姓名但未必告知用户","persona":"稳定详细人设、生活背景与语气","scenario":"号码来源和来信原因","content":"第一条短信","introduced":false}。${cfg.strangerPrompt}`, `相遇偏好：${text(scenario).slice(0, 2000) || '自然偶遇，可发错号码、旧号码、同城活动等'}\n用户公开姓名：${cfg.displayName || '未知'}。时间：${new Date().toLocaleString('zh-CN')}`, signal, [], { action: '生成陌生人相遇短信' }));
     if (!text(out.persona) || !text(out.content)) throw new Error('陌生人档案不完整，请重试。');
     if (signal?.aborted || !(await getSettings()).enabled) throw new Error('相遇已停止，未建立联系人。');
     const c = { id: uid('stranger'), number: await newNumber(), name: text(out.name).slice(0, 60) || '陌生人', persona: text(out.persona).slice(0, 8000), scenario: text(out.scenario).slice(0, 1000), known: true, saved: false, isStranger: true, introduced: out.introduced === true, options: {}, createdAt: Date.now(), updatedAt: Date.now(), unread: 0 };

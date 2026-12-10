@@ -591,6 +591,7 @@
     let isGemini = proxyUrl.includes('generativelanguage');
     let response;
 
+    const apiTrace = globalThis.ApiCallInspector?.step(null, "识别头像内容", { path: "头像库" });
     if (isGemini) {
       const mimeType = base64Url.match(/^data:(.*);base64/)[1];
       const base64Data = base64Url.split(',')[1];
@@ -609,6 +610,7 @@
         }]
       };
       response = await fetch(`${proxyUrl}/${model}:generateContent?key=${apiKey}`, {
+        apiTrace,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -639,6 +641,7 @@
         ...(state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined ? { frequency_penalty: state.globalSettings.apiFrequencyPenalty } : {})
       };
       response = await fetch(`${proxyUrl}/v1/chat/completions`, {
+        apiTrace,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

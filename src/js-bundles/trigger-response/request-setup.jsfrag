@@ -3,6 +3,34 @@
     if (!chatId) return;
     const chat = options.previewChat || state.chats[chatId];
     if (!chat) return;
+    const inspector = globalThis.ApiCallInspector;
+    const preview = options.preview === true;
+    const targetMember = options.networkMemberId == null ? undefined
+      : chat.members?.find(member => String(member.id) === String(options.networkMemberId));
+    const triggerMessage = options.apiMessage || chat.history?.findLast(message => message.role === 'user' && !message.isHidden);
+    const replyAction = options.apiAction || (preview ? '生成候选回复' : options.manual ? '等待回复' : '生成回复');
+    const apiOperation = inspector?.step(options.apiOperation, replyAction, {
+      path: options.apiPath || (preview ? '聊天 → 和模型沟通' : chat.isGroup ? '聊天 → 群聊' : '聊天 → 私聊'),
+      trigger: options.apiTrigger || (preview || options.manual ? '手动操作' : undefined),
+      chat, message: triggerMessage, relatedTo: options.apiRelatedTo, reason: options.apiReason,
+      target: options.networkMemberId == null ? undefined : {
+        id: options.networkMemberId, name: targetMember?.originalName || targetMember?.name, type: '指定群成员'
+      }
+    });
+    const traceApi = (action, details) => inspector?.step(apiOperation, action, details);
+    const customNarratorPrompt = chat.settings.enableNarratorMode && !chat.settings.isOfflineMode
+      && typeof chat.settings.customNarratorPrompt === 'string' ? chat.settings.customNarratorPrompt.trim() : '';
+    let narratorInstruction = '';
+    if (chat.settings.enableNarratorMode) {
+      const prompt = customNarratorPrompt
+        ? `# 旁白输出规则
+- 回复使用 JSON 数组，至少包含一条 \`{"type": "narration", "content": "旁白内容"}\`。角色对白使用普通聊天消息。
+- 以下提示词适用于旁白的写法与位置。旁白语言和姓名沿用应用规则。
+
+${customNarratorPrompt}`
+        : getDefaultNarratorPrompt(chat.isGroup);
+      narratorInstruction = `\n${prompt}\n`;
+    }
     const isPreview = options.preview === true;
     let macroSession;
     const renderMacroEntry = (text, scope) => macroSession ? macroSession.render(text, scope) : Promise.resolve(text);
@@ -96,8 +124,6 @@
 
       const lastMessage = chat.history.slice(-1)[0];
       const isVideoCallRequest = lastMessage && lastMessage.role === 'system' && lastMessage.content.includes('视频通话请求');
-      const isVoiceCallRequest = lastMessage && lastMessage.role === 'system' && lastMessage.content.includes('语音通话请求');
-
       if (isVideoCallRequest && !isPreview && !options.candidateContent) {
         console.log(`检测到视频通话请求，为角色 "${chat.name}" 触发专属决策流程...`);
 
@@ -126,6 +152,7 @@
         现在，请立即做出决策。`;
         }
 
+        if (window.CharacterNetwork) callDecisionPrompt = await window.CharacterNetwork.complete(callDecisionPrompt, chat, { renderEntry: renderMacroEntry });
         const messagesForCallDecision = [{
           role: 'user',
           content: callDecisionPrompt
@@ -134,7 +161,9 @@
         try {
           let geminiConfig = toGeminiRequestData(model, apiKey, callDecisionPrompt, messagesForCallDecision);
           let isGemini = proxyUrl === GEMINI_API_URL;
-          const response = isGemini ? await fetch(geminiConfig.url, geminiConfig.data) : await fetch(`${proxyUrl}/v1/chat/completions`, {
+          const apiTrace = traceApi('决定是否接听视频通话', { message: lastMessage });
+          const response = isGemini ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) : await fetch(`${proxyUrl}/v1/chat/completions`, {
+            apiTrace,
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -144,7 +173,7 @@
               let reqBody = {
                 model: model,
                 messages: messagesForCallDecision,
-                temperature: 0.7,
+                temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.7,
                 ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
                 ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
                 ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
@@ -174,7 +203,7 @@
               } else {
                 const aiMessage = {
                   role: 'assistant',
-                  content: '对方拒绝了你的视频通话请求。',
+                  content: window.RemarkNames.callDeclined(chat, '视频'),
                   timestamp: Date.now()
                 };
                 chat.history.push(aiMessage);
@@ -231,7 +260,7 @@
           } else {
             const aiMessage = {
               role: 'assistant',
-              content: '对方拒绝了你的视频通话请求。',
+              content: window.RemarkNames.callDeclined(chat, '视频'),
               timestamp: Date.now()
             };
             chat.history.push(aiMessage);
@@ -245,207 +274,6 @@
           return;
         }
       }
-
-      if (isVoiceCallRequest && !isPreview && !options.candidateContent) {
-        console.log(`检测到语音通话请求，为角色 "${chat.name}" 触发专属决策流程...`);
-
-        let callDecisionPrompt;
-        if (chat.isGroup) {
-          callDecisionPrompt = `
-        # 你的任务
-        群聊中的用户刚刚发起了群语音通话。请你分别扮演【每一个群成员】，根据他们各自的人设和与用户的关系，来决定是加入(join)还是拒绝(decline)。
-        # 核心规则
-        - 你的回复【必须】是一个JSON数组，为【每一个AI角色】都包含一个决策对象。
-        - 格式: '[{"type": "group_voice_response", "name": "角色A的本名", "decision": "join"}, {"type": "group_voice_response", "name": "角色B的本名", "decision": "decline"}]'
-        # 群成员列表及人设
-        ${chat.members.map(m => `- ${m.groupNickname} (本名: ${m.originalName}): ${m.persona}`).join('\n')}
-        ${window.CharacterIdentity.buildContext(chat)}
-        现在，请为所有AI角色做出决策。`;
-        } else {
-          callDecisionPrompt = `
-        # 你的任务
-        用户刚刚向你发起了语音通话。请根据你的角色设定，决定是"接受"还是"拒绝"。
-        # 你的角色设定
-        ${chat.settings.aiPersona}
-        # 核心规则
-        你的回复【必须且只能】是以下两种格式之一的JSON数组，绝对不能回复任何其他内容：
-        - 接受: '[{"type": "voice_call_response", "decision": "accept"}]'
-        - 拒绝: '[{"type": "voice_call_response", "decision": "reject"}]'
-        现在，请立即做出决策。`;
-        }
-
-        const messagesForCallDecision = [{
-          role: 'user',
-          content: callDecisionPrompt
-        }];
-
-        try {
-          let geminiConfig = toGeminiRequestData(model, apiKey, callDecisionPrompt, messagesForCallDecision);
-          let isGemini = proxyUrl === GEMINI_API_URL;
-          const response = isGemini ? await fetch(geminiConfig.url, geminiConfig.data) : await fetch(`${proxyUrl}/v1/chat/completions`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${apiKey}`
-            },
-            body: JSON.stringify((() => {
-              let reqBody = {
-                model: model,
-                messages: messagesForCallDecision,
-                temperature: 0.7,
-                ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
-                ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
-                ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
-                ...(state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined ? { frequency_penalty: state.globalSettings.apiFrequencyPenalty } : {})
-              };
-              return reqBody;
-            })())
-          });
-
-          if (!response.ok) {
-            let errMsg = `HTTP ${response.status}`;
-            try { const errData = await response.json(); errMsg = errData?.error?.message || errData?.message || errData?.detail || JSON.stringify(errData); } catch(e) { errMsg += ` (${response.statusText})`; }
-            throw new Error(`API失败: ${errMsg}`);
-          }
-
-          const data = await response.json();
-          const aiResponseContent = getGeminiResponseText(data);
-
-          const jsonMatch = aiResponseContent.match(/(\[[\s\S]*?\])/);
-          if (!jsonMatch) throw new Error("AI返回的决策中未找到有效的JSON数组。");
-
-          const responseArray = JSON.parse(jsonMatch[0]);
-          let callHasBeenHandled = false;
-
-          for (const msgData of responseArray) {
-            if (!msgData || typeof msgData !== 'object') {
-              console.warn("收到了格式不规范的AI指令，已跳过:", msgData);
-              continue;
-            }
-            if (!msgData.type) {
-              if (chat.isGroup && msgData.name && msgData.message) {
-                msgData.type = 'text';
-              } else if (msgData.content) {
-                msgData.type = 'text';
-              } else {
-                console.warn("收到了格式不规范的AI指令（缺少type和content），已跳过:", msgData);
-                continue;
-              }
-            }
-
-            if (msgData.type === 'voice_call_response') {
-              voiceCallState.isAwaitingResponse = false;
-              if (msgData.decision === 'accept') {
-                startVoiceCall();
-              } else {
-                voiceCallState = {
-                  isActive: false,
-                  isAwaitingResponse: false,
-                  isGroupCall: false,
-                  activeChatId: null,
-                  initiator: null,
-                  startTime: null,
-                  participants: [],
-                  isUserParticipating: true,
-                  callHistory: [],
-                  preCallContext: ""
-                };
-                const aiMessage = {
-                  role: 'assistant',
-                  content: '对方拒绝了你的语音通话请求。',
-                  timestamp: Date.now()
-                };
-                chat.history.push(aiMessage);
-                await db.chats.put(chat);
-                showScreen('chat-interface-screen');
-                renderChatInterface(chatId);
-              }
-              callHasBeenHandled = true;
-              break;
-            }
-
-            if (msgData.type === 'group_voice_response') {
-              if (!await window.CharacterIdentity.prepare(chat, msgData, state.activeChatId === chat.id)) continue;
-              if (msgData.decision === 'join') {
-                const member = window.CharacterIdentity.member(chat, msgData);
-                if (member && !voiceCallState.participants.some(p => p.id === member.id)) {
-                  voiceCallState.participants.push(member);
-                }
-              }
-              callHasBeenHandled = true;
-            }
-          }
-          if (callHasBeenHandled && voiceCallState.isGroupCall) {
-            voiceCallState.isAwaitingResponse = false;
-            if (voiceCallState.participants.length > 0) {
-              startVoiceCall();
-            } else {
-              voiceCallState = {
-                isActive: false,
-                isAwaitingResponse: false,
-                isGroupCall: false,
-                activeChatId: null,
-                initiator: null,
-                startTime: null,
-                participants: [],
-                isUserParticipating: true,
-                callHistory: [],
-                preCallContext: ""
-              };
-              showScreen('chat-interface-screen');
-              alert('无人接听群聊邀请。');
-            }
-          }
-
-        } catch (error) {
-          console.error("处理语音通话请求时API出错:", error);
-
-          if (chat.isGroup) {
-            voiceCallState = {
-              isActive: false,
-              isAwaitingResponse: false,
-              isGroupCall: false,
-              activeChatId: null,
-              initiator: null,
-              startTime: null,
-              participants: [],
-              isUserParticipating: true,
-              callHistory: [],
-              preCallContext: ""
-            };
-            alert('无人接听群聊邀请。');
-            showScreen('chat-interface-screen');
-          } else {
-            voiceCallState = {
-              isActive: false,
-              isAwaitingResponse: false,
-              isGroupCall: false,
-              activeChatId: null,
-              initiator: null,
-              startTime: null,
-              participants: [],
-              isUserParticipating: true,
-              callHistory: [],
-              preCallContext: ""
-            };
-            const aiMessage = {
-              role: 'assistant',
-              content: '对方拒绝了你的语音通话请求。',
-              timestamp: Date.now()
-            };
-            chat.history.push(aiMessage);
-            await db.chats.put(chat);
-            showScreen('chat-interface-screen');
-            renderChatInterface(chatId);
-          }
-        } finally {
-          setAvatarActingState(chatId, false);
-          return;
-        }
-      }
-
-
-
 
       if (!isPreview && !options.candidateContent && !chat.isGroup && chat.relationship?.status === 'pending_ai_approval') {
         console.log(`为角色 "${chat.name}" 触发带理由的好友申请决策流程...`);
@@ -492,9 +320,11 @@
             content: "请根据以上设定，立即做出你的决定。"
           }]);
 
-          const response = isGemini ?
-            await fetch(geminiConfig.url, geminiConfig.data) :
+        const apiTrace = traceApi('决定是否通过好友申请');
+        const response = isGemini ?
+            await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) :
             await fetch(`${proxyUrl}/v1/chat/completions`, {
+              apiTrace,
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -504,7 +334,7 @@
                 let reqBody = {
                   model: model,
                   messages: messagesForDecision,
-                  temperature: state.globalSettings.apiTemperature || 0.8,
+                  temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
                   ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
                   ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
                   ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
@@ -590,6 +420,9 @@
       
       if (typeof window.TimeAwareness?.getClockInfo !== 'function') timeOfDayGreeting = getTimeOfDayGreeting(localizedDate);
       let systemPrompt, messagesPayload;
+      let changingPromptParts = [];
+      const readingRequest = options.candidateContent || options.wechatProfile ? null : window.prepareReadingRequest?.(chatId);
+      const readingContext = readingRequest?.context;
       const lastHiddenMessage = chat.history.filter(m => m.isHidden).pop();
       if (lastHiddenMessage && (lastHiddenMessage.content.includes('视频通话刚刚结束') || lastHiddenMessage.content.includes('语音通话刚刚结束'))) {
         const lastCallRecord = await db.callRecords
@@ -618,6 +451,9 @@ ${transcriptText}
 
       const gomokuContext = formatGomokuStateForAI(gomokuState[chatId]);
 
+      const network = window.CharacterNetwork;
+      const networkOptions = { memberId: isPreview ? options.networkMemberId : undefined, renderEntry: renderMacroEntry };
+      const characterNetworkContext = network ? network.describe(network.plan(chat, { ...networkOptions, includeBaseDetails: false }), chat) : '';
       let worldBookContent = '';
       // 获取所有应该使用的世界书ID（包括手动选择的和全局的）
       let allWorldBookIds = [...(chat.settings.linkedWorldBookIds || [])];
@@ -694,13 +530,13 @@ ${linkedContents}
       }
 
 
-      const maxMemory = parseInt(chat.settings.maxMemory) || 10;
+      const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 10);
       const historySlice = chat.history.filter(m =>
-        !m.isExcluded && m.type !== 'thought_chain_block' && m.type !== 'mcp_activity'
+        !m.isExcluded && m.type !== 'thought_chain_block' && m.type !== 'mcp_activity' && m.type !== 'pending_group_reply'
       ).slice(-maxMemory);
       const filteredHistory = await filterHistoryWithDoNotSendRules(historySlice, chatId);
-      if (window.ChatVideo && !options.candidateContent) {
-        await window.ChatVideo.prepare(chat, filteredHistory, { preview: isPreview, signal: options.signal });
+      if (window.ChatVideo && !options.candidateContent && !options.wechatProfile) {
+        await window.ChatVideo.prepare(chat, filteredHistory, { preview: isPreview, signal: options.signal, apiOperation });
       }
       let sharedContext = '';
       const lastAiTurnIndex = chat.history.findLastIndex(msg => msg.role === 'assistant');
@@ -733,6 +569,26 @@ ${linkedContents}
       }
 
       let linkedMemoryContext = '';
+
+      let offlinePresetContext = '';
+      if (chat.settings.isOfflineMode && chat.settings.offlinePresetId) {
+        const preset = state.presets.find(item => item.id === chat.settings.offlinePresetId);
+        if (Array.isArray(preset?.content)) {
+          const entries = await Promise.all(preset.content
+            .filter(entry => entry.enabled !== false)
+            .map(entry => renderMacroEntry(entry.content, 'presets')));
+          const rules = entries.filter(Boolean).map(entry => `- ${entry}`).join('\n');
+          if (rules) {
+            offlinePresetContext = `
+# 【写作风格铁律 (最高优先级)】
+你【必须】严格遵守以下“预设”中的所有规则和风格来描写。它的优先级高于你的基础人设。
+---
+${rules}
+---
+`;
+          }
+        }
+      }
 
       if (chat.isGroup) {
 
