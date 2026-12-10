@@ -808,6 +808,7 @@
         formData.append('model', 'whisper-1');
 
         const response = await fetch(watchTogetherState.whisperUrl, {
+          apiTrace: globalThis.ApiCallInspector?.step(null, '把视频音频转成文字', { path: '一起看 → 视频语音识别' }),
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${watchTogetherState.whisperKey}`
@@ -1221,6 +1222,7 @@ ${linkedContents}
 
         // 调用API
         const apiResponse = await fetch(`${proxyUrl}/v1/chat/completions`, {
+          apiTrace: globalThis.ApiCallInspector?.step(null, '生成一起看的互动回复', { path: '一起看 → 视频互动', chat, message: watchTogetherState.messages.findLast(message => message.role === 'user') }),
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

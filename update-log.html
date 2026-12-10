@@ -6,12 +6,22 @@
   <title>更新日志</title>
   <script>
     if (window.parent !== window) document.documentElement.classList.add('embedded');
+    if (localStorage.getItem('ephone-theme') === 'dark') document.documentElement.classList.add('dark');
   </script>
   <style>
     * {
       margin: 0;
       padding: 0;
       box-sizing: border-box;
+    }
+
+    html.dark {
+      color-scheme: dark;
+      --primary-bg: #202023;
+      --text-color: #f3f3f4;
+      --text-secondary: #c6c6ca;
+      --border-color: #424247;
+      --accent-color: #9acbff;
     }
 
     body {
@@ -168,6 +178,114 @@
   </div>
 
   <div class="container">
+    <article class="version-card" id="release-20261206">
+      <div class="version-header">
+        <h2 class="version-number">12.6 功能更新</h2>
+        <time class="version-date" datetime="2026-12-06">2026-12-06</time>
+      </div>
+      <section class="section" data-update-section>
+        <h3 class="section-title">聊天和群聊</h3>
+        <ul class="item-list">
+          <li><strong>聊天文件互传</strong>。在聊天设置里单独开启后，可以发文件给角色，也可以接收角色发来的文件。</li>
+          <li><strong>附件预览和下载</strong>。可读取 Word、Excel、文本、网页和部分代码文件。ZIP 可以查看文件清单，PDF 等格式可以下载原件。</li>
+          <li><strong>让角色做文件、改文件</strong>。角色可以生成 Word、文本或网页，也能修改发过的 Word、文本或代码并回传副本。网页可以直接在聊天里打开。</li>
+          <li><strong>单聊回复条数</strong>。可以设范围，或设为小于、大于指定条数。范围的两端填成一样，就能指定固定条数。</li>
+          <li><strong>自定义旁白</strong>。可以为当前聊天改旁白的写法，也可以恢复默认。</li>
+          <li><strong>单聊可填自己的真名</strong>。旁白、拍一拍和系统提示会参考当前聊天的本名，角色对白仍可使用平时的称呼。</li>
+          <li><strong>转账、红包、礼物和代付修正</strong>。聊天卡片和保存的记录会更清楚地写出谁发起、谁收取、谁拒收、谁替谁付款。</li>
+          <li><strong>群聊发言者可以手动确认</strong>。认不出是谁的台词会显示为「待确认发言」，可以自己选发言者。</li>
+          <li><strong>群成员可以单独设时区</strong>。可沿用角色时区、跟随自己的时区，或只为当前群另设一个时区。</li>
+          <li><strong>群成员编辑集中到一个弹窗</strong>。名字、人设、头像、头像框、人脉、时区和工具权限都可以在这里改。</li>
+          <li><strong>后台只发动态</strong>。可以全局设置，也能让特定角色单独开启、关闭或跟随全局。开启后，后台活动只做动态互动。</li>
+          <li><strong>回复前读取多轮心声</strong>。单聊可以选择让角色参考最近 1 至 10 轮心声和散记。</li>
+          <li><strong>聊天设置预设补齐</strong>。回复条数模式、心声轮数、后台只发动态及短期记忆切换规则可随预设保存和套用。</li>
+          <li><strong>聊天外观可以分别重置</strong>。背景、字号和自己写的聊天样式可以各自恢复。</li>
+          <li><strong>批量收藏提示改进</strong>。系统会跳过已经收藏过的消息，并提示这次实际收藏了几条。</li>
+          <li><strong>角色国籍和货币更好找</strong>。可以搜国家、货币名和货币代码，也能查看参考汇率和换算结果。</li>
+        </ul>
+      </section>
+      <section class="section" data-update-section>
+        <h3 class="section-title">角色人脉、世界书和提示词</h3>
+        <ul class="item-list">
+          <li><strong>新增角色人脉</strong>。可以设置角色认识谁、双方什么关系、知道多少，以及可以看到哪些世界书设定。</li>
+          <li><strong>群里可以按成员设置人脉</strong>。可以沿用单聊或只为本群调整，并预览会发送给模型的人脉和设定。</li>
+          <li><strong>角色导出可以带人脉</strong>。可以只带关系描述，也可以一并打包所选角色、人设、头像和启用的世界书。</li>
+          <li><strong>世界书书库更新</strong>。可搜索书名、条目和正文，支持分类、置顶、手动排序和按编辑、打开或添加时间排序。</li>
+          <li><strong>底层聊天提示词可以切换</strong>。可选择 330 原版、yuan 版或启用自定义方案。切换后从下一次聊天回复生效。</li>
+          <li><strong>自定义提示词条目管理</strong>。可以搜索、排序、编辑、复制和预览条目，也能看见哪些占位内容需要检查。</li>
+          <li><strong>和模型沟通可以选多轮聊天</strong>。可按内容或日期筛选并预览。采用候选和撤销采用时，只调整符合条件的最后一轮回复。</li>
+          <li><strong>讨论、草稿和候选分别保存</strong>。讨论支持用文件夹管理，打开旧讨论时会迁移已有的草稿、候选和历史。</li>
+        </ul>
+      </section>
+      <section class="section" data-update-section>
+        <h3 class="section-title">记忆</h3>
+        <ul class="item-list">
+          <li><strong>短期记忆条数自动切换</strong>。可以给每个聊天设门槛，长期记忆达到指定数量后切换读取条数，低于门槛时恢复原来的条数。</li>
+          <li><strong>智能总结可以单独清空</strong>。私聊、群聊都可以各自清空总结，再从新消息生成。真心话里的近期回顾也会跟着更新。</li>
+          <li><strong>清空聊天后，长期记忆可以继续提取</strong>。保留旧记忆时，新消息会重新计数。选择一并清除时，也会停止正在处理旧聊天的提取任务。</li>
+          <li><strong>长期记忆按事件或主题整理</strong>。可预览摘要和来源，原记忆仍可单独查看和检索。</li>
+          <li><strong>合并重复记忆更好核对</strong>。可以比对日期、时间线和计划状态，有冲突的可分别保留，失败的组可单独重试。</li>
+          <li><strong>记忆存档预览改版</strong>。设置、记忆和聊天记录分区查看，长聊天可翻页。</li>
+          <li><strong>记忆存档支持批量删除</strong>。可勾选多份或全选，确认后一次处理。</li>
+          <li><strong>对话框式回忆卡片</strong>。外观设置里打开后，回忆和约定都会使用对话框样式。</li>
+        </ul>
+      </section>
+      <section class="section" data-update-section>
+        <h3 class="section-title">模型设置和生图</h3>
+        <ul class="item-list">
+          <li><strong>桌面新增 API 调用记录</strong>。API 是应用向模型发出请求的接口。可看来源、模型、耗时、结果，支持搜索、暂停、设置保留条数和清空记录。</li>
+          <li><strong>编辑提示词后试一次</strong>。支持的调用可修改发给模型的提示词再重试，也可以保存修改供该功能之后使用。</li>
+          <li><strong>单独查看某个聊天的最新调用</strong>。单聊和群聊可分别开启，在当前会话查看实际发送的内容和模型返回结果，并导出本条记录。</li>
+          <li><strong>模型报错更具体</strong>。区分网络问题、接口报错、读取中断和空回复等情况；调试记录会隐藏密钥。</li>
+          <li><strong>主模型和副模型可以分别测试</strong>。可以编辑测试内容，确认发出后查看结果。</li>
+          <li><strong>温度可以关闭</strong>。温度控制模型回复的变化程度。关闭后使用服务方默认值，也可手动填 0。</li>
+          <li><strong>Gemini 可以自动加随机标记</strong>。开启「免填随机桶」后，聊天请求会自动带一小段变化的标记。</li>
+          <li><strong>DeepSeek 和 Claude 可以启用聊天缓存</strong>。支持的线路可尝试复用重复发送的设定；如果服务方返回用量，可在记录里查看。</li>
+          <li><strong>模型观察提醒改进</strong>。接口回报的模型系列或代际出现明显差异时，可以从聊天标题下查看详情。</li>
+          <li><strong>锁脸生图</strong>。单聊可以分别保存自己和角色的参考图，生成单人图或合照，再发回聊天。可选范围随所用的生图服务而定。</li>
+          <li><strong>Google 生图可以保存预设</strong>。可保存接口地址、模型、宽高比和附加提示词，密钥单独填写。</li>
+          <li><strong>生图设置整理</strong>。通用生图、NovelAI、Google 和 GPT 生图入口分得更清楚，Google 拉取模型时会尽量保留已选项。</li>
+        </ul>
+      </section>
+      <section class="section" data-update-section>
+        <h3 class="section-title">通话、一起听、共读和小应用</h3>
+        <ul class="item-list">
+          <li><strong>视频通话失败可重试本轮</strong>。遇到超时或无效回复，可重试；重新生成失败时会保留原回复。</li>
+          <li><strong>视频通话可以编辑、删除消息</strong>。修改旁白或删除对白后，下一轮和通话记录会使用修改后的内容；长期记录保存文字。</li>
+          <li><strong>语音通话状态修正</strong>。取消拨出、等待超时或被拒接后，会退出等待状态，方便继续拨出或接听来电。</li>
+          <li><strong>一起听使用自己的网易云账号</strong>。按账号权限获取能完整播放的歌曲，旧歌单、切歌和换账号时的音源处理也已调整。</li>
+          <li><strong>共读防剧透</strong>。可以只把已经看过的正文或选中的文字发给角色，并设置是否提醒角色别剧透。</li>
+          <li><strong>共读位置和笔记</strong>。可以定位到角色上次收到的正文、设阅读截止点，或保存、删除和发送笔记。</li>
+          <li><strong>角色手机里的模拟 QQ 可以续聊</strong>。可以更新当天聊天、查看更早的内容，也能对某段朋友私聊或群聊点「让 TA 继续聊」。</li>
+          <li><strong>模拟 QQ 可选择保存并记忆</strong>。按角色单独开启，角色可以在主聊天里记得模拟 QQ 的经历，也能清除这些记录和记忆。</li>
+          <li><strong>角色待办设置整理</strong>。界面写清了手动生成、当天首次聊天自动生成和共用作息来源。</li>
+          <li><strong>购物商品编辑更新</strong>。可以管理分类、上传商品和款式图片、设置默认价格，表单会提示无效价格或重名分类。</li>
+          <li><strong>绿江新增 8 个作者风格预设</strong>。生成正文、段评和局部改写也能在模型调用记录里查到。</li>
+          <li><strong>更多功能能查到模型调用</strong>。包括情侣空间、短信、邮件、豆瓣、联机、专注陪伴、一起看、狼人杀、真心话和你画我猜等。</li>
+          <li><strong>人设库和桌面外观调整</strong>。批量管理的人设操作按钮按选择状态显示，部分桌面图标跟随明暗主题配色。</li>
+        </ul>
+      </section>
+      <section class="section" data-update-section>
+        <h3 class="section-title">备份和恢复</h3>
+        <ul class="item-list">
+          <li><strong>自建云备份</strong>。可以连接自己的服务器，测试连接后手动上传、恢复，或在打开 EPhone 时定时备份。</li>
+          <li><strong>云备份可选是否包含模型调用历史</strong>。手动和自动备份都按这个选项处理，恢复云端分片时会检查是否属于同一批、是否齐全。</li>
+          <li><strong>旧备份缺少的资料可以选择保留</strong>。完全导入时可选保留或清除；合并导入按勾选内容处理。</li>
+          <li><strong>备份覆盖更多资料</strong>。包括锁脸参考图、生成讨论和偏好、模型调用设置、自定义后台音频及部分网页设置。</li>
+          <li><strong>情侣空间可以随指定角色备份</strong>。按角色导出时会带上该角色相关的空间资料，导入时可合并到已有空间。</li>
+          <li><strong>分片备份和聊天记录导出改进</strong>。分片可打成压缩包并逐份导入。按日期分段导出聊天时会标明当前是第几份。</li>
+        </ul>
+      </section>
+      <section class="section" data-update-section>
+        <h3 class="section-title">网页与安装方式</h3>
+        <ul class="item-list">
+          <li><strong>2222 网页全屏</strong>。通过手机桌面图标打开 2222 网页时使用全屏显示。</li>
+          <li><strong>微信连接</strong>。还没测试，本次暂未开放。</li>
+          <li><strong>本次新增安卓安装包</strong>。有 111 普通版和 2222 全屏版。两版可以同时安装，数据各自保存。应用里可查看实际安装版本，并手动检查网页内容或安装包更新。</li>
+        </ul>
+      </section>
+    </article>
+
     <div class="notice">
       <h2>关于更新日志</h2>
       <p>之前有人建议我把330的更新日志做个日志放上去，问题是我的更新日志文件因为换电脑不慎丢失了，所以更新日志从本次（明天）更新后开始记录。</p>
@@ -178,7 +296,7 @@
     <div class="version-card" id="release-20261103">
       <div class="version-header">
         <span class="version-number">v11.3</span>
-        <span class="version-date">2026-11-03 · 最新版本</span>
+        <span class="version-date">2026-11-03</span>
       </div>
       <div class="section">
         <div class="section-title">新增功能</div>

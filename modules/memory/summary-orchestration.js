@@ -13,6 +13,7 @@ async function checkAndTriggerAutoSummary(chatId) {
   const memoryMode = chat.settings.memoryMode || 'diary';
 
   if (memoryMode === 'vector' && window.vectorMemoryManager) {
+    if (vectorHistoryClears.has(chat)) return;
     const vm = window.vectorMemoryManager.getVariableMemory(chat);
     if (vm.settings.autoExtractionBlocked || window.vectorMemoryManager._extractionLocks.get(chat) || ['running', 'failed', 'paused'].includes(vm.extractionTask?.status)) return;
     const lastIdx = vm.settings.lastExtractedMsgIndex !== undefined ? vm.settings.lastExtractedMsgIndex : -1;
@@ -53,7 +54,7 @@ async function checkAndTriggerAutoSummary(chatId) {
 }
 
 
-async function summarizeCallTranscript(chatId, transcriptText) {
+async function summarizeCallTranscript(chatId, transcriptText, apiOperation) {
   const chat = state.chats[chatId];
   if (!chat || !transcriptText) {
     throw new Error("基础数据不完整，无法开始总结。");
@@ -222,9 +223,11 @@ ${transcriptText}
       content: "请开始总结。"
     }]);
 
+    const apiTrace = globalThis.ApiCallInspector?.step(apiOperation, '总结通话记录', { path: apiOperation ? undefined : '记忆 → 聊天总结', chat });
     const response = isGemini ?
-      await fetch(geminiConfig.url, geminiConfig.data) :
+      await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) :
       await fetch(`${proxyUrl}/v1/chat/completions`, {
+        apiTrace,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -239,7 +242,7 @@ ${transcriptText}
             role: 'user',
             content: "请开始总结。"
           }],
-          temperature: 0.7
+          temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.7
         })
       });
 
@@ -320,27 +323,42 @@ function analyzeTextForSummary(text) {
 }
 
 
-function generateSummaryForTimeframe(chat, duration, unit) {
-  let timeAgo;
-  if (unit === 'hours') {
-    timeAgo = Date.now() - duration * 60 * 60 * 1000;
-  } else { // 'days'
-    timeAgo = Date.now() - duration * 24 * 60 * 60 * 1000;
-  }
+async function getIntelligentSummaryLines(chat, hours = [3, 6, 9, 24, 72, 168]) {
+  const now = Date.now();
+  const hourMs = 60 * 60 * 1000;
+  const earliest = now - Math.max(...hours) * hourMs;
+  const isEligible = message => message && !message.isHidden && !message.isExcluded &&
+    message.timestamp > Math.max(earliest, chat.intelligentSummaryResetAt || 0) &&
+    !['thought_chain_block', 'mcp_activity', 'pending_group_reply'].includes(message.type);
+  const candidates = (chat.history || []).filter(isEligible).map(message => {
+    if (typeof message.content === 'string') return message;
+    if (message.type === 'offline_text') {
+      return { ...message, content: `${message.dialogue || ''} ${message.description || ''}` };
+    }
+    return { ...message, content: '' };
+  }).filter(message => message.content.trim());
+  if (candidates.length < 3) return [];
 
-  const messagesToSummarize = chat.history.filter(m => m.timestamp > timeAgo && !m.isHidden);
+  const filtered = await filterHistoryWithDoNotSendRules(candidates, chat.id);
+  // A reset or deletion can finish while the request rules are being applied.
+  const remaining = new Set((chat.history || []).filter(isEligible).map(message => message.timestamp));
+  const messages = filtered.filter(message => remaining.has(message.timestamp) && message.content.trim());
+  return hours.map(duration => summarizeIntelligentTimeframe(messages, now - duration * hourMs, duration));
+}
 
-  if (messagesToSummarize.length < 3) {
-    return "";
-  }
+async function buildIntelligentSummaryContext(chat) {
+  const lines = await getIntelligentSummaryLines(chat);
+  const hourly = lines.slice(0, 3).join('');
+  const daily = lines.slice(3).join('');
+  if (!hourly && !daily) return '';
+  const scope = chat.isGroup ? '群聊回顾' : '对话回顾';
+  return `\n# 智能总结 (基于不同时间维度的${scope})\n${hourly}${hourly ? '\n' : ''}${daily}`;
+}
 
-
-  const allText = messagesToSummarize.map(msg => {
-    if (typeof msg.content === 'string') return msg.content;
-    if (msg.type === 'voice_message') return msg.content;
-    if (msg.type === 'offline_text') return `${msg.dialogue || ''} ${msg.description || ''}`;
-    return '';
-  }).join(' ');
+function summarizeIntelligentTimeframe(messages, timeAgo, hours) {
+  const recent = messages.filter(message => message.timestamp > timeAgo);
+  if (recent.length < 3) return '';
+  const allText = recent.map(message => message.content).join(' ');
 
   const stopWords = new Set(['的', '是', '了', '在', '我', '你', '他', '她', '它', '我们', '你们', '他们', '这', '那', '一个', '也', '和', '与', '或', '但', '然而', '所以', '因此', '就', '都', '地', '得', '着', '过', '吧', '吗', '呢', '啊', '哦', '嗯']);
   const words = allText.match(/[\u4e00-\u9fa5]+|[a-zA-Z0-9]+/g) || [];
@@ -357,18 +375,9 @@ function generateSummaryForTimeframe(chat, duration, unit) {
   }
 
 
-  let title;
-  if (unit === 'hours') {
-    title = `最近${duration}小时核心议题`;
-  } else {
-    if (duration === 1) {
-      title = "本日核心议题";
-    } else {
-      title = `最近${duration}天核心议题`;
-    }
-  }
+  const period = hours === 24 ? '本日' : hours < 24 ? `最近${hours}小时` : `最近${hours / 24}天`;
 
-  return `\n- **${title}**: 关于 **${sortedKeywords.slice(0, 3).join('、 ')}**。`;
+  return `\n- **${period}核心议题**: 关于 **${sortedKeywords.slice(0, 3).join('、 ')}**。`;
 }
 
 
@@ -688,9 +697,11 @@ ${memoryContent}
       let isGemini = proxyUrl.includes('generativelanguage');
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload);
 
+      const apiTrace = globalThis.ApiCallInspector?.step(null, "重新整理已有长期记忆", { path: "记忆 → 聊天总结", chat: targetChatForRefine, objects: globalThis.ApiCallInspector?.messageRange(memoriesToRefine) });
       const response = isGemini ?
-        await fetch(geminiConfig.url, geminiConfig.data) :
+        await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) :
         await fetch(`${proxyUrl}/v1/chat/completions`, {
+          apiTrace,
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -702,7 +713,7 @@ ${memoryContent}
               role: 'system',
               content: systemPrompt
             }, ...messagesPayload],
-            temperature: 0.7,
+            temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.7,
           })
         });
 
@@ -1056,7 +1067,9 @@ ${formattedHistory}
       role: 'user',
       content: "请开始总结。"
     }]);
-    const response = isGemini ? await fetch(geminiConfig.url, geminiConfig.data) : await fetch(`${proxyUrl}/v1/chat/completions`, {
+    const apiTrace = globalThis.ApiCallInspector?.step(null, customRange ? '总结指定范围的对话' : force ? '手动总结对话' : '自动总结对话', { path: "记忆 → 聊天总结", chat, trigger: force || customRange ? '手动操作' : '达到自动总结条件', objects: globalThis.ApiCallInspector?.messageRange(messagesToSummarize) });
+    const response = isGemini ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) : await fetch(`${proxyUrl}/v1/chat/completions`, {
+      apiTrace,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1071,7 +1084,7 @@ ${formattedHistory}
           role: 'user',
           content: "请开始总结。"
         }],
-        temperature: 0.7
+        temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.7
       })
     });
 

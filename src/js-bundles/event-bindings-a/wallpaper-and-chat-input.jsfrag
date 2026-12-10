@@ -186,6 +186,7 @@
       state.globalSettings.allowPreviewZoom = document.getElementById('allow-preview-zoom-switch').checked;
       state.globalSettings.apiStyleBeautify = document.getElementById('api-style-beautify-switch').checked;
       state.globalSettings.dropdownPopupMode = document.getElementById('dropdown-popup-mode-switch').checked;
+      state.globalSettings.memoryDialogStyle = document.getElementById('memory-dialog-style-switch').checked;
       state.globalSettings.showThoughtChainInChat = document.getElementById('global-show-thought-chain-switch').checked;
       state.globalSettings.lockScreenEnabled = document.getElementById('lock-screen-toggle').checked;
       state.globalSettings.lockScreenBypassEnabled = document.getElementById('lock-screen-bypass-toggle').checked;
@@ -426,11 +427,16 @@
       if (window.PromptMacroSettings) nextGlobalSettings.promptMacros = window.PromptMacroSettings.read();
       const routeObservationSwitch = document.getElementById('model-route-enabled');
       if (routeObservationSwitch) nextGlobalSettings.modelRouteObservation = routeObservationSwitch.checked;
+      const randomHeadSwitch = document.getElementById('gemini-auto-random-head');
+      if (randomHeadSwitch) nextGlobalSettings.geminiAutoRandomHead = randomHeadSwitch.checked;
+      const promptCacheSwitch = document.getElementById('model-prompt-cache');
+      if (promptCacheSwitch) nextGlobalSettings.modelPromptCache = promptCacheSwitch.checked;
       const backgroundSwitch = document.getElementById('background-activity-switch');
       const intervalInput = document.getElementById('background-interval-input');
       const cooldownInput = document.getElementById('block-cooldown-input');
 
       nextGlobalSettings.enableBackgroundActivity = backgroundSwitch.checked;
+      nextGlobalSettings.backgroundQzoneOnly = document.getElementById('background-qzone-only-switch').checked;
       nextGlobalSettings.backgroundActivityInterval = parseInt(intervalInput.value) || 60;
       nextGlobalSettings.blockCooldownHours = parseFloat(cooldownInput.value) || 1;
       nextGlobalSettings.enableAiDrawing = document.getElementById('enable-ai-drawing-switch').checked;
@@ -476,7 +482,9 @@
 
       nextGlobalSettings.chatRenderWindow = parseInt(document.getElementById('chat-render-window-input').value) || 50;
       nextGlobalSettings.chatListRenderWindow = parseInt(document.getElementById('chat-list-render-window-input').value) || 30;
-      nextGlobalSettings.apiTemperature = parseFloat(document.getElementById('api-temperature-input').value);
+      const apiTemperature = document.getElementById('api-temperature-input').valueAsNumber;
+      if (Number.isFinite(apiTemperature)) nextGlobalSettings.apiTemperature = apiTemperature;
+      nextGlobalSettings.apiTemperatureEnabled = document.getElementById('api-temperature-enabled').checked;
       nextGlobalSettings.apiTopP = parseFloat(document.getElementById('api-top-p-input').value);
       nextGlobalSettings.apiMaxTokens = parseInt(document.getElementById('api-max-tokens-input').value) || 0;
       nextGlobalSettings.apiPresencePenalty = parseFloat(document.getElementById('api-presence-penalty-input').value);
@@ -635,6 +643,8 @@
 
       try {
         let isGemini = url === GEMINI_API_URL;
+        const cacheEnabled = document.getElementById('model-prompt-cache')?.checked ?? false;
+        const claudeModels = window.ModelPromptCache?.modelsRequest(url, key, cacheEnabled);
         const fetchOptions = isGemini ? {
           method: 'GET',
           mode: 'cors',
@@ -645,15 +655,19 @@
           mode: 'cors',
           cache: 'no-cache',
           credentials: 'omit',
-          headers: {
+          headers: claudeModels?.headers || {
             'Authorization': `Bearer ${key}`,
             'Content-Type': 'application/json'
           }
         };
 
         const response = await fetch(
-          isGemini ? `${GEMINI_API_URL}?key=${getRandomValue(key)}` : `${url}/v1/models`,
-          fetchOptions
+          isGemini ? `${GEMINI_API_URL}?key=${getRandomValue(key)}` : claudeModels?.url || `${url}/v1/models`,
+          { ...fetchOptions, apiTrace: globalThis.ApiCallInspector?.step(null, '读取可用模型', {
+            path: '模型设置', trigger: '点获取模型',
+            target: { name: ({ 'proxy-url': '主模型', 'secondary-proxy-url': '辅助模型', 'background-proxy-url': '后台模型',
+              'vision-proxy-url': '识图模型', 'couplespace-proxy-url': '情侣空间模型' })[urlInputId], type: '模型设置项' }
+          }) }
         );
 
         if (!response.ok) {
@@ -716,6 +730,153 @@
       fetchModels('secondary-proxy-url', 'secondary-api-key', 'secondary-model-select');
     });
 
+    {
+      const dialog = document.getElementById('api-model-test-dialog');
+      const form = document.getElementById('api-model-test-form');
+      const fields = document.getElementById('api-model-test-fields');
+      const target = document.getElementById('api-model-test-target');
+      const message = document.getElementById('api-model-test-message');
+      const acknowledgment = document.getElementById('api-model-test-ack');
+      const status = document.getElementById('api-model-test-status');
+      const output = document.getElementById('api-model-test-output');
+      const closeButton = document.getElementById('api-model-test-close');
+      const sendButton = document.getElementById('api-model-test-send');
+      let currentTest;
+
+      function updateTestSendButton() {
+        sendButton.disabled = !acknowledgment.checked || !message.value.trim();
+      }
+
+      document.querySelectorAll('[data-api-model-test]').forEach(button => {
+        button.addEventListener('click', () => {
+          const secondary = button.dataset.apiModelTest === 'secondary';
+          const prefix = secondary ? 'secondary-' : '';
+          const read = name => document.getElementById(prefix + name).value.trim();
+          const address = read('proxy-url');
+          const apiKey = read('api-key');
+          const model = read('model-input') || read('model-select');
+          const missing = [[address, '服务地址'], [apiKey, '密钥'], [model, '模型']]
+            .filter(([value]) => !value).map(([, label]) => label);
+          let problem = missing.length ? `请先填写或选择${missing.join('、')}。` : '';
+          let url;
+          if (!problem) {
+            try {
+              url = new URL(address);
+              if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+                throw new Error();
+              }
+            } catch (_) {
+              problem = '请输入以 https:// 或 http:// 开头的服务地址，并把密钥填在密钥栏。';
+            }
+          }
+
+          currentTest?.controller?.abort();
+          currentTest = problem ? null : { url, apiKey, model };
+          target.textContent = [secondary ? '副 API' : '主 API', model].filter(Boolean).join(' · ');
+          form.reset();
+          message.value = '请用一句话介绍你能帮我做什么。';
+          fields.hidden = sendButton.hidden = Boolean(problem);
+          closeButton.textContent = problem ? '关闭' : '取消';
+          status.textContent = problem;
+          output.textContent = '';
+          updateTestSendButton();
+          dialog.showModal();
+          dialog.scrollTop = 0;
+        });
+      });
+
+      form.addEventListener('input', updateTestSendButton);
+      closeButton.addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => {
+        if (dialog.open) return;
+        currentTest?.controller?.abort();
+        currentTest = null;
+      });
+
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const test = currentTest;
+        if (!dialog.open || !test || test.controller || sendButton.disabled) return;
+
+        const { url, apiKey, model } = test;
+        const prompt = message.value;
+        const controller = new AbortController();
+        test.controller = controller;
+        const timeout = setTimeout(() => controller.abort(), 60000);
+        fields.hidden = sendButton.hidden = true;
+        closeButton.textContent = '关闭';
+        closeButton.focus();
+        status.textContent = '正在等待模型回复…';
+
+        const gemini = url.href.replace(/\/$/, '') === GEMINI_API_URL;
+        const key = gemini ? getRandomValue(apiKey) : apiKey;
+        try {
+          let headers = { 'Content-Type': 'application/json' };
+          let targetUrl = url;
+          let nativeClaude = false;
+          let body;
+          if (gemini) {
+            const modelName = encodeURIComponent(model.replace(/^models\//, ''));
+            url.pathname = `${url.pathname.replace(/\/$/, '')}/${modelName}:generateContent`;
+            url.searchParams.set('key', key);
+            body = { contents: [{ role: 'user', parts: [{ text: prompt }] }] };
+          } else if (window.ModelPromptCache) {
+            const useCache = document.getElementById('model-prompt-cache')?.checked ?? false;
+            const request = window.ModelPromptCache.request(url.href, key, { model, messages: [{ role: 'user', content: prompt }], stream: false }, { useCache });
+            targetUrl = request.url;
+            headers = request.headers;
+            body = request.body;
+            nativeClaude = request.native;
+          } else {
+            const path = url.pathname.replace(/\/+$/, '');
+            if (!path.endsWith('/chat/completions')) {
+              url.pathname = `${path}${path.endsWith('/v1') ? '' : '/v1'}/chat/completions`;
+            } else {
+              url.pathname = path;
+            }
+            headers.Authorization = `Bearer ${key}`;
+            body = { model, messages: [{ role: 'user', content: prompt }], stream: false };
+          }
+
+          const response = await fetch(targetUrl instanceof URL ? targetUrl.href : targetUrl, {
+            method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal,
+            credentials: 'omit', skipApiHistory: true, ...(nativeClaude ? { redirect: 'error' } : {})
+          });
+          if (!response.ok) throw await getChatApiHttpError(response);
+          const data = await response.json().catch(() => {
+            throw new Error('服务商返回的内容不是可读取的模型回复，请检查服务地址。');
+          });
+          if (data?.error) throw new Error(getModelApiErrorDetail(data).message || '服务商返回了错误。');
+
+          const candidate = data?.candidates?.[0];
+          const reply = data?.choices?.[0]?.message;
+          const text = gemini
+            ? getStreamDeltaText({ content: candidate?.content?.parts?.filter(part => !part?.thought) })
+            : getStreamDeltaText(reply) || reply?.refusal || getStreamDeltaText({ content: data?.content?.filter?.(part => part?.type === 'text') });
+          if (typeof text !== 'string' || !text.trim()) {
+            const reason = data?.promptFeedback?.blockReason || candidate?.finishReason || data?.choices?.[0]?.finish_reason;
+            throw new Error(reason ? `模型没有返回文字（${reason}）。` : '模型没有返回可显示的文字。');
+          }
+          if (!dialog.open || currentTest !== test) return;
+          status.textContent = '测试成功';
+          output.textContent = text;
+        } catch (error) {
+          if (!dialog.open || currentTest !== test) return;
+          status.textContent = '测试失败';
+          if (controller.signal.aborted) {
+            output.textContent = '等待回复超时，服务商可能已收到本次请求。';
+          } else if (error instanceof TypeError) {
+            output.textContent = '浏览器未能连接到接口。请检查服务地址、网络，或确认服务商允许从网页调用。';
+          } else {
+            const reason = error.message || '没有收到具体的失败原因。';
+            output.textContent = key ? reason.replaceAll(key, '［密钥已隐藏］').replaceAll(encodeURIComponent(key), '［密钥已隐藏］') : reason;
+          }
+        } finally {
+          clearTimeout(timeout);
+        }
+      });
+    }
+
     document.getElementById('fetch-background-models-btn').addEventListener('click', () => {
       fetchModels('background-proxy-url', 'background-api-key', 'background-model-select');
     });
@@ -775,8 +936,10 @@
     document.getElementById('add-world-book-btn').addEventListener('click', async () => {
       const name = await showCustomPrompt('创建世界书', '请输入书名');
       if (name && name.trim()) {
+        const createdAt = Date.now();
         const newBook = {
-          id: 'wb_' + Date.now(),
+          id: 'wb_' + createdAt,
+          createdAt,
           name: name.trim(),
           content: '',
           isGlobal: false,
@@ -784,33 +947,27 @@
         };
         await db.worldBooks.add(newBook);
         state.worldBooks.push(newBook);
-        renderWorldBookScreen();
         openWorldBookEditor(newBook.id);
       }
     });
 
+    let savingWorldBook = false;
     document.getElementById('save-world-book-btn').addEventListener('click', async () => {
-      if (!window.editingWorldBookId) return;
-      const book = state.worldBooks.find(wb => wb.id === window.editingWorldBookId);
-      if (!book) return;
-
+      const bookId = window.editingWorldBookId;
+      if (savingWorldBook || bookId == null) return;
 
       const newName = document.getElementById('world-book-name-input').value.trim();
       if (!newName) {
         alert('书名不能为空！');
         return;
       }
-      book.name = newName;
       const categoryId = document.getElementById('world-book-category-select').value;
-      book.categoryId = categoryId ? parseInt(categoryId) : null;
 
       // 保存全局开关状态
       const isGlobal = document.getElementById('world-book-global-switch').checked;
-      book.isGlobal = isGlobal;
 
       // 保存注入位置（无论是否全局都保存）
       const injectPosition = document.getElementById('world-book-inject-position-select').value;
-      book.injectPosition = injectPosition;
 
       const entriesContainer = document.getElementById('world-book-entries-container');
       const entryBlocks = entriesContainer.querySelectorAll('.message-editor-block');
@@ -822,6 +979,7 @@
         const isEnabled = block.querySelector('.entry-enabled-switch').checked;
         if (content) {
           newEntries.push({
+            ...(window.CharacterNetwork ? { relationshipEntryId: block.dataset.relationshipEntryId || window.CharacterNetwork.newId() } : {}),
             comment: block.querySelector('.entry-comment-input').value.trim(),
             keys: keysInput ? keysInput.split(',').map(k => k.trim()).filter(k => k) : [],
             content: content,
@@ -829,18 +987,42 @@
           });
         }
       });
-      book.content = newEntries;
-
-
-      await db.worldBooks.put(book);
+      const changes = {
+        name: newName,
+        categoryId: categoryId ? Number(categoryId) : null,
+        isGlobal,
+        injectPosition,
+        content: newEntries,
+        updatedAt: Date.now()
+      };
+      savingWorldBook = true;
+      try {
+        const saved = await db.transaction('rw', db.worldBooks, async () => {
+          const stored = await db.worldBooks.get(bookId);
+          if (!stored) return false;
+          await db.worldBooks.put({ ...stored, ...changes });
+          return true;
+        });
+        if (!saved) {
+          await showCustomAlert('保存失败', '这本世界书已被删除。');
+          return;
+        }
+      } catch (error) {
+        console.error('保存世界书失败', error);
+        await showCustomAlert('保存失败', '世界书未能保存，请重试。');
+        return;
+      } finally {
+        savingWorldBook = false;
+      }
+      const book = state.worldBooks.find(wb => wb.id === bookId);
+      if (book) Object.assign(book, changes);
+      if (window.editingWorldBookId !== bookId ||
+          !document.getElementById('world-book-editor-screen').classList.contains('active')) return;
       document.getElementById('world-book-editor-title').textContent = newName;
       window.editingWorldBookId = null;
 
 
       showScreen('world-book-screen');
-
-
-      await renderWorldBookScreen();
     });
 
     document.getElementById('chat-messages').addEventListener('click', async (e) => {

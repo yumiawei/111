@@ -161,7 +161,11 @@
     for (const iconId in state.globalSettings.appIcons) {
       const imgElement = document.getElementById(`icon-img-${iconId}`);
       if (imgElement) {
-        imgElement.src = state.globalSettings.appIcons[iconId];
+        const savedIcon = state.globalSettings.appIcons[iconId];
+        // 旧版会把 MCP 的默认图标保存在外观设置中。
+        imgElement.src = iconId === 'mcp' && savedIcon === DEFAULT_APP_ICONS.mcp
+          ? imgElement.dataset.defaultSrc
+          : savedIcon;
       }
     }
   }
@@ -199,6 +203,7 @@
       'myphone': 'Myphone',
       'draw-guess': '你画我猜',
       'char-generator': '角色生成',
+      'wechat-connect': '微信连接',
       'online-app': '联机',
       'forum': '论坛',
       'new-world': '情侣空间',
@@ -625,6 +630,7 @@
         showStatusBar: state.globalSettings.showStatusBar,
         enableMinimalChatUI: state.globalSettings.enableMinimalChatUI,
         detachStatusBar: state.globalSettings.detachStatusBar,
+        memoryDialogStyle: state.globalSettings.memoryDialogStyle === true,
         // CSS (最需要美化阅读的部分)
         globalCss: state.globalSettings.globalCss || "",
         // 字体
@@ -1053,6 +1059,7 @@
       state.globalSettings.detachStatusBar = false;
       state.globalSettings.enableMinimalChatUI = false;
       state.globalSettings.alwaysShowMusicIsland = false;
+      state.globalSettings.memoryDialogStyle = false;
 
       state.globalSettings.chatActionButtonsOrder = null;
       state.globalSettings.chatHeaderButtonsOrder = null;

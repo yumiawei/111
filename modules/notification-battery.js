@@ -108,7 +108,8 @@
 
   // 初始化系统通知
   function initSystemNotification() {
-    if (!('Notification' in window)) {
+    const native = window.EPhoneMobileNotifications;
+    if (!native && !('Notification' in window)) {
       console.warn('此浏览器不支持系统通知');
       return;
     }
@@ -116,6 +117,13 @@
     updateNotificationPermissionStatus();
     bindSystemNotificationEvents();
     loadSystemNotificationSettings(); // 🔥 修复：页面加载时恢复所有设置和子菜单显示状态
+
+    if (native) {
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) void updateNotificationPermissionStatus();
+      });
+      return;
+    }
 
     // 定时检查权限状态变化（兼容不支持 permissions.onchange 的浏览器）
     setInterval(() => {
@@ -131,7 +139,10 @@
     if (!statusEl) return;
 
     // 直接用 Notification.permission，这是最可靠的实时权限状态
-    const permission = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    const native = window.EPhoneMobileNotifications;
+    const permission = native
+      ? await native.getPermission().catch(() => 'unsupported')
+      : (typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
 
     if (permission === 'granted') {
       statusEl.textContent = '已授权';
@@ -157,6 +168,13 @@
 
   // 请求通知权限 - iOS优化版
   async function requestNotificationPermission() {
+    if (window.EPhoneMobileNotifications) {
+      const granted = await window.notificationManager.requestPermission();
+      await updateNotificationPermissionStatus();
+      if (!granted) alert('请在系统设置中为 EPhone 开启通知权限');
+      return granted;
+    }
+
     // 检测是否为iOS设备
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -279,6 +297,17 @@
 
     if (!state.globalSettings.systemNotification?.enabled) {
       console.log('[系统通知调试] 系统通知未启用');
+      return;
+    }
+
+    if (window.EPhoneMobileNotifications) {
+      const chat = state.chats[chatId];
+      if (!chat) return;
+      const appName = state.globalSettings.systemNotification.appName || 'EPhone';
+      await window.notificationManager.showNotification(options.title || appName + ' - ' + chat.name, {
+        body: messageContent,
+        data: { chatId },
+      });
       return;
     }
 
@@ -565,6 +594,11 @@
     console.log('[系统通知调试] sendTestNotification 被调用');
 
     void testPushServerNotification();
+
+    if (window.EPhoneMobileNotifications) {
+      if (!await window.notificationManager.testNotification()) alert('请先开启系统通知权限');
+      return;
+    }
 
     // 直接用 Notification.permission 检查权限（最可靠，兼容所有浏览器）
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {

@@ -941,6 +941,7 @@
       
       try {
         const response = await fetch(`${proxyUrl}/v1/models`, {
+          apiTrace: globalThis.ApiCallInspector?.step(null, '获取角色专用模型列表', { path: '模型设置 → 角色独立设置', chat, trigger: '点获取模型' }),
           method: 'GET',
           headers: {
             'Authorization': `Bearer ${apiKey}`,

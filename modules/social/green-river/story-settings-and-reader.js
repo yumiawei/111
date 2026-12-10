@@ -825,7 +825,11 @@
     button.disabled = true;
     button.textContent = '处理中…';
     try {
-      const output = await callGreenRiverModel('你是中文小说局部编辑器。严格只返回处理后的选中文字，不要解释，不要引号，不要代码围栏。', `${instruction}\n\n前文参考：${before}\n\n【待处理文字】\n${selected}\n\n后文参考：${after}`, 0.65);
+      const output = await callGreenRiverModel('你是中文小说局部编辑器。严格只返回处理后的选中文字，不要解释，不要引号，不要代码围栏。', `${instruction}\n\n前文参考：${before}\n\n【待处理文字】\n${selected}\n\n后文参考：${after}`, 0.65, undefined, globalThis.ApiCallInspector?.step(null,
+        ({ polish: '润色', deai: '去除模型腔', expand: '扩写', condense: '精简', dialogue: '改写人物对白' })[operation], {
+          path: '绿江 → 正文局部编辑', target: { id: grState.activeStoryId, type: '小说' },
+          objects: [{ id: grState.currentChapterIndex + 1, type: '章节位置' }, { name: `第 ${start + 1} 至 ${end} 字符`, type: '选中文字范围' }]
+        }));
       const replacement = String(output || '').trim().replace(/^```(?:text)?\s*/i, '').replace(/\s*```$/i, '');
       if (!replacement) throw new Error('AI未返回处理结果');
       textarea.setRangeText(replacement, start, end, 'select');

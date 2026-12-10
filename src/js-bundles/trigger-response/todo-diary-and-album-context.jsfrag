@@ -28,23 +28,26 @@
                 };
               }
               if (msg.type === 'couple_invite') {
-                const ciStatus = msg.status === 'accepted' ? '对方已接受' : msg.status === 'rejected' ? '对方已拒绝' : '等待对方确认';
+                const { user, character } = window.RemarkNames.participantNames(chat);
+                const target = character ? `向${character}` : '';
+                const ciStatus = msg.status === 'accepted' ? '已接受' : msg.status === 'rejected' ? '已拒绝' : '待确认';
                 return {
                   role: 'user',
-                  content: `${prefix}[系统提示：你向对方发送了情侣空间邀请。状态：${ciStatus}]`
+                  content: `${prefix}[系统提示：${user}${target}发送了情侣空间邀请（${ciStatus}）。]`
                 };
               }
               if (msg.type === 'couple_invite_response') return null;
               if (msg.type === 'waimai_request') return {
                 role: 'user',
-                content: `${prefix}[系统提示：你于时间戳 ${msg.timestamp} 发起了外卖代付请求，商品是“${msg.productInfo}”，金额是 ${msg.amount} 元。]`
+                content: `${prefix}[系统提示：${window.RemarkNames.participantNames(chat).user}发起了外卖代付请求，商品是“${msg.productInfo}”，金额是 ${msg.amount} 元。]`
               };
               else if (msg.type === 'gift') {
                 const itemsSummary = msg.items.map(item => `${item.name} x${item.quantity}`).join('、 ');
-                let recipientSummary = chat.isGroup ? `送给了 ${msg.recipients.map(name => getDisplayNameInGroup(chat, name)).join('、 ')}` : `送给了 ${chat.name}`;
+                const { user, character } = window.RemarkNames.participantNames(chat);
+                const recipientSummary = character ? `送给了${character}` : '送出了礼物';
                 return {
                   role: 'user',
-                  content: `${prefix}[系统提示：你 ${recipientSummary}，礼物是：${itemsSummary}]`
+                  content: `${prefix}[系统提示：${user}${recipientSummary}，礼物是：${itemsSummary}]`
                 };
               }
               if (msg.type === 'couple_invite_response') return null;
@@ -119,17 +122,19 @@
         }
       }
 
+      if (!chat.settings.isOfflineMode && narratorInstruction && !systemPrompt.includes(narratorInstruction.trim())) {
+        systemPrompt += '\n' + narratorInstruction;
+      }
+
       // 在自定义提示词处理完成后注入运行时事实，线上/线下模式都保留来源。
       systemPrompt += window.RemarkNames.buildContext(chat, filteredHistory);
-      if (chat.settings.enableNarratorMode || chat.settings.isOfflineMode) {
-        const names = window.RemarkNames.participantNames(chat);
-        systemPrompt += `\n旁白用第三人称本名（玩家：${JSON.stringify(names.user)}${chat.isGroup ? '' : `，角色：${JSON.stringify(names.character)}`}），避免用“用户”“我”“你”指代当事人。按已发生的事件准确写清谁做了什么。`;
-      }
+      systemPrompt += window.RemarkNames.narrationGuidance(chat);
       const characterTodoContext = !isPreview && !options.candidateContent
         ? window.CharacterTodos.chatContext(chat)
         : { date: '', prompt: '' };
       systemPrompt += characterTodoContext.prompt;
       systemPrompt += window.CharacterIdentity.buildContext(chat);
+      if (network) systemPrompt = await network.complete(systemPrompt, chat, { ...networkOptions, baseline: worldBookContent });
 
       // ========== 上下文图片保留上限 ==========
       // 只把最近 N 张图片发给 AI，更早的图片换成文字占位，节省 Token（聊天界面与历史记录不受影响）
@@ -158,7 +163,7 @@
 
       // ========== 识图API预处理 ==========
       // 如果配置了独立的识图API，先用识图API识别图片，再把描述文本替代图片发给主API
-      const hasVisionApi = !options.candidateContent && state.apiConfig.visionProxyUrl && state.apiConfig.visionApiKey && state.apiConfig.visionModel;
+      const hasVisionApi = !options.candidateContent && !options.wechatProfile && state.apiConfig.visionProxyUrl && state.apiConfig.visionApiKey && state.apiConfig.visionModel;
       if (hasVisionApi) {
         for (let i = 0; i < messagesPayload.length; i++) {
           const msg = messagesPayload[i];
@@ -167,6 +172,10 @@
               const imageUrl = msg.content.find(p => p.type === 'image_url')?.image_url?.url;
               const textParts = msg.content.filter(p => p.type === 'text').map(p => p.text).join(' ');
               if (imageUrl) {
+                const sourceMessage = filteredHistory[i];
+                const refersToImage = Array.isArray(sourceMessage?.content) && sourceMessage.content.some(part => part.image_url?.url === imageUrl);
+                const apiTrace = traceApi('识别聊天图片', { message: refersToImage ? sourceMessage : null,
+                  target: { id: i + 1, type: '发送给模型的消息位置' } });
                 const visionProxyUrl = state.apiConfig.visionProxyUrl;
                 const visionApiKey = state.apiConfig.visionApiKey;
                 const visionModel = state.apiConfig.visionModel;
@@ -178,7 +187,7 @@
                   const mimeTypeMatch = imageUrl.match(/^data:(.*);base64/);
                   if (mimeTypeMatch && base64Data) {
                     const vPayload = { contents: [{ parts: [{ text: visionPrompt }, { inline_data: { mime_type: mimeTypeMatch[1], data: base64Data } }] }] };
-                    const vResp = await fetch(`${visionProxyUrl}/${visionModel}:generateContent?key=${visionApiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vPayload) });
+                    const vResp = await fetch(`${visionProxyUrl}/${visionModel}:generateContent?key=${visionApiKey}`, { apiTrace, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vPayload) });
                     if (vResp.ok) {
                       const vData = await vResp.json();
                       description = getGeminiResponseText(vData) || '';
@@ -186,7 +195,7 @@
                   }
                 } else {
                   const vPayload = { model: visionModel, messages: [{ role: 'user', content: [{ type: 'text', text: visionPrompt }, { type: 'image_url', image_url: { url: imageUrl } }] }], max_tokens: 500 };
-                  const vResp = await fetch(`${visionProxyUrl}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${visionApiKey}` }, body: JSON.stringify(vPayload) });
+                  const vResp = await fetch(`${visionProxyUrl}/v1/chat/completions`, { apiTrace, method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${visionApiKey}` }, body: JSON.stringify(vPayload) });
                   if (vResp.ok) {
                     const vData = await vResp.json();
                     description = vData.choices?.[0]?.message?.content || '';
@@ -215,7 +224,7 @@
           messagesPayload = ThoughtChainManager.ensureEndsWithUser(messagesPayload);
       }
 
-      if (window.GenerationAdjustments && !options.candidateContent) {
+      if (window.GenerationAdjustments && !options.candidateContent && !options.wechatProfile) {
         generationGuidance = await window.GenerationAdjustments.prepare(chat, options);
         systemPrompt += generationGuidance.block;
       }
@@ -226,6 +235,23 @@
       let isGemini = proxyUrl === GEMINI_API_URL;
       // 信息关闭时返回空串，不增加任何短信能力提示词或专属上下文。
       if (window.SmsEngine && !chat.isGroup) systemPrompt += await window.SmsEngine.qqContext(chat);
+      if (window.ChatFiles) {
+        const fileContext = await window.ChatFiles.modelMessage(chat, filteredHistory);
+        if (!isPreview && !options.candidateContent) systemPrompt += window.ChatFiles.prompt(chat);
+        if (fileContext && window.ChatFiles.enabled(chat)) messagesPayload.unshift(fileContext);
+      }
+      if (readingContext && !systemPrompt.includes(readingContext.trim())) {
+        systemPrompt += `\n\n你们正在一起读书。${readingContext}`;
+      }
+      let cacheableSystemPrefix;
+      if (!options.candidateContent && !options.wechatProfile) {
+        const optimized = !isGemini && window.ModelPromptCache?.stableSystem(systemPrompt, model, proxyUrl, changingPromptParts);
+        if (optimized) {
+          systemPrompt = optimized.prompt;
+          cacheableSystemPrefix = optimized.stablePrefix;
+        }
+        systemPrompt = window.PromptMacros?.autoGeminiHead?.(systemPrompt, model, isGemini) ?? systemPrompt;
+      }
       let geminiConfig = options.candidateContent ? null : toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload)
 
       // 创建新的 AbortController
@@ -245,7 +271,7 @@
         : [];
       // 工具调用包含结构化增量；当前聊天流解析器只处理文本，所以 MCP 回合使用非流式请求。
       const useStream = !isGemini && !!state.globalSettings.enableApiStream && availableMcpTools.length === 0;
-      const routeObservation = !options.candidateContent ? window.ModelRouteObserver?.start(model) : null;
+      const routeObservation = !options.candidateContent && !options.wechatProfile ? window.ModelRouteObserver?.start(model) : null;
 
       // 记录API请求数据
       const requestData = {
@@ -264,7 +290,7 @@
           role: 'system',
           content: systemPrompt
         }, ...messagesPayload],
-        temperature: state.globalSettings.apiTemperature || 0.8,
+        temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
         ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
         ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
         ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
@@ -284,6 +310,18 @@
           }
         })()
       };
+
+      if (isPreview && options.wechatProfile) {
+        if (isGemini) {
+          return { provider: requestData.provider, url: geminiConfig.url,
+            headers: geminiConfig.data.headers, body: JSON.parse(geminiConfig.data.body) };
+        }
+        const parameters = ['temperature', 'top_p', 'max_tokens', 'presence_penalty', 'frequency_penalty'];
+        const body = { model, messages: requestData.messages, stream: false };
+        for (const name of parameters) if (requestData[name] !== undefined) body[name] = requestData[name];
+        return { provider: requestData.provider, url: proxyUrl + '/v1/chat/completions',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey }, body };
+      }
 
       // 回复守护只保存恢复所需元数据，不保存 API Key 或完整提示词。
       if (!isPreview && !options.candidateContent && window.ReplyTaskStore && (!window.ReplyGuardian || window.ReplyGuardian.settings().enabled)) {
@@ -347,22 +385,64 @@
         return;
       }
 
-      async function throwApiError(apiResponse) {
-        let errorMsg = `API 返回错误: ${apiResponse.status} ${apiResponse.statusText}`;
-        try {
-          const errorData = await apiResponse.json();
-          errorMsg += ` - ${errorData?.error?.message || errorData?.message || JSON.stringify(errorData)}`;
-        } catch (jsonError) {
-          errorMsg += ` - 响应内容: ${await apiResponse.text()}`;
+      function reportChatApiFailure(stage, error, startedAt, stream, apiResponse) {
+        if (error?.name === 'AbortError') return;
+        window.EPhoneConsole?.recordApiError?.({
+          stage, feature: isPreview ? '聊天候选' : '聊天', method: 'POST', model, stream,
+          endpoint: apiResponse?.url || requestData.apiUrl,
+          status: apiResponse?.status,
+          contentType: apiResponse?.headers?.get?.('content-type'),
+          durationMs: performance.now() - startedAt,
+          code: error?.code,
+          detail: error?.message || String(error)
+        }, apiResponse || error, [apiKey]);
+      }
+      async function readChatApiResponse(apiResponse, startedAt, stream, read) {
+        if (!apiResponse.ok) {
+          const error = await getChatApiHttpError(apiResponse);
+          reportChatApiFailure('http', error, startedAt, stream, apiResponse);
+          throw error;
         }
-        throw new Error(errorMsg);
+        recordReadingExcerpt();
+        try {
+          return await read();
+        } catch (error) {
+          window.ApiCallInspector?.reportChatReadError?.(apiResponse, error);
+          reportChatApiFailure(stream ? 'stream' : 'response', error, startedAt, stream, apiResponse);
+          throw error;
+        }
       }
 
       const dedicatedMcpApi = window.mcpManager && typeof window.mcpManager.getDedicatedApiConfig === 'function'
         ? window.mcpManager.getDedicatedApiConfig()
         : null;
 
+
+      let readingRequestRecorded = false;
+      function recordReadingExcerpt() {
+        if (isPreview || !readingRequest || readingRequestRecorded) return;
+        readingRequestRecorded = true;
+        window.recordReadingRequest?.(readingRequest);
+      }
+
+      function sendChatRequest(body, signal, apiTrace) {
+        const prepared = window.ModelPromptCache?.request(proxyUrl, apiKey, body, { stablePrefix: cacheableSystemPrefix }) || {
+          url: proxyUrl + '/v1/chat/completions',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+          body
+        };
+        return fetch(prepared.url, {
+          apiTrace, method: 'POST', headers: prepared.headers, body: JSON.stringify(prepared.body), signal,
+          ...(prepared.native ? { credentials: 'omit', redirect: 'error' } : {})
+        }, isPreview ? null : chat);
+      }
+
+      let toolModelCalls = 0;
       async function sendToolAwareRequest(input) {
+        const startedAt = performance.now();
+        toolModelCalls++;
+        const apiTrace = traceApi(toolModelCalls === 1 ? '生成回复（允许调用工具）'
+          : input.forceFinal ? '根据工具结果生成最终回复' : '根据工具结果继续生成回复', { taskId: replyGuardianTaskId });
         let apiResponse;
         try {
           if (isGemini) {
@@ -371,14 +451,15 @@
               forceFinal: input.forceFinal
             });
             apiResponse = await fetch(request.url, {
+              apiTrace,
               ...request.data,
               signal: input.signal
-            });
+            }, chat);
           } else {
             const reqBody = {
               model,
               messages: [{ role: 'system', content: systemPrompt }, ...input.messages],
-              temperature: state.globalSettings.apiTemperature || 0.8,
+              temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
               stream: false,
               ...(input.tools.length ? { tools: input.tools, tool_choice: input.forceFinal ? 'none' : 'auto' } : {}),
               ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
@@ -386,23 +467,15 @@
               ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
               ...(state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined ? { frequency_penalty: state.globalSettings.apiFrequencyPenalty } : {})
             };
-            apiResponse = await fetch(`${proxyUrl}/v1/chat/completions`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
-              },
-              body: JSON.stringify(reqBody),
-              signal: input.signal
-            });
+            apiResponse = await sendChatRequest(reqBody, input.signal, apiTrace);
           }
         } catch (networkError) {
+          reportChatApiFailure('network', networkError, startedAt, false);
           if (networkError.name === 'AbortError') throw networkError;
           throw new Error(`网络请求失败: ${networkError.message}`);
         }
         response = apiResponse;
-        if (!apiResponse.ok) await throwApiError(apiResponse);
-        const data = await apiResponse.json();
+        const data = await readChatApiResponse(apiResponse, startedAt, false, () => apiResponse.json());
         routeObservation?.observe(data);
         responsePayload = data;
 
@@ -421,6 +494,15 @@
           };
         }
 
+        if (data?.type === 'message' && Array.isArray(data.content)) {
+          return {
+            text: data.content.filter(part => part.type === 'text').map(part => part.text).join(''),
+            assistantMessage: { role: 'assistant', content: data.content },
+            toolCalls: data.content.filter(part => part.type === 'tool_use').map(part => ({
+              id: part.id, name: part.name, arguments: part.input
+            }))
+          };
+        }
         const message = data?.choices?.[0]?.message || {};
         return {
           text: typeof message.content === 'string' ? message.content : '',
@@ -491,6 +573,8 @@
           ...(dedicatedMcpApi ? { toolSend: sendDedicatedMcpRequest, finalSend: sendToolAwareRequest } : {})
         });
       } else {
+        const startedAt = performance.now();
+        const apiTrace = traceApi(replyAction, { taskId: replyGuardianTaskId });
         try {
           let reqBody = {
               model: model,
@@ -498,7 +582,7 @@
                   role: 'system',
                   content: systemPrompt
               }, ...messagesPayload],
-              temperature: state.globalSettings.apiTemperature || 0.8,
+              temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
               stream: useStream,
               ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
               ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
@@ -507,34 +591,29 @@
           };
           response = isGemini ?
             await fetch(geminiConfig.url, {
+              apiTrace,
               ...geminiConfig.data,
               signal: requestController.signal
-            }) :
-            await fetch(`${proxyUrl}/v1/chat/completions`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
-              },
-              body: JSON.stringify(reqBody),
-              signal: requestController.signal
-            });
+            }, isPreview ? null : chat) :
+            await sendChatRequest(reqBody, requestController.signal, apiTrace);
         } catch (networkError) {
+          reportChatApiFailure('network', networkError, startedAt, useStream);
           if (networkError.name === 'AbortError') throw networkError;
           throw new Error(`网络请求失败: ${networkError.message}`);
         }
-        if (!response.ok) await throwApiError(response);
-        if (useStream) {
-          aiResponseContent = await readOpenAiStreamResponse(response, streamedText => {
-            updateTemporaryStreamMessage(streamedText);
-          }, chunk => routeObservation?.observe(chunk));
-          responsePayload = { stream: true, content: aiResponseContent };
-        } else {
+        aiResponseContent = await readChatApiResponse(response, startedAt, useStream, async () => {
+          if (useStream) {
+            const text = await readOpenAiStreamResponse(response, streamedText => {
+              updateTemporaryStreamMessage(streamedText);
+            }, chunk => routeObservation?.observe(chunk));
+            responsePayload = { stream: true, content: text };
+            return text;
+          }
           const data = await response.json();
           routeObservation?.observe(data);
-          aiResponseContent = getGeminiResponseText(data);
           responsePayload = data;
-        }
+          return getGeminiResponseText(data);
+        });
       }
 
       if (isPreview) return aiResponseContent;
@@ -580,7 +659,8 @@
       lastRawAiResponse = aiResponseContent;
       lastResponseTimestamps = [];
       chat.history = chat.history.filter(msg => !msg.isTemporary);
-      const parsedMessages = parseAiResponse(aiResponseContent);
+      const groupReply = chat.isGroup && !options.candidateContent ? parseGroupChatReply(aiResponseContent, chat) : null;
+      const parsedMessages = groupReply ? groupReply.messages : parseAiResponse(aiResponseContent);
       const messagesArray = parsedMessages.filter(message => message?.type !== 'character_todo');
       if (replyGuardianTaskId && window.ReplyTaskStore) {
         window.ReplyTaskStore.setStage(replyGuardianTaskId, 'applying', '正在写入聊天').catch(() => {});
@@ -653,12 +733,12 @@
 
 
       const lastUserMessage = chat.history.filter(m => m.role === 'user' && !m.isHidden).pop();
+      const firstTextResponse = messagesArray.find(msg => msg?.type === 'text' && !groupReply?.pending.has(msg));
       if (lastUserMessage &&
         Array.isArray(lastUserMessage.content) &&
         lastUserMessage.content[0]?.type === 'image_url' &&
-        !lastUserMessage.imageProcessed) {
-
-        const firstTextResponse = messagesArray.find(msg => msg.type === 'text');
+        !lastUserMessage.imageProcessed &&
+        (!groupReply?.pending.size || firstTextResponse)) {
         let description;
         if (firstTextResponse && (firstTextResponse.content || firstTextResponse.message)) {
           description = String(firstTextResponse.content || firstTextResponse.message).trim();
@@ -689,12 +769,19 @@
       isViewingThisChat = document.getElementById('chat-interface-screen').classList.contains('active') && state.activeChatId === chatId;
       let callHasBeenHandled = false;
       let messageTimestamp = Date.now();
-      let newMessagesToRender = [];
+      if (groupReply) messageTimestamp = Math.max(messageTimestamp, (Number(chat.history.at(-1)?.timestamp) || 0) + 1);
+      const groupReplyRound = messageTimestamp;
+      let committedMessageCount = 0;
       let notificationShown = false;
       /** 用于兜底：从本轮的 thought_chain 中取第一个出现的群成员本名，缺 name 时优先用其补全 */
       let lastThoughtChainName = null;
 
       for (const msgData of consolidatedMessages) {
+        if (!msgData || typeof msgData !== 'object') {
+          console.warn('收到了格式不规范的AI指令，已跳过:', msgData);
+          continue;
+        }
+        if (window.ChatFiles?.isAction(msgData) && !window.ChatFiles.enabled(chat)) continue;
         if (msgData.type === 'thought_chain') {
           if (chat.isGroup && msgData.character_thoughts && typeof msgData.character_thoughts === 'object') {
             const firstKey = Object.keys(msgData.character_thoughts)[0];
@@ -702,16 +789,32 @@
           }
           continue; // 直接跳过，不执行任何保存操作
         }
-        if (chat.settings.enableTts !== false && msgData.type === 'text' && typeof msgData.content === 'string' && msgData.content.trim().startsWith('[V]')) {
+        if (groupReply?.pending.has(msgData)) {
+          const pendingMessage = {
+            role: 'system',
+            type: 'pending_group_reply',
+            content: '待确认发言',
+            isExcluded: true,
+            timestamp: messageTimestamp++,
+            pendingGroupReply: {
+              text: msgData.content,
+              name: msgData.name,
+              round: groupReplyRound,
+              canRetry: groupReply.retryAction === msgData,
+              taskId: groupReply.retryAction ? replyGuardianTaskId : null
+            }
+          };
+          chat.history.push(pendingMessage);
+          lastResponseTimestamps.push(pendingMessage.timestamp);
+          if (isViewingThisChat) await appendMessage(pendingMessage, chat);
+          continue;
+        }
+        if (!(groupReply && msgData.recoveredGroupText) && chat.settings.enableTts !== false && msgData.type === 'text' && typeof msgData.content === 'string' && msgData.content.trim().startsWith('[V]')) {
           msgData.type = 'voice_message';
           msgData.content = msgData.content.replace('[V]', '').trim();
         }
         if (chat.isGroup && !msgData.actorId && msgData.name && msgData.name === chat.name) {
           console.error(`AI幻觉已被拦截！试图使用群名 ("${chat.name}") 作为角色名。消息内容:`, msgData);
-          continue;
-        }
-        if (!msgData || typeof msgData !== 'object') {
-          console.warn("收到了格式不规范的AI指令，已跳过:", msgData);
           continue;
         }
         if (!msgData.type) {
@@ -737,7 +840,7 @@
           } else {
             const aiMessage = {
               role: 'assistant',
-              content: '对方拒绝了你的视频通话请求。',
+              content: window.RemarkNames.callDeclined(chat, '视频'),
               timestamp: Date.now()
             };
             chat.history.push(aiMessage);
@@ -749,24 +852,7 @@
           break;
         }
 
-        if (msgData.type === 'voice_call_response') {
-          voiceCallState.isAwaitingResponse = false;
-          if (msgData.decision === 'accept') {
-            startVoiceCall();
-          } else {
-            const aiMessage = {
-              role: 'assistant',
-              content: '对方拒绝了你的语音通话请求。',
-              timestamp: Date.now()
-            };
-            chat.history.push(aiMessage);
-            await db.chats.put(chat);
-            showScreen('chat-interface-screen');
-            renderChatInterface(chatId);
-          }
-          callHasBeenHandled = true;
-          break;
-        }
+        if (msgData.type === 'voice_call_response' || msgData.type === 'group_voice_response') continue;
 
         if (msgData.type === 'group_call_response') {
           if (!await window.CharacterIdentity.prepare(chat, msgData, isViewingThisChat)) continue;
@@ -833,6 +919,15 @@
         }
 
         switch (msgData.type) {
+          case 'send_file':
+          case 'edit_file':
+            aiMessage = await window.ChatFiles?.createAssistantFile(chat, msgData, baseMessage, filteredHistory);
+            if (!aiMessage || !await window.ChatFiles.storeAssistantFile(chat, aiMessage)) {
+              lastResponseTimestamps.pop();
+              if (options.candidateContent) throw new Error('候选中的文件未能生成，原回复已保留。');
+              continue;
+            }
+            break;
           case 'add_todo': {
             if (!chat.settings.enableTodoList) continue;
 
@@ -872,15 +967,19 @@
             }
             break;
           }
-          case 'narration':
+          case 'narration': {
+            const content = window.RemarkNames.generatedNarration(chat, msgData.content);
+            if (!content) continue;
             aiMessage = {
               role: 'system', // 强制设为 system 角色以便居中显示
               type: 'narration',
-              content: msgData.content,
+              content,
+              ...(!chat.isGroup && /\{\{\s*user\s*\}\}/i.test(msgData.content) ? { narrationTemplate: msgData.content } : {}),
               senderName: '旁白',
               timestamp: messageTimestamp++ // 【修复】这里必须用 messageTimestamp
             };
             break;
+          }
           case 'synth_music':
 
             if (!chat.settings.enableSynthMusic) {

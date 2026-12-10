@@ -2,7 +2,7 @@
 // init-event-bindingsB.js
 // 事件绑定B：init() 函数中段
 // 从 init-and-state.js 约 6032~10163 行拆分
-// 包含：记忆库功能（存档保存/加载/删除/重命名）、
+// 包含：记忆库功能（存档保存/预览/加载/删除）、
 //       API调用历史查看功能、聊天设置保存逻辑、
 //       群成员设置编辑、头像框选择、贴纸面板、
 //       QQ空间动态/相册/评论、收藏夹、红包投票、
@@ -32,6 +32,138 @@ window.initEventBindingsB = function(state, db) {
     };
 
     // ==================== 记忆库功能 ====================
+
+    async function updateMemoryArchives(chat, changeArchives) {
+      let archives;
+      const updated = await db.chats.where(':id').equals(chat.id).modify(record => {
+        archives = changeArchives(record.memoryArchives || []);
+        record.memoryArchives = archives;
+      });
+      if (!updated) throw new Error('找不到当前聊天');
+
+      chat.memoryArchives = archives;
+      if (state.activeChatId === chat.id) renderMemoryArchiveList();
+    }
+
+    function sortedMemoryArchives(chat) {
+      return [...(chat.memoryArchives || [])].sort((a, b) => b.timestamp - a.timestamp);
+    }
+
+    function formatArchiveTime(timestamp) {
+      if (timestamp == null || timestamp === '') return '';
+      const date = new Date(timestamp);
+      if (!Number.isFinite(date.getTime())) return '';
+      const pad = value => String(value).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function renderMemoryArchiveInfo(archive) {
+      return `
+        <span class="memory-archive-info">
+          <span class="memory-archive-name">${escapeHTML(archive.name)}</span>
+          <span class="memory-archive-date">${formatArchiveTime(archive.timestamp)}</span>
+        </span>
+      `;
+    }
+
+    function removeMemoryArchives(chat, archiveIds) {
+      const ids = new Set(archiveIds);
+      return updateMemoryArchives(chat, archives => archives.filter(archive => !ids.has(archive.id)));
+    }
+
+    const batchDeleteArchivesBtn = document.getElementById('batch-delete-memory-archives-btn');
+    batchDeleteArchivesBtn.addEventListener('click', () => {
+      const chat = state.chats[state.activeChatId];
+      if (!chat) return;
+      const archives = sortedMemoryArchives(chat);
+      if (!archives.length) return;
+
+      const dialog = document.getElementById('memory-archive-delete-dialog');
+      const selection = document.getElementById('memory-archive-delete-selection');
+      const list = document.getElementById('memory-archive-delete-list');
+      const selectAll = document.getElementById('memory-archive-select-all');
+      const count = document.getElementById('memory-archive-selection-count');
+      const confirmation = document.getElementById('memory-archive-delete-confirmation');
+      const errorMessage = document.getElementById('memory-archive-delete-error');
+      const cancel = document.getElementById('memory-archive-delete-cancel');
+      const submit = document.getElementById('memory-archive-delete-submit');
+      const archiveIds = archives.map(archive => archive.id);
+      let selectedIds = [];
+
+      list.innerHTML = archives.map(archive => `
+        <label class="memory-archive-select-row">
+          <input type="checkbox">
+          ${renderMemoryArchiveInfo(archive)}
+        </label>
+      `).join('');
+      const checkboxes = Array.from(list.querySelectorAll('input'));
+
+      function updateSelection() {
+        selectedIds = archiveIds.filter((_, index) => checkboxes[index].checked);
+        const selectedCount = selectedIds.length;
+        selectAll.checked = selectedCount === archiveIds.length;
+        selectAll.indeterminate = selectedCount > 0 && !selectAll.checked;
+        count.textContent = `已选 ${selectedCount} 项`;
+        submit.disabled = selectedCount === 0;
+      }
+
+      function showSelection() {
+        confirmation.hidden = true;
+        errorMessage.hidden = true;
+        selection.hidden = false;
+        cancel.textContent = '取消';
+        submit.textContent = '删除所选';
+        updateSelection();
+      }
+
+      list.onchange = updateSelection;
+      selectAll.onchange = () => {
+        checkboxes.forEach(checkbox => { checkbox.checked = selectAll.checked; });
+        updateSelection();
+      };
+      cancel.onclick = () => {
+        if (selection.hidden) showSelection();
+        else dialog.close();
+      };
+      dialog.oncancel = event => {
+        if (selection.hidden) {
+          event.preventDefault();
+          if (!cancel.disabled) showSelection();
+        }
+      };
+      submit.onclick = async () => {
+        if (!selectedIds.length) return;
+        if (!selection.hidden) {
+          const scope = selectedIds.length === archiveIds.length ? '全部' : '所选的';
+          confirmation.textContent = `确定删除当前聊天中${scope} ${selectedIds.length} 份存档？删除后无法恢复。`;
+          selection.hidden = true;
+          confirmation.hidden = false;
+          cancel.textContent = '返回';
+          submit.textContent = '确认删除';
+          cancel.focus();
+          return;
+        }
+
+        cancel.disabled = submit.disabled = true;
+        errorMessage.hidden = true;
+        try {
+          await removeMemoryArchives(chat, selectedIds);
+          dialog.close();
+          if (batchDeleteArchivesBtn.hidden) document.getElementById('save-memory-archive-btn').focus();
+          showToast(`已删除 ${selectedIds.length} 份存档`, 'success');
+        } catch (error) {
+          console.error('批量删除记忆存档失败:', error);
+          errorMessage.textContent = '删除失败，请重试。';
+          errorMessage.hidden = false;
+        } finally {
+          cancel.disabled = submit.disabled = false;
+        }
+      };
+
+      showSelection();
+      dialog.showModal();
+      list.scrollTop = 0;
+    });
 
     // 保存记忆存档
     document.getElementById('save-memory-archive-btn').addEventListener('click', async () => {
@@ -75,6 +207,7 @@ window.initEventBindingsB = function(state, db) {
 
               // 长期记忆
               maxMemory: chat.settings.maxMemory,
+              shortTermMemorySwitch: window.ShortTermMemory.config(chat),
               linkedMemoryCount: chat.settings.linkedMemoryCount,
               linkedMemoryChatIds: [...(chat.settings.linkedMemoryChatIds || [])],
               enableAutoMemory: chat.settings.enableAutoMemory,
@@ -125,9 +258,12 @@ window.initEventBindingsB = function(state, db) {
               timeZone: chat.settings.timeZone,
               characterTimeZone: chat.settings.characterTimeZone,
               enableBackgroundActivity: chat.settings.enableBackgroundActivity,
+              backgroundQzoneOnly: chat.settings.backgroundQzoneOnly ?? null,
               actionCooldownMinutes: chat.settings.actionCooldownMinutes,
               enableTodoList: chat.settings.enableTodoList,
               isOfflineMode: chat.settings.isOfflineMode,
+              injectLatestThought: !!chat.settings.injectLatestThought,
+              thoughtInjectionRounds: getThoughtInjectionRounds(chat.settings.thoughtInjectionRounds),
               weather: chat.settings.weather ? JSON.parse(JSON.stringify(chat.settings.weather)) : null,
               enableSynthMusic: chat.settings.enableSynthMusic,
               enableNarratorMode: chat.settings.enableNarratorMode,
@@ -136,6 +272,8 @@ window.initEventBindingsB = function(state, db) {
             },
 
             // 角色状态
+            thoughtsHistory: JSON.parse(JSON.stringify(chat.thoughtsHistory || [])),
+            thoughtInjectionAfter: chat.thoughtInjectionAfter ?? null,
             heartfeltVoice: chat.heartfeltVoice,
             randomJottings: chat.randomJottings,
             customThoughts: chat.customThoughts ? JSON.parse(JSON.stringify(chat.customThoughts)) : {},
@@ -143,19 +281,7 @@ window.initEventBindingsB = function(state, db) {
           }
         };
 
-        // 初始化存档数组
-        if (!chat.memoryArchives) {
-          chat.memoryArchives = [];
-        }
-
-        // 添加存档
-        chat.memoryArchives.push(archive);
-
-        // 保存到数据库
-        await db.chats.put(chat);
-
-        // 刷新存档列表
-        renderMemoryArchiveList();
+        await updateMemoryArchives(chat, archives => [...archives, archive]);
 
         await showCustomAlert('保存成功', `存档"${archiveName}"已保存！`);
       } catch (error) {
@@ -164,52 +290,206 @@ window.initEventBindingsB = function(state, db) {
       }
     });
 
+    const archivePreview = document.getElementById('memory-archive-preview-dialog');
+    const archivePreviewBody = document.getElementById('memory-archive-preview-body');
+    const archivePreviewSettings = document.getElementById('memory-archive-preview-settings');
+    const archivePreviewMemories = document.getElementById('memory-archive-preview-memories');
+    const archivePreviewHistory = document.getElementById('memory-archive-preview-history');
+    const archivePreviewPagination = document.getElementById('memory-archive-preview-pagination');
+
+    function archivePreviewImage(source, alt) {
+      if (typeof source !== 'string' || !source.trim()) return null;
+      let url;
+      try { url = new URL(source, document.baseURI); } catch (_) { return null; }
+      if (!['https:', 'http:'].includes(url.protocol) &&
+          !/^data:image\/(?:png|jpe?g|gif|webp|avif|bmp);base64,/i.test(source)) return null;
+      const image = document.createElement('img');
+      image.alt = alt;
+      image.loading = 'lazy';
+      image.referrerPolicy = 'no-referrer';
+      image.src = url.href;
+      return image;
+    }
+
+    function renderArchiveFields(details, fields, emptyText) {
+      const rows = document.createDocumentFragment();
+      for (const [label, value] of fields) {
+        if (value == null || value === '') continue;
+        const row = document.createElement('div');
+        const term = document.createElement('dt');
+        const description = document.createElement('dd');
+        term.textContent = label;
+        if (value instanceof Node) description.append(value);
+        else description.textContent = value;
+        row.append(term, description);
+        rows.append(row);
+      }
+      const list = details.querySelector('dl');
+      list.replaceChildren(rows);
+      list.hidden = !list.childElementCount;
+      const empty = details.querySelector('p');
+      empty.textContent = emptyText;
+      empty.hidden = !list.hidden;
+    }
+
+    function openArchivePreview(archive) {
+      if (archivePreview.open) return;
+      const data = archive.data ?? {};
+      const settings = data.settings ?? {};
+      const messages = Array.isArray(data.history) ? data.history : [];
+      const title = document.getElementById('memory-archive-preview-title');
+      title.textContent = archive.name || '存档预览';
+      document.getElementById('memory-archive-preview-date').textContent = formatArchiveTime(archive.timestamp);
+
+      archivePreviewSettings.open = archivePreviewMemories.open = false;
+      const presetId = settings.offlinePresetId;
+      const presetName = state.presets?.find(preset => preset.id === presetId)?.name;
+      const worldBooks = Array.isArray(settings.linkedWorldBookIds) ? settings.linkedWorldBookIds.map(id =>
+        state.worldBooks?.find(book => book.id === id)?.name || id).join('、') : '';
+      const voiceProvider = { minimax: 'MiniMax', elevenlabs: 'ElevenLabs', fish: 'Fish Audio' }[settings.ttsProvider] || settings.ttsProvider;
+      const voiceId = { minimax: settings.minimaxVoiceId, elevenlabs: settings.elevenlabsVoiceId, fish: settings.fishVoiceId }[settings.ttsProvider || 'minimax'];
+      renderArchiveFields(archivePreviewSettings, [
+        ['我的昵称', settings.myNickname],
+        ['我的人设', settings.myPersona],
+        ['角色人设', settings.aiPersona],
+        ['我的头像', archivePreviewImage(settings.myAvatar, '我的头像')],
+        ['角色头像', archivePreviewImage(settings.aiAvatar, '角色头像')],
+        ['离线预设', presetName || presetId],
+        ['关联世界书', worldBooks],
+        ['语音', settings.enableTts == null ? null : settings.enableTts ? '开启' : '关闭'],
+        ['语音服务', voiceProvider],
+        ['音色 ID', voiceId],
+        ['语音语言', settings.ttsLanguage],
+        ['时区', settings.timeZone],
+        ['角色时区', settings.characterTimeZone],
+        ['聊天字号', settings.fontSize],
+        ['自定义 CSS', settings.customCss]
+      ], '此存档没有已保存的设置。');
+
+      const memoryText = entries => Array.isArray(entries) ? entries.map(entry =>
+        typeof entry === 'string' ? entry : entry?.content || entry?.text || '').filter(Boolean).join('\n\n') : '';
+      const structuredText = entries => Object.entries(entries ?? {}).map(([key, value]) => `${key} ${value}`).join('\n');
+      const structuredFields = (structured = {}) => [
+        ['偏好', structuredText(structured.facts)],
+        ['事件', structuredText(structured.events)],
+        ['决定', memoryText(structured.decisions)],
+        ['计划', memoryText(structured.plans)],
+        ['关系', structured.relationship],
+        ['情绪', memoryText(structured.emotions)],
+        ...Object.entries(structured._custom ?? {}).map(([key, entries]) =>
+          [structured._customCategories?.[key]?.name || key, memoryText(entries)])
+      ];
+      const memberMemories = Object.values(data.groupMemory?.members ?? {}).flatMap(member => [
+        ['长期记忆', memoryText(member.longTermMemory)],
+        ['向量记忆', memoryText(member.variableMemory?.fragments)],
+        ...structuredFields(member.structuredMemory ?? {})
+      ].map(([label, value]) => [`${member.name || '群成员'} · ${label}`, value]));
+      renderArchiveFields(archivePreviewMemories, [
+        ['长期记忆', memoryText(data.longTermMemory)],
+        ['普通记忆', memoryText(data.normalMemory?.entries)],
+        ['变量记忆', memoryText(data.variableMemory?.fragments)],
+        ['向量记忆', memoryText(data.vectorMemory?.fragments)],
+        ...structuredFields(data.structuredMemory ?? {}),
+        ...memberMemories
+      ], '此存档没有已保存的记忆。');
+
+      const pageSize = 40;
+      const lastPage = Math.max(0, Math.ceil(messages.length / pageSize) - 1);
+      let page = lastPage;
+      const earlier = archivePreviewPagination.querySelector('[data-step="-1"]');
+      const later = archivePreviewPagination.querySelector('[data-step="1"]');
+      const pagePosition = archivePreviewPagination.querySelector('span');
+      const renderPage = () => {
+        const start = page * pageSize;
+        const end = Math.min(start + pageSize, messages.length);
+        archivePreviewPagination.hidden = lastPage === 0;
+        earlier.disabled = page === 0;
+        later.disabled = page === lastPage;
+        pagePosition.textContent = `${start + 1}–${end} / ${messages.length} 条`;
+        const rows = messages.slice(start, end).map(message => {
+          const row = document.createElement('li');
+          if (!message) {
+            row.textContent = '消息内容不可用';
+            return row;
+          }
+          const header = document.createElement('header');
+          const sender = document.createElement('span');
+          sender.textContent = message.role === 'user' ? (settings.myNickname || '我') :
+            message.senderName || (message.role === 'system' ? '系统' : '角色');
+          const time = document.createElement('time');
+          time.textContent = formatArchiveTime(message.timestamp);
+          header.append(sender, time);
+          const content = document.createElement('p');
+          const parts = Array.isArray(message.content) ? message.content : [];
+          const sticker = message.type === 'sticker';
+          const imageUrl = sticker ? message.content : (message.imageUrl || parts.find(part => part?.type === 'image_url')?.image_url?.url);
+          const image = archivePreviewImage(imageUrl, sticker ? '表情' : '聊天图片');
+          const caption = parts.filter(part => part?.type === 'text').map(part => part.text).join('\n');
+          content.textContent = sticker ? `[表情] ${message.meaning || ''}`.trim() :
+            caption || window.MemoryExtractionSupport.content(message) || '消息内容不可用';
+          row.append(header, content);
+          if (image) row.append(image);
+          return row;
+        });
+        if (!rows.length) {
+          const empty = document.createElement('li');
+          empty.textContent = '此存档没有聊天记录。';
+          rows.push(empty);
+        }
+        archivePreviewHistory.replaceChildren(...rows);
+      };
+      archivePreviewPagination.onclick = event => {
+        const step = Number(event.target.dataset.step);
+        if (!step || page + step < 0 || page + step > lastPage) return;
+        page += step;
+        renderPage();
+        if (event.target.disabled) (step < 0 ? later : earlier).focus({ preventScroll: true });
+      };
+      renderPage();
+      archivePreview.showModal();
+      archivePreviewBody.scrollTop = 0;
+    }
+
+    archivePreview.addEventListener('close', () => {
+      if (archivePreview.open) return;
+      archivePreviewSettings.querySelector('dl').replaceChildren();
+      archivePreviewMemories.querySelector('dl').replaceChildren();
+      archivePreviewHistory.replaceChildren();
+      archivePreviewPagination.onclick = null;
+    });
+
     // 渲染记忆存档列表
     function renderMemoryArchiveList() {
       if (!state.activeChatId) return;
       const chat = state.chats[state.activeChatId];
       const listContainer = document.getElementById('memory-archive-list');
 
-      if (!chat.memoryArchives || chat.memoryArchives.length === 0) {
+      const archives = sortedMemoryArchives(chat);
+      batchDeleteArchivesBtn.hidden = archives.length === 0;
+      if (!archives.length) {
         listContainer.innerHTML = '<div style="text-align: center; color: var(--text-secondary); padding: 20px;">暂无存档</div>';
         return;
       }
 
-      // 按时间倒序排列
-      const archives = [...chat.memoryArchives].sort((a, b) => b.timestamp - a.timestamp);
-
-      listContainer.innerHTML = archives.map(archive => {
-        const date = new Date(archive.timestamp);
-        const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-
-        return `
+      listContainer.innerHTML = archives.map(archive => `
           <div class="memory-archive-item">
-            <div class="memory-archive-info">
-              <div class="memory-archive-name">${escapeHTML(archive.name)}</div>
-              <div class="memory-archive-date">${dateStr}</div>
-            </div>
+            <button type="button" class="memory-archive-preview-trigger" aria-haspopup="dialog" aria-controls="memory-archive-preview-dialog">
+              ${renderMemoryArchiveInfo(archive)}
+            </button>
             <div class="memory-archive-actions">
-              <button class="memory-archive-btn load" data-archive-id="${archive.id}">读档</button>
-              <button class="memory-archive-btn delete" data-archive-id="${archive.id}">删除</button>
+              <button type="button" class="memory-archive-btn load">读档</button>
+              <button type="button" class="memory-archive-btn delete">删除</button>
             </div>
           </div>
-        `;
-      }).join('');
+      `).join('');
 
-      // 绑定读档按钮事件
-      listContainer.querySelectorAll('.memory-archive-btn.load').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          const archiveId = parseInt(btn.dataset.archiveId);
-          await loadMemoryArchive(archiveId);
-        });
-      });
-
-      // 绑定删除按钮事件
-      listContainer.querySelectorAll('.memory-archive-btn.delete').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          const archiveId = parseInt(btn.dataset.archiveId);
-          await deleteMemoryArchive(archiveId);
-        });
+      listContainer.querySelectorAll('.memory-archive-item').forEach((row, index) => {
+        const archive = archives[index];
+        const preview = row.querySelector('.memory-archive-preview-trigger');
+        preview.setAttribute('aria-label', `预览存档 ${archive.name}`);
+        preview.onclick = () => openArchivePreview(archive);
+        row.querySelector('.load').onclick = () => loadMemoryArchive(archive.id);
+        row.querySelector('.delete').onclick = () => deleteMemoryArchive(archive.id);
       });
     }
 
@@ -224,9 +504,10 @@ window.initEventBindingsB = function(state, db) {
         return;
       }
 
+      const includesThoughtHistory = !chat.isGroup && Array.isArray(archive.data.thoughtsHistory);
       const confirmed = await showCustomConfirm(
         '读取存档',
-        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录和所有设置将被完全覆盖！`,
+        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录和所有设置将被覆盖。${includesThoughtHistory ? '当前心声历史也会被存档中的心声历史覆盖。' : ''}`,
         { confirmButtonClass: 'btn-danger' }
       );
 
@@ -269,12 +550,14 @@ window.initEventBindingsB = function(state, db) {
         for (const key of ['groupMemoryMode', 'groupMemoryAllowLinks', 'groupMemoryNpcIds']) {
           if (Object.prototype.hasOwnProperty.call(savedSettings, key)) chat.settings[key] = JSON.parse(JSON.stringify(savedSettings[key] ?? null));
         }
-        chat.settings.aiPersona = savedSettings.aiPersona;
+        if (!chat.isGroup && window.CharacterNetwork) window.CharacterNetwork.setPersona(chat.settings, savedSettings.aiPersona);
+        else chat.settings.aiPersona = savedSettings.aiPersona;
         chat.settings.aiAvatar = savedSettings.aiAvatar;
         chat.settings.myPersona = savedSettings.myPersona;
         chat.settings.myAvatar = savedSettings.myAvatar;
         chat.settings.myNickname = savedSettings.myNickname;
         chat.settings.maxMemory = savedSettings.maxMemory;
+        chat.settings.shortTermMemorySwitch = window.ShortTermMemory.config({ settings: savedSettings });
         chat.settings.linkedMemoryCount = savedSettings.linkedMemoryCount;
         chat.settings.linkedMemoryChatIds = [...(savedSettings.linkedMemoryChatIds || [])];
         chat.settings.enableAutoMemory = savedSettings.enableAutoMemory;
@@ -303,9 +586,14 @@ window.initEventBindingsB = function(state, db) {
         chat.settings.timeZone = savedSettings.timeZone;
         if (Object.prototype.hasOwnProperty.call(savedSettings, 'characterTimeZone')) chat.settings.characterTimeZone = savedSettings.characterTimeZone;
         chat.settings.enableBackgroundActivity = savedSettings.enableBackgroundActivity;
+        if (Object.prototype.hasOwnProperty.call(savedSettings, 'backgroundQzoneOnly')) chat.settings.backgroundQzoneOnly = savedSettings.backgroundQzoneOnly;
         chat.settings.actionCooldownMinutes = savedSettings.actionCooldownMinutes;
         chat.settings.enableTodoList = savedSettings.enableTodoList;
         chat.settings.isOfflineMode = savedSettings.isOfflineMode;
+        if (Object.hasOwn(savedSettings, 'injectLatestThought')) chat.settings.injectLatestThought = !!savedSettings.injectLatestThought;
+        if (Object.hasOwn(savedSettings, 'thoughtInjectionRounds')) {
+          chat.settings.thoughtInjectionRounds = getThoughtInjectionRounds(savedSettings.thoughtInjectionRounds);
+        }
         chat.settings.weather = savedSettings.weather ? JSON.parse(JSON.stringify(savedSettings.weather)) : null;
         chat.settings.enableSynthMusic = savedSettings.enableSynthMusic;
         chat.settings.enableNarratorMode = savedSettings.enableNarratorMode;
@@ -313,9 +601,16 @@ window.initEventBindingsB = function(state, db) {
         chat.settings.lyricsPosition = savedSettings.lyricsPosition ? JSON.parse(JSON.stringify(savedSettings.lyricsPosition)) : null;
 
         // 恢复角色状态
-        chat.heartfeltVoice = archive.data.heartfeltVoice;
-        chat.randomJottings = archive.data.randomJottings;
-        chat.customThoughts = archive.data.customThoughts ? JSON.parse(JSON.stringify(archive.data.customThoughts)) : {};
+        setCurrentThought(chat, archive.data);
+        if (!chat.isGroup) {
+          if (includesThoughtHistory) {
+            chat.thoughtsHistory = JSON.parse(JSON.stringify(archive.data.thoughtsHistory));
+            chat.thoughtInjectionAfter = archive.data.thoughtInjectionAfter ?? null;
+          } else {
+            restartThoughtInjection(chat);
+            if (hasThoughtText(chat)) appendThoughtSnapshot(chat);
+          }
+        }
         chat.status = archive.data.status ? JSON.parse(JSON.stringify(archive.data.status)) : null;
 
         // 保存到数据库
@@ -354,23 +649,15 @@ window.initEventBindingsB = function(state, db) {
 
       const confirmed = await showCustomConfirm(
         '删除存档',
-        `确定要删除存档"${archive.name}"吗？\n\n此操作无法撤销！`,
+        `确定要删除存档"${escapeHTML(archive.name)}"吗？\n\n此操作无法撤销！`,
         { confirmButtonClass: 'btn-danger' }
       );
 
       if (!confirmed) return;
 
       try {
-        // 从数组中移除
-        chat.memoryArchives = chat.memoryArchives.filter(a => a.id !== archiveId);
-
-        // 保存到数据库
-        await db.chats.put(chat);
-
-        // 刷新列表
-        renderMemoryArchiveList();
-
-        await showCustomAlert('删除成功', `存档"${archive.name}"已删除！`);
+        await removeMemoryArchives(chat, [archiveId]);
+        await showCustomAlert('删除成功', `存档"${escapeHTML(archive.name)}"已删除！`);
       } catch (error) {
         console.error('删除记忆存档失败:', error);
         await showCustomAlert('删除失败', '删除记忆存档时出错，请重试。');
@@ -381,13 +668,78 @@ window.initEventBindingsB = function(state, db) {
 
     // ==================== API调用历史查看功能 ====================
 
+    const apiHistoryModal = document.getElementById('api-history-modal');
+    const latestApiCallSwitch = document.getElementById('record-latest-api-call');
+    const latestApiCallSection = document.getElementById('latest-api-call');
+    const latestApiCallStatus = document.getElementById('latest-api-call-status');
+    const latestApiCallRequest = document.getElementById('latest-api-call-request');
+    const latestApiCallResponse = document.getElementById('latest-api-call-response');
+    const latestApiCallExport = document.getElementById('latest-api-call-export');
+    const apiInspector = globalThis.ApiCallInspector;
+
+    latestApiCallSwitch.addEventListener('change', async () => {
+      const chat = state.chats[state.activeChatId];
+      if (!chat) return;
+      const enabled = latestApiCallSwitch.checked;
+      latestApiCallSwitch.disabled = true;
+      try {
+        const updated = await db.chats.update(chat.id, { recordLatestApiCall: enabled });
+        if (!updated) throw new Error('聊天已不存在');
+        chat.recordLatestApiCall = enabled;
+        if (state.chats[chat.id]) state.chats[chat.id].recordLatestApiCall = enabled;
+        if (!enabled) apiInspector?.stopChatCapture(chat.id);
+      } catch (error) {
+        console.error('保存聊天 API 调用开关失败:', error);
+        if (state.activeChatId === chat.id) latestApiCallSwitch.checked = chat.recordLatestApiCall === true;
+        await showCustomAlert('保存失败', '请重新打开或关闭记录开关。');
+      } finally {
+        latestApiCallSwitch.disabled = false;
+      }
+    });
+
+    function updateLatestApiCall() {
+      const chat = state.chats[state.activeChatId];
+      latestApiCallSection.hidden = !chat;
+      const latest = apiInspector?.getLatestChatCall(chat?.id);
+      const record = latest?.record;
+      const error = latest?.readError || record?.error;
+      const pendingCall = record && record.duration == null;
+      const status = record && [new Date(record.timestamp).toLocaleString('zh-CN'), record.model,
+        record.status != null ? `HTTP ${record.status}` : '',
+        error || (pendingCall ? '正在接收响应' : record.ok ? '请求完成' : '请求失败')
+      ].filter(Boolean).join(' · ');
+      const statusText = status || (chat?.recordLatestApiCall ? '等待当前会话的 API 请求。' : '打开记录开关后，每次调用都会更新此处。');
+      if (latestApiCallStatus.textContent !== statusText) latestApiCallStatus.textContent = statusText;
+      const requestText = record ? `${record.method} ${record.endpoint}\n\n${record.input}` : '';
+      const responseText = record?.output || error || '';
+      const requestContent = latestApiCallRequest.querySelector('pre');
+      const responseContent = latestApiCallResponse.querySelector('pre');
+      if (requestContent.textContent !== requestText) requestContent.textContent = requestText;
+      if (responseContent.textContent !== responseText) responseContent.textContent = responseText;
+      latestApiCallRequest.hidden = !record;
+      latestApiCallResponse.hidden = !responseText;
+      latestApiCallExport.hidden = !record || pendingCall;
+    }
+
+    apiInspector?.events.addEventListener('change', () => {
+      if (apiHistoryModal.classList.contains('visible')) updateLatestApiCall();
+    });
+
+    latestApiCallExport.addEventListener('click', () => {
+      const chat = state.chats[state.activeChatId];
+      const latest = apiInspector?.getLatestChatCall(chat?.id);
+      if (!latest || latest.record.duration == null) return;
+      downloadApiHistory({ ...latest.record, ...(latest.readError ? { readError: latest.readError } : {}) }, chat.name);
+    });
+
     // 打开API历史查看器
     document.getElementById('view-api-history-btn').addEventListener('click', () => {
       if (!state.activeChatId) return;
-      const chat = state.chats[state.activeChatId];
-
+      updateLatestApiCall();
       renderApiHistoryList();
-      document.getElementById('api-history-modal').classList.add('visible');
+      apiHistoryModal.classList.add('visible');
+      apiHistoryModal.querySelector('.modal-body').scrollTop = 0;
+      document.getElementById('close-api-history-btn').focus({ preventScroll: true });
     });
 
     // 一键回到第一条消息
@@ -546,7 +898,13 @@ window.initEventBindingsB = function(state, db) {
 
     // 关闭API历史查看器
     document.getElementById('close-api-history-btn').addEventListener('click', () => {
-      document.getElementById('api-history-modal').classList.remove('visible');
+      apiHistoryModal.classList.remove('visible');
+      for (const detail of [latestApiCallRequest, latestApiCallResponse]) {
+        detail.open = false;
+        detail.querySelector('pre').textContent = '';
+      }
+      latestApiCallStatus.textContent = '';
+      document.getElementById('view-api-history-btn').focus({ preventScroll: true });
     });
 
     // 全选/取消全选API历史
@@ -596,6 +954,18 @@ window.initEventBindingsB = function(state, db) {
       }
     });
 
+    function downloadApiHistory(data, chatName) {
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `api-history-${chatName}-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
     // 导出API历史为JSON
     document.getElementById('api-history-export-btn').addEventListener('click', () => {
       if (!state.activeChatId) return;
@@ -607,17 +977,7 @@ window.initEventBindingsB = function(state, db) {
       }
 
       try {
-        const jsonData = JSON.stringify(chat.apiHistory, null, 2);
-        const blob = new Blob([jsonData], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `api-history-${chat.name}-${Date.now()}.json`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-
+        downloadApiHistory(chat.apiHistory, chat.name);
         showCustomAlert('导出成功', `已导出 ${chat.apiHistory.length} 条API调用记录！`);
       } catch (error) {
         console.error('导出API历史失败:', error);
@@ -684,9 +1044,10 @@ window.initEventBindingsB = function(state, db) {
       if (!state.activeChatId) return;
       const chat = state.chats[state.activeChatId];
       const listContainer = document.getElementById('api-history-list');
+      document.getElementById('api-history-toolbar').hidden = !chat.apiHistory?.length;
 
       if (!chat.apiHistory || chat.apiHistory.length === 0) {
-        listContainer.innerHTML = '<div style="text-align: center; color: var(--text-secondary); padding: 40px 20px;">暂无API调用历史</div>';
+        listContainer.textContent = chat.isGroup ? '暂无 API 调用历史' : '';
         return;
       }
 
@@ -938,6 +1299,38 @@ window.initEventBindingsB = function(state, db) {
     });
 
 
+    document.getElementById('clear-intelligent-summary-btn').addEventListener('click', async event => {
+      const chat = state.chats[state.activeChatId];
+      if (!chat) return;
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const confirmed = await showCustomConfirm('清空智能总结',
+          '清空后，此聊天的智能总结将从新消息重新生成。',
+          { confirmText: '清空', confirmButtonClass: 'btn-danger intelligent-summary-confirm' });
+        if (!confirmed || state.chats[chat.id] !== chat) return;
+
+        const previous = chat.intelligentSummaryResetAt;
+        const resetAt = Date.now();
+        chat.intelligentSummaryResetAt = resetAt;
+        try {
+          if (!await db.chats.update(chat.id, { intelligentSummaryResetAt: resetAt })) {
+            throw new Error('聊天已不存在');
+          }
+        } catch (error) {
+          if (previous === undefined) delete chat.intelligentSummaryResetAt;
+          else chat.intelligentSummaryResetAt = previous;
+          throw error;
+        }
+        showToast('智能总结已清空', 'success');
+      } catch (error) {
+        console.error('清空智能总结失败:', error);
+        showToast('清空智能总结失败，请重试', 'error');
+      } finally {
+        button.disabled = false;
+      }
+    });
+
     document.getElementById('clear-chat-btn').addEventListener('click', async () => {
       if (!state.activeChatId) return;
       const chat = state.chats[state.activeChatId];
@@ -960,44 +1353,44 @@ window.initEventBindingsB = function(state, db) {
            shouldClearMemory = confirmClearMemory;
         }
 
-        chat.history = [];
-        chat.heartfeltVoice = '...';
-        chat.randomJottings = '...';
-        chat.customThoughts = {};
-        
-        window.GroupMemory?.stop(chat);
-        if (shouldClearMemory && window.GroupMemory?.independent(chat)) {
-          chat.groupMemory = { version: 1, members: {}, startedAt: Date.now(), startKeys: [] };
-        } else if (shouldClearMemory) {
-           chat.longTermMemory = [];
-           if (chat.structuredMemory) {
-             const customCategories = JSON.parse(JSON.stringify(chat.structuredMemory._customCategories || {}));
-             const emptyCustom = Object.fromEntries(Object.keys(customCategories).map(code => [code, []]));
-             chat.structuredMemory = { facts: {}, events: {}, decisions: [], plans: [], relationship: '', emotions: [], _customCategories: customCategories, _custom: emptyCustom };
-           }
-           if (chat.variableMemory) {
-             chat.variableMemory.fragments = [];
-             chat.variableMemory.timelineSummaries = {};
-             chat.variableMemory.stats = { totalFragments: 0, totalRecalls: 0, lastUpdated: Date.now() };
-             chat.variableMemory._retrievalCache = { query: '', resultIds: [], timestamp: 0, msgCount: 0 };
-             if (chat.variableMemory.settings) chat.variableMemory.settings.lastExtractedMsgIndex = -1;
-           }
-           if (chat.vectorMemory) {
-             chat.vectorMemory.coreMemories = [];
-             chat.vectorMemory.fragments = [];
-             chat.vectorMemory.stats = { totalFragments: 0, totalRecalls: 0, lastUpdated: Date.now() };
-           }
-           chat.lastMemorySummaryTimestamp = 0;
-           chat.lastStructuredMemoryTimestamp = 0;
-        }
+        await withVectorExtractionStoppedForHistoryClear([chat], async () => {
+          chat.history = [];
+          resetVectorExtractionAfterHistoryClear(chat);
+          if (!chat.isGroup) restartThoughtInjection(chat);
+          setCurrentThought(chat);
 
-        // 重置角色状态为默认的"在线"
-        if (!chat.isGroup && chat.status) {
-          chat.status.text = '在线';
-          chat.status.isBusy = false;
-          chat.status.lastUpdate = Date.now();
-        }
-        await db.chats.put(chat);
+          window.GroupMemory?.stop(chat);
+          if (shouldClearMemory && window.GroupMemory?.independent(chat)) {
+            chat.groupMemory = { version: 1, members: {}, startedAt: Date.now(), startKeys: [] };
+          } else if (shouldClearMemory) {
+            chat.longTermMemory = [];
+            if (chat.structuredMemory) {
+              const customCategories = JSON.parse(JSON.stringify(chat.structuredMemory._customCategories || {}));
+              const emptyCustom = Object.fromEntries(Object.keys(customCategories).map(code => [code, []]));
+              chat.structuredMemory = { facts: {}, events: {}, decisions: [], plans: [], relationship: '', emotions: [], _customCategories: customCategories, _custom: emptyCustom };
+            }
+            if (chat.variableMemory) {
+              chat.variableMemory.fragments = [];
+              chat.variableMemory.timelineSummaries = {};
+              chat.variableMemory.stats = { totalFragments: 0, totalRecalls: 0, lastUpdated: Date.now() };
+            }
+            if (chat.vectorMemory) {
+              chat.vectorMemory.coreMemories = [];
+              chat.vectorMemory.fragments = [];
+              chat.vectorMemory.stats = { totalFragments: 0, totalRecalls: 0, lastUpdated: Date.now() };
+            }
+            chat.lastMemorySummaryTimestamp = 0;
+            chat.lastStructuredMemoryTimestamp = 0;
+          }
+
+          // 重置角色状态为默认的"在线"
+          if (!chat.isGroup && chat.status) {
+            chat.status.text = '在线';
+            chat.status.isBusy = false;
+            chat.status.lastUpdate = Date.now();
+          }
+          await db.chats.put(chat);
+        });
         renderChatInterface(state.activeChatId);
         renderChatList();
         const chatSettingsModal = document.getElementById('chat-settings-modal');
@@ -1046,6 +1439,7 @@ window.initEventBindingsB = function(state, db) {
     setupFileUpload('my-avatar-input', (base64) => document.getElementById('my-avatar-preview').src = base64);
     setupFileUpload('group-avatar-input', (base64) => document.getElementById('group-avatar-preview').src = base64);
     setupFileUpload('member-avatar-input', (base64) => document.getElementById('member-avatar-preview').src = base64);
+    const resetChatBackgroundBtn = document.getElementById('reset-chat-background-btn');
     setupFileUpload('bg-input', async (base64) => {
       if (state.activeChatId) {
         const chat = state.chats[state.activeChatId];
@@ -1055,7 +1449,7 @@ window.initEventBindingsB = function(state, db) {
         const bgPreview = document.getElementById('bg-preview');
         bgPreview.src = base64;
         bgPreview.style.display = 'block';
-        document.getElementById('remove-bg-btn').style.display = 'inline-block';
+        resetChatBackgroundBtn.disabled = false;
 
         await showCustomAlert("成功", "聊天背景已更新！\n\n图片将在后台静默上传到图床... (保存设置后生效)");
 
@@ -1071,14 +1465,15 @@ window.initEventBindingsB = function(state, db) {
       }
     });
     setupFileUpload('preset-avatar-input', (base64) => document.getElementById('preset-avatar-preview').src = base64);
-    document.getElementById('remove-bg-btn').addEventListener('click', () => {
-      if (state.activeChatId) {
-        state.chats[state.activeChatId].settings.background = '';
-        const bgPreview = document.getElementById('bg-preview');
-        bgPreview.src = '';
-        bgPreview.style.display = 'none';
-        document.getElementById('remove-bg-btn').style.display = 'none';
-      }
+    resetChatBackgroundBtn.addEventListener('click', () => {
+      const chat = state.chats[state.activeChatId];
+      if (!chat) return;
+
+      chat.settings.background = '';
+      const bgPreview = document.getElementById('bg-preview');
+      bgPreview.removeAttribute('src');
+      bgPreview.style.display = 'none';
+      resetChatBackgroundBtn.disabled = true;
     });
 
     const stickerPanel = document.getElementById('sticker-panel');

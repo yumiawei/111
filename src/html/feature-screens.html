@@ -1,3 +1,231 @@
+  <section id="wechat-connect-screen" class="screen" aria-labelledby="wechat-connect-title">
+    <header class="wechat-connect-bar">
+      <button class="wechat-connect-back" type="button" onclick="showScreen('home-screen')" aria-label="返回桌面">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <span>微信连接</span>
+    </header>
+    <div class="wechat-connect-scroll">
+      <div class="wechat-connect-content">
+        <div class="wechat-connect-intro">
+          <span class="wechat-connect-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32"><rect x="3" y="4.5" width="13" height="22" rx="3"/><path d="M8 22h3m8-12h5a5 5 0 0 1 5 5v2a5 5 0 0 1-5 5h-1l-4 3v-4m-6-5h10m-2.5-2.5L23 16l-2.5 2.5"/></svg>
+          </span>
+          <h1 id="wechat-connect-title">在微信和角色聊天</h1>
+          <p>从 EPhone 下载角色的连接文件，在你自己安装的连接程序里上传，再用微信扫码。</p>
+        </div>
+
+        <section class="wechat-connect-section" aria-labelledby="wechat-connect-export-title">
+          <h2 id="wechat-connect-export-title">准备连接文件</h2>
+          <form id="wechat-connect-export">
+            <button id="wechat-connect-role" class="wechat-connect-role" type="button" aria-haspopup="dialog" aria-controls="wechat-connect-picker" disabled>
+              <span class="wechat-connect-role-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>
+              <span class="wechat-connect-role-copy"><span>聊天角色</span><strong id="wechat-connect-role-name">请选择角色</strong></span>
+              <svg class="wechat-connect-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            </button>
+            <p id="wechat-connect-empty" class="wechat-connect-empty" hidden>先在 EPhone 创建一个单聊角色，再回到这里下载。</p>
+            <label class="wechat-connect-consent">
+              <input id="wechat-connect-consent" type="checkbox" required aria-describedby="wechat-connect-privacy">
+              <span><strong>我只会上传到自己安装的连接程序</strong><small id="wechat-connect-privacy">文件含聊天设置、文字聊天上下文和模型密钥。模型密钥用于向你配置的模型发请求，请妥善保管文件。</small></span>
+            </label>
+            <button id="wechat-connect-submit" class="wechat-connect-primary" type="submit" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+              <span id="wechat-connect-submit-label">下载连接文件</span>
+            </button>
+            <p id="wechat-connect-status" class="wechat-connect-status" role="status"></p>
+          </form>
+        </section>
+
+        <section class="wechat-connect-section" aria-labelledby="wechat-connect-install-title">
+          <h2 id="wechat-connect-install-title">安装连接程序</h2>
+          <p class="wechat-connect-description">按你的设备选一种方式。装好后，打开程序的管理网页继续上传和扫码。</p>
+          <ul class="wechat-connect-routes">
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-8 5.5 5.5 0 0 1 10.6-.8A4.4 4.4 0 0 1 17 18Z"/></svg><div><strong>用手机装到网上</strong><p>用自己的 GitHub（存放代码的网站）和 Cloudflare（替你在网上运行程序的网站）账号安装。装好后可以关网页。</p></div></li>
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M9 21h6m-3-4v4"/></svg><div><strong>用电脑安装</strong><p>可以沿用手机的网上安装方式，也可以按指南在电脑的命令窗口里安装。</p></div></li>
+            <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg><div><strong>在安卓手机上运行</strong><p>用 Termux（安卓上的命令窗口）安装。聊天时需要让程序保持运行。</p></div></li>
+          </ul>
+          <a class="wechat-connect-guide" href="https://github.com/wq70/xinyuan330/tree/codex/wechat-connect/wechat-connect" target="_blank" rel="noopener noreferrer">
+            查看安装指南 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8m-7 0h7v7"/></svg>
+          </a>
+        </section>
+      </div>
+    </div>
+
+    <dialog id="wechat-connect-picker" aria-labelledby="wechat-connect-picker-title">
+      <div class="wechat-connect-picker-header">
+        <h2 id="wechat-connect-picker-title">选择聊天角色</h2>
+        <form method="dialog"><button type="submit">取消</button></form>
+      </div>
+      <ul id="wechat-connect-options" class="wechat-connect-options"></ul>
+    </dialog>
+  </section>
+  <section id="api-call-inspector-screen" class="screen" aria-labelledby="api-inspector-title">
+    <div class="ambient-light-1" aria-hidden="true"></div>
+    <div class="ambient-light-2" aria-hidden="true"></div>
+    <div id="api-inspector-browser">
+      <header class="relative z-10 px-6 pt-3 pb-3 flex justify-between items-center gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button id="api-inspector-back" class="liquid-pill w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-neutral-700 hover:text-black active:scale-95" type="button" aria-label="返回桌面">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 id="api-inspector-title" class="text-xl font-semibold tracking-tight text-neutral-900">Telemetry</h1>
+              <span class="mono text-[10px] px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-500 border border-neutral-200/60">LOCAL</span>
+            </div>
+            <p class="text-[11px] text-neutral-400 mt-0.5 tracking-wide">EPhone · API 调用记录</p>
+          </div>
+        </div>
+        <span class="liquid-pill px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-medium text-neutral-700 shrink-0">
+          <span id="api-inspector-live-dot" class="w-1.5 h-1.5 rounded-full dot-200 animate-ping" aria-hidden="true"></span>
+          <span id="api-inspector-live" class="mono text-[11px]">LIVE</span>
+        </span>
+      </header>
+
+      <div id="api-inspector-scroll" class="relative z-10 flex-1 overflow-y-auto no-scrollbar px-5 pb-28 space-y-4">
+        <section class="liquid-glass p-5 relative overflow-hidden dot-matrix" aria-label="最近一分钟调用统计">
+          <div class="flex justify-between items-start relative z-10">
+            <div>
+              <span class="text-[11px] font-medium text-neutral-400 uppercase tracking-wider">Requests / Min</span>
+              <div class="flex items-baseline gap-2 mt-1">
+                <span id="api-inspector-rpm" class="mono text-3xl font-semibold tracking-tight text-neutral-900">0</span>
+                <span id="api-inspector-trend" class="mono text-[11px] text-emerald-600 font-medium bg-emerald-50/80 px-1.5 py-0.5 rounded-md border border-emerald-200/40" hidden></span>
+              </div>
+            </div>
+            <div class="text-right">
+              <span class="text-[11px] font-medium text-neutral-400 uppercase tracking-wider">Avg Latency</span>
+              <div class="mono text-lg font-medium text-neutral-800 mt-1"><span id="api-inspector-latency">—</span><span class="text-xs text-neutral-400 ml-0.5">ms</span></div>
+            </div>
+          </div>
+          <div class="h-16 w-full mt-4 relative" aria-hidden="true">
+            <svg viewBox="0 0 300 60" class="w-full h-full overflow-visible">
+              <defs>
+                <linearGradient id="api-inspector-wave-fill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#111111" stop-opacity="0.08"/>
+                  <stop offset="100%" stop-color="#111111" stop-opacity="0.0"/>
+                </linearGradient>
+              </defs>
+              <path id="api-inspector-wave-area" fill="url(#api-inspector-wave-fill)"/>
+              <path id="api-inspector-wave" fill="none" stroke="#171717" stroke-width="1.75" stroke-linecap="round"/>
+              <circle id="api-inspector-wave-node" cx="300" cy="45" r="3.5" fill="#FFFFFF" stroke="#171717" stroke-width="2"/>
+            </svg>
+          </div>
+          <div class="flex justify-between items-center pt-3 mt-1 border-t border-neutral-900/[0.04] text-[11px] text-neutral-400 mono">
+            <span id="api-inspector-success-rate">— SUCCESS</span>
+            <span id="api-inspector-p99">P99: —</span>
+            <span id="api-inspector-error-rate">ERR: —</span>
+          </div>
+        </section>
+
+        <section class="sticky top-0 z-20 pt-1 pb-2 backdrop-blur-md bg-white/60 -mx-5 px-5" aria-label="筛选调用">
+          <div id="api-inspector-filters" class="flex gap-1.5 overflow-x-auto no-scrollbar items-center">
+            <button type="button" data-filter="all" aria-pressed="true" class="liquid-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-neutral-600 hover:text-black transition-all shrink-0">
+              All <span id="api-inspector-count" class="mono text-[10px] opacity-70 ml-1">0</span>
+            </button>
+            <button type="button" data-filter="2" aria-pressed="false" class="liquid-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-neutral-600 hover:text-black flex items-center gap-1.5 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full dot-200"></span> 2xx
+            </button>
+            <button type="button" data-filter="4" aria-pressed="false" class="liquid-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-neutral-600 hover:text-black flex items-center gap-1.5 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full dot-400"></span> 4xx
+            </button>
+            <button type="button" data-filter="5" aria-pressed="false" class="liquid-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-neutral-600 hover:text-black flex items-center gap-1.5 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full dot-500"></span> 5xx
+            </button>
+            <button type="button" data-filter="pending" aria-pressed="false" class="liquid-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-neutral-600 hover:text-black shrink-0" hidden>进行中</button>
+            <button type="button" data-filter="failed" aria-pressed="false" class="liquid-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-neutral-600 hover:text-black shrink-0" hidden>其他失败</button>
+            <button type="button" data-filter="other" aria-pressed="false" class="liquid-pill px-3.5 py-1.5 rounded-full text-xs font-medium text-neutral-600 hover:text-black shrink-0" hidden>其他</button>
+          </div>
+          <input id="api-inspector-search" class="liquid-pill w-full rounded-full px-3.5 py-1.5 mt-2 text-xs text-neutral-900" type="search" aria-label="搜索调用" placeholder="搜索操作、联系人、会话编号或模型" hidden>
+        </section>
+
+        <div id="api-inspector-list" class="space-y-2.5"></div>
+        <template id="api-inspector-card">
+          <button type="button" class="api-inspector-card liquid-glass liquid-glass-interactive p-4 cursor-pointer select-none w-full">
+            <span class="api-inspector-card-action" data-field="action" hidden></span>
+            <span class="api-inspector-card-object" data-field="object" hidden></span>
+            <span class="flex justify-between items-center">
+              <span class="flex items-center gap-2.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full shrink-0" data-field="dot"></span>
+                <span class="mono text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded-md bg-neutral-900/[0.04] text-neutral-700 border border-neutral-900/[0.04]" data-field="method"></span>
+                <span class="mono text-xs font-medium text-neutral-900 truncate" data-field="path"></span>
+              </span>
+              <span class="flex items-center gap-2 shrink-0 ml-2">
+                <span class="mono text-xs font-medium text-neutral-700" data-field="duration"></span>
+                <span class="mono text-[11px] text-neutral-400" data-field="status"></span>
+              </span>
+            </span>
+            <span class="flex justify-between items-center mt-2.5 pt-2 border-t border-neutral-900/[0.03] text-[11px] text-neutral-400 gap-2">
+              <span class="flex items-center gap-2 mono text-[10px] min-w-0">
+                <span class="shrink-0" data-field="id"></span>
+                <span>·</span>
+                <span class="text-neutral-500 truncate" data-field="model"></span>
+              </span>
+              <time class="text-[10px] shrink-0" data-field="time"></time>
+            </span>
+          </button>
+        </template>
+      </div>
+
+      <div class="api-inspector-dock absolute bottom-6 left-0 right-0 z-20 flex justify-center px-6 pointer-events-none">
+        <nav class="liquid-glass px-3 py-2 rounded-full flex items-center gap-1 pointer-events-auto shadow-lg shadow-black/[0.04]" aria-label="调用记录工具">
+          <button id="api-inspector-stream" type="button" class="px-4 py-2 rounded-full bg-neutral-900 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"/></svg>
+            <span>Stream</span>
+          </button>
+          <button id="api-inspector-search-toggle" type="button" aria-expanded="false" aria-controls="api-inspector-search" class="px-4 py-2 rounded-full text-neutral-500 hover:text-neutral-900 text-xs font-medium flex items-center gap-1.5 transition-colors">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5" stroke-linecap="round"/></svg>
+            <span>Search</span>
+          </button>
+          <button id="api-inspector-settings" type="button" aria-haspopup="dialog" aria-controls="api-inspector-dialog" class="px-4 py-2 rounded-full text-neutral-500 hover:text-neutral-900 text-xs font-medium flex items-center gap-1.5 transition-colors">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+            <span>设置</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <div id="api-inspector-dialog" role="dialog" aria-modal="true" aria-label="调用记录详情" hidden>
+      <div id="api-inspector-dialog-panel">
+        <div class="flex justify-between items-start mb-4 gap-2">
+          <div id="api-inspector-record-header" class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span id="api-inspector-detail-dot" class="w-2 h-2 rounded-full" aria-hidden="true"></span>
+              <span id="api-inspector-detail-method" class="mono text-xs font-semibold uppercase tracking-wider text-neutral-500"></span>
+              <span id="api-inspector-detail-status" class="mono text-xs font-medium text-neutral-900 bg-neutral-100 px-2 py-0.5 rounded-md"></span>
+            </div>
+            <h2 id="api-inspector-detail-path" class="mono text-sm font-semibold text-neutral-900 mt-1.5 break-all"></h2>
+          </div>
+          <h2 id="api-inspector-options-title" hidden>记录设置</h2>
+          <button id="api-inspector-close" type="button" aria-label="关闭" class="w-7 h-7 rounded-full bg-neutral-100 flex items-center justify-center text-neutral-500 hover:text-black shrink-0">✕</button>
+        </div>
+        <div id="api-inspector-detail"></div>
+        <div id="api-inspector-options" class="api-inspector-options" hidden>
+          <label class="api-inspector-recording">
+            <span>记录新的调用</span>
+            <span class="api-inspector-switch">
+              <input id="api-inspector-recording" type="checkbox" role="switch">
+              <span aria-hidden="true"></span>
+            </span>
+          </label>
+          <form id="api-inspector-retention">
+            <div class="api-inspector-retention">
+              <div>
+                <label for="api-inspector-limit">保留条数</label>
+                <small id="api-inspector-limit-hint"></small>
+              </div>
+              <input id="api-inspector-limit" type="number" inputmode="numeric" min="1" step="1" required aria-describedby="api-inspector-limit-hint">
+            </div>
+            <div class="api-inspector-options-actions">
+              <button id="api-inspector-clear" type="button">清空记录</button>
+              <button id="api-inspector-save-limit" type="submit">保存</button>
+            </div>
+          </form>
+          <p id="api-inspector-options-status" role="status" hidden></p>
+        </div>
+      </div>
+    </div>
+    <p id="api-inspector-status" role="status" aria-live="polite" hidden></p>
+  </section>
     <div id="mcp-screen" class="screen mcp-screen">
       <div class="header mcp-header">
         <span class="back-btn" onclick="showScreen('home-screen')">‹</span>
@@ -665,27 +893,69 @@
         </div> <button id="checkout-btn">结算(0)</button>
       </div>
     </div>
-    <div id="product-editor-modal" class="modal">
-      <div class="modal-content" style="height: 85%;">
-        <div class="modal-header"> <span id="product-editor-title">添加商品</span> </div>
+    <div id="product-editor-modal" class="modal shopping-form-modal" role="dialog" aria-modal="true" aria-labelledby="product-editor-title">
+      <div class="modal-content">
+        <div class="modal-header"><h2 id="product-editor-title" tabindex="-1">添加商品</h2></div>
         <div class="modal-body">
-          <div class="form-group"> <label>商品图片</label>
-            <div class="avatar-upload"> <img id="product-image-preview" src="https://s3plus.meituan.net/opapisdk/op_ticket_885190757_1756206115802_qdqqd_0c99bh.jpeg"> <button onclick="document.getElementById('product-image-input').click()">上传图片</button> <input type="file" id="product-image-input"
-                accept="image/*" hidden> </div>
+          <div class="form-group">
+            <span class="shopping-form-label">商品图片</span>
+            <div class="shopping-image-row">
+              <img id="product-image-preview" alt="商品图片预览" src="https://s3plus.meituan.net/opapisdk/op_ticket_885190757_1756206115802_qdqqd_0c99bh.jpeg">
+              <button type="button" id="upload-product-image-btn" class="shopping-form-button">上传图片</button>
+              <input type="file" id="product-image-input" accept="image/*" hidden>
+            </div>
           </div>
-          <div class="form-group"> <label for="product-name-input">商品名称</label> <input type="text" id="product-name-input"> </div>
-          <div class="form-group"> <label for="product-category-select">商品分类</label>
-            <div style="display: flex; align-items: center; gap: 10px;"> <select id="product-category-select" style="flex-grow: 1;"></select> <button id="manage-product-categories-btn" class="form-button-secondary" style="margin-top: 0; padding: 12px;">管理</button> </div>
+          <div class="form-group">
+            <label for="product-name-input">商品名称</label>
+            <input type="text" id="product-name-input" aria-describedby="product-name-error">
+            <p id="product-name-error" class="shopping-form-error" aria-live="polite"></p>
           </div>
-          <div class="form-group"> <label for="product-price-input">默认价格 (元)</label> <input type="number" id="product-price-input" min="0" step="0.01"> </div>
-          <div class="form-group"> <label for="product-description-input">商品描述</label> <textarea id="product-description-input" rows="3" placeholder="详细介绍一下这个商品..."></textarea> </div>
-          <hr style="opacity: 0.2; margin: 20px 0;">
-          <div class="form-group"> <label>商品款式</label>
-            <p style="font-size: 12px; color: #888; margin-top: -5px; margin-bottom: 10px;">如果没有添加任何款式，将使用上面的默认价格。</p>
-            <div id="product-variations-container" style="display: flex; flex-direction: column; gap: 15px;"> </div> <button id="add-product-variation-btn" class="form-button form-button-secondary" style="margin-top: 15px;">+ 添加新的一款</button>
+          <div class="form-group">
+            <label for="product-category-select">商品分类</label>
+            <div class="shopping-form-row">
+              <div class="shopping-select"><select id="product-category-select"></select></div>
+              <button type="button" id="manage-product-categories-btn" class="shopping-form-button">管理</button>
+            </div>
           </div>
+          <div class="form-group">
+            <label for="product-price-input">默认价格（元）</label>
+            <input type="number" id="product-price-input" inputmode="decimal" min="0" step="0.01" aria-describedby="product-price-error">
+            <p id="product-price-error" class="shopping-form-error" aria-live="polite"></p>
+          </div>
+          <div class="form-group">
+            <label for="product-description-input">商品描述</label>
+            <textarea id="product-description-input" rows="3" placeholder="详细介绍一下这个商品…"></textarea>
+          </div>
+          <section class="shopping-variations" aria-labelledby="product-variations-title">
+            <h3 id="product-variations-title" class="shopping-form-label">商品款式</h3>
+            <p class="shopping-form-hint">未添加款式时，使用默认价格。</p>
+            <div id="product-variations-container"></div>
+            <button type="button" id="add-product-variation-btn" class="shopping-form-button">＋ 添加款式</button>
+          </section>
         </div>
-        <div class="modal-footer"> <button class="cancel" id="cancel-product-editor-btn"data-lang-key="cancel">取消</button> <button class="save" id="save-product-btn"data-lang-key="save">保存</button> </div>
+        <div class="modal-footer">
+          <button type="button" class="shopping-form-button" id="cancel-product-editor-btn" data-lang-key="cancel">取消</button>
+          <button type="button" class="shopping-form-button shopping-form-primary" id="save-product-btn" data-lang-key="save">保存</button>
+        </div>
+      </div>
+    </div>
+    <div id="product-category-manager-modal" class="modal shopping-form-modal" role="dialog" aria-modal="true" aria-labelledby="product-category-manager-title">
+      <div class="modal-content">
+        <div class="modal-header"><h2 id="product-category-manager-title" tabindex="-1">管理商品分类</h2></div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label for="new-product-category-name-input">新建分类</label>
+            <div class="shopping-form-row">
+              <input type="text" id="new-product-category-name-input" placeholder="输入分类名" aria-describedby="product-category-name-error">
+              <button type="button" id="add-new-product-category-btn" class="shopping-form-button" data-lang-key="add">添加</button>
+            </div>
+            <p id="product-category-name-error" class="shopping-form-error" aria-live="polite"></p>
+          </div>
+          <div id="existing-product-categories-list"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="shopping-form-button shopping-form-primary" id="close-product-category-manager-btn" data-lang-key="done">完成</button>
+        </div>
       </div>
     </div>
     <div id="gift-receipt-modal" class="modal">
@@ -710,12 +980,12 @@
       <div class="modal-body">
         <div id="persona-library-grid"></div>
       </div>
-      <div class="modal-footer">
-        <button class="cancel" id="close-persona-library-btn">关闭</button>
-        <div id="persona-manage-actions" style="display: none; gap: 10px;">
-          <button class="action-button" id="select-all-persona-btn">全选</button>
-          <button class="action-button" id="delete-selected-persona-btn" style="background-color: #ff3b30;">删除</button>
-          <button class="cancel" id="cancel-manage-persona-btn">取消</button>
+      <div class="persona-library-footer">
+        <button type="button" id="close-persona-library-btn">关闭</button>
+        <div id="persona-manage-actions" hidden>
+          <button type="button" id="select-all-persona-btn">全选</button>
+          <button type="button" id="delete-selected-persona-btn" disabled>删除</button>
+          <button type="button" id="cancel-manage-persona-btn">取消</button>
         </div>
       </div>
     </div>
@@ -795,29 +1065,76 @@
     </div>
   </div>
   <div id="member-settings-modal" class="modal">
-    <div class="modal-content">
-      <div class="modal-header"><span data-lang-key="edit">编辑群成员</span></div>
+    <div class="modal-content" role="dialog" aria-labelledby="member-settings-title">
+      <div class="modal-header"><h2 id="member-settings-title" data-lang-key="editGroupMember">编辑群成员</h2></div>
       <div class="modal-body">
-        <div class="form-group"><label for="member-name-input">名字</label><input type="text" id="member-name-input"></div>
-        <div class="form-group"><label for="member-persona-input">人设</label><textarea id="member-persona-input" rows="4"></textarea></div>
-        <div class="form-group role-time-zone-control">
-          <label for="member-time-zone-select">角色所在地 / 时区</label>
-          <input type="search" id="member-time-zone-search-input" aria-label="搜索群成员城市或时区" aria-controls="member-time-zone-search-results" placeholder="搜索城市 / 时区…" class="settings-textarea time-zone-search">
+        <div class="member-editor-section">
+          <label for="member-name-input">名字</label>
+          <input class="member-editor-field" type="text" id="member-name-input">
+        </div>
+        <div class="member-editor-section">
+          <label for="member-persona-input">人设</label>
+          <textarea class="member-editor-field" id="member-persona-input" rows="3"></textarea>
+        </div>
+        <div class="member-editor-network">
+          <button type="button" class="cn-entry" data-character-network="member" aria-haspopup="dialog" aria-controls="character-network-dialog">
+            <span class="cn-entry-icon" aria-hidden="true"></span>
+            <span class="cn-entry-copy">
+              <span class="cn-entry-title">挂载角色人脉</span>
+              <span class="cn-entry-summary" id="member-character-network-summary"></span>
+            </span>
+            <span class="cn-chevron" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="member-editor-section">
+          <label for="member-time-zone-select">本群时区</label>
+          <input type="search" id="member-time-zone-search-input" aria-label="搜索群成员城市或时区" aria-controls="member-time-zone-search-results" placeholder="搜索城市 / 时区…" class="member-editor-field">
           <div id="member-time-zone-search-results" class="time-zone-search-results" role="group" aria-label="群成员时区搜索结果" hidden></div>
-          <select id="member-time-zone-select" class="settings-select"><option value="">未设置（按人设与剧情判断）</option><option value="follow-user">跟随我的时区</option></select>
-          <div class="settings-desc time-awareness-inline-desc">可不设置，按人设与剧情判断；关联角色会同步此设置，开启群聊时间感知后生效。</div>
+          <div class="member-editor-select">
+            <select id="member-time-zone-select" class="member-editor-field" aria-describedby="member-time-zone-hint">
+              <option value="">按人设与剧情判断</option>
+              <option value="follow-user">跟随我的时区</option>
+            </select>
+          </div>
+          <p id="member-time-zone-hint" class="member-editor-hint">单独设置只对本群生效。开启时间感知后，角色会参考自己的当地时间。</p>
         </div>
-        <div class="form-group"><label>头像</label>
-          <div class="avatar-upload"><img id="member-avatar-preview"><button onclick="document.getElementById('member-avatar-input').click()">上传头像</button><button class="change-frame-btn" data-type="member">更换头像框</button><input type="file" id="member-avatar-input" accept="image/*"></div>
+        <div class="member-editor-section" role="group" aria-labelledby="member-avatar-label">
+          <h3 id="member-avatar-label">头像</h3>
+          <div class="member-editor-avatar">
+            <img id="member-avatar-preview" alt="">
+            <div class="member-editor-avatar-actions">
+              <button type="button" class="member-editor-button" onclick="document.getElementById('member-avatar-input').click()">上传头像</button>
+              <button type="button" class="member-editor-button change-frame-btn" data-type="member">更换头像框</button>
+            </div>
+            <input type="file" id="member-avatar-input" accept="image/*" hidden>
+          </div>
         </div>
-        <div class="form-group">
-          <label>MCP 工具权限</label>
+        <div class="member-editor-section" role="group" aria-labelledby="member-mcp-permission-label">
+          <h3 id="member-mcp-permission-label">MCP 工具权限</h3>
           <div id="member-mcp-permission-editor"></div>
         </div>
       </div>
-      <div class="modal-footer"><button class="cancel" id="cancel-member-settings-btn"data-lang-key="cancel">取消</button><button class="save" id="save-member-settings-btn"data-lang-key="save">保存</button></div>
+      <div class="modal-footer">
+        <button type="button" class="member-editor-button" id="cancel-member-settings-btn" data-lang-key="cancel">取消</button>
+        <button type="button" class="member-editor-button" id="save-member-settings-btn" data-lang-key="save">保存</button>
+      </div>
     </div>
   </div>
+  <dialog id="character-network-dialog" class="cn-dialog" aria-labelledby="character-network-title">
+    <header class="cn-header">
+      <h2 id="character-network-title" tabindex="-1">角色人脉</h2>
+      <button type="button" class="cn-button cn-close" data-character-network="close" aria-label="关闭"></button>
+    </header>
+    <div id="character-network-body" class="cn-body"></div>
+    <footer id="character-network-footer" class="cn-footer" hidden></footer>
+  </dialog>
+  <dialog id="character-network-editor" class="cn-dialog" aria-labelledby="character-network-editor-title">
+    <header class="cn-header">
+      <h2 id="character-network-editor-title"></h2>
+    </header>
+    <div id="character-network-editor-body" class="cn-body"></div>
+    <footer id="character-network-editor-footer" class="cn-footer"></footer>
+  </dialog>
   <div id="custom-modal-overlay">
     <div id="custom-modal">
       <div class="custom-modal-header" id="custom-modal-title"></div>

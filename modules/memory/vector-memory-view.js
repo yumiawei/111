@@ -24,6 +24,7 @@ function bindVectorMemoryEvents(chat, container) {
   };
   container.addEventListener('click', container._vmMutationGuard, true);
   container.querySelector('#vm-consolidate-btn')?.addEventListener('click', () => openVectorConsolidation(chat));
+  container.querySelector('#vm-consolidation-summaries')?.addEventListener('click', () => showSavedVectorConsolidationSummaries(chat));
   container.querySelector('#vm-consolidate-undo')?.addEventListener('click', async () => {
     if (!await showCustomConfirm('撤销上次整合', '恢复上次整合涉及的原记忆，保留之后新增或修改的条目。')) return;
     try {
@@ -588,12 +589,70 @@ function showVectorConsolidationPair(snapshot, legacy, current) {
   });
 }
 
-function showVectorConsolidationPreview(snapshot, rows, timelineGroups, pairs) {
+function renderVectorConsolidationSources(sourceIds, originals) {
+  const manager = window.vectorMemoryManager;
+  const escape = value => manager._escapeHtml(String(value ?? ''));
+  const statuses = { fact: '事实', wish: '愿望', plan: '计划', ongoing: '进行中', completed: '已完成', cancelled: '已取消' };
+  return sourceIds.map(id => {
+    const fragment = originals.get(id);
+    const timeline = fragment.clockVersion ? fragment.timelineName || fragment.timelineId || '未命名时间线' : '旧版记忆';
+    const time = window.MemoryExtractionSupport.formatTime(fragment);
+    const labels = [timeline, time, statuses[fragment.status], fragment.polarity === 'negative' ? '否定' : ''].filter(Boolean);
+    return `<div class="vm-consolidation-item">${escape(fragment.content)}<div class="vm-consolidation-note">${escape(labels.join(' · '))}</div></div>`;
+  }).join('');
+}
+
+function renderVectorConsolidationSummaries(summaries, originals) {
+  const manager = window.vectorMemoryManager;
+  return summaries.map(summary => `<div class="vm-memory-status">
+    <p>${manager._escapeHtml(summary.content)}</p>
+    <details><summary>查看 ${summary.sourceIds.length} 条原记忆</summary>${renderVectorConsolidationSources(summary.sourceIds, originals)}</details>
+  </div>`).join('');
+}
+
+function showSavedVectorConsolidationSummaries(chat) {
+  const manager = window.vectorMemoryManager;
+  const originals = new Map(manager.getAllFragments(chat).map(fragment => [fragment.id, fragment]));
+  const summaries = manager.getConsolidationSummaries(chat).map(summary => ({
+    content: summary.content, sourceIds: summary.sources.map(source => source.id)
+  }));
+  const close = setupVectorConsolidationModal('整理摘要',
+    `<div class="vm-consolidation-preview">${renderVectorConsolidationSummaries(summaries, originals) || '<p>暂无可查看的摘要。</p>'}</div>`,
+    '<button id="custom-modal-cancel">关闭</button>');
+  window._modalResolve = close;
+  document.getElementById('custom-modal-cancel').onclick = close;
+}
+
+function showVectorConsolidationOptions() {
+  return new Promise(resolve => {
+    const close = setupVectorConsolidationModal('选择整理方式',
+      `<div class="vm-memory-form">
+        <label>整理方式<select id="vm-consolidation-mode">
+          <option value="merge">合并重复</option>
+          <option value="summary">按事件或主题整理</option>
+        </select></label>
+        <p class="vm-consolidation-note">合并重复会在确认后替换重复条目。按事件或主题整理会生成可查看的摘要，并保留原记忆。</p>
+        <label>整理要求（选填）<textarea id="vm-consolidation-feedback" placeholder="例如把同一个约定归在一起，保留改期原因"></textarea></label>
+      </div>`,
+      '<button id="custom-modal-cancel">取消</button><button id="custom-modal-confirm" class="confirm-btn">开始整理</button>');
+    const finish = result => { close(); resolve(result); };
+    window._modalResolve = () => finish(null);
+    document.getElementById('custom-modal-cancel').onclick = () => finish(null);
+    document.getElementById('custom-modal-confirm').onclick = () => finish({
+      mode: document.getElementById('vm-consolidation-mode').value === 'summary' ? 'summary' : 'merge',
+      feedback: document.getElementById('vm-consolidation-feedback').value.trim()
+    });
+  });
+}
+
+function showVectorConsolidationPreview(snapshot, rows, timelineGroups, pairs, feedback) {
   const manager = window.vectorMemoryManager;
   const escape = value => manager._escapeHtml(String(value || ''));
   const originals = new Map(snapshot.originals.map(fragment => [fragment.id, fragment]));
-  const legacy = rows.filter(row => !row.preserve && !row.fragment.clockVersion);
-  const current = rows.filter(row => !row.preserve && !row.approval && row.fragment.clockVersion && row.fragment.timelineId);
+  const summaryMode = snapshot.mode === 'summary';
+  const summaries = summaryMode ? rows.filter(row => !row.keep && !row.preserve) : [];
+  const legacy = summaryMode ? [] : rows.filter(row => !row.preserve && !row.fragment.clockVersion);
+  const current = summaryMode ? [] : rows.filter(row => !row.preserve && !row.approval && row.fragment.clockVersion && row.fragment.timelineId);
   const normalized = value => String(value || '').normalize('NFKC').toLowerCase().replace(/[\p{P}\p{Z}\s]/gu, '');
   const phrases = text => new Set(Array.from({ length: Math.max(0, Math.min(text.length, 240) - 2) }, (_, i) => text.slice(i, i + 3)));
   const byText = new Map();
@@ -650,30 +709,37 @@ function showVectorConsolidationPreview(snapshot, rows, timelineGroups, pairs) {
       <div class="vm-memory-actions"><button id="vm-group-retry-${index}">只重试这一组</button>
       <button id="vm-group-keep-${index}">原样保留这一组</button></div>
     </div>` : group.kept ? `<div class="vm-memory-status">${escape(group.name)} · 原样保留</div>` : '').join('');
-  const groups = manager.getConsolidationCategories(snapshot.scope).map(code => {
-    const items = rows.filter(row => row.fragment.category === code);
-    if (!items.length) return '';
-    return `<div class="vm-consolidation-group"><div class="vm-consolidation-category">${escape(manager.DEFAULT_CATEGORIES[code].name)} (${items.length})</div>${items.map(row => {
-      const sources = row.sourceIds.map(id => originals.get(id));
-      const changedCategory = [...new Set(sources.filter(source => source.category !== code)
-        .map(source => manager.DEFAULT_CATEGORIES[source.category].name))];
-      const changed = !row.keep && !row.preserve;
-      const pairIndex = pairs.findIndex(pair => pair.result === row);
-      return `<div class="vm-consolidation-item">${escape(row.fragment.content)}
-        <div class="vm-consolidation-note">${timeline(row.fragment)} · ${date(row.fragment)} ·
-        ${row.sourceIds.length > 1 ? `合并 ${row.sourceIds.length} 条` : changed ? '已整理' : '原样保留'}
-        ${changedCategory.length ? ` · 原分类 ${escape(changedCategory.join('、'))}` : ''}</div>
-        ${changed ? `<details><summary>查看原记忆</summary>${sources.map(source =>
-          `<p>${timeline(source)} · ${date(source)}<br>${escape(source.content)}</p>`).join('')}</details>` : ''}
-        ${pairIndex >= 0 ? `<button id="vm-pair-remove-${pairIndex}">取消这组跨版本合并</button>` : ''}</div>`;
-    }).join('')}</div>`;
-  }).join('');
+  const conflicts = rows.flatMap(row => row.conflict ? [row.conflict] : []).map(conflict => `<div class="vm-memory-status">
+    <strong>已分别保留 · ${escape(conflict.reason)}</strong>
+    <details><summary>查看涉及的原记忆</summary>${renderVectorConsolidationSources(conflict.sourceIds, originals)}</details>
+  </div>`).join('');
+  const groups = summaryMode ? (renderVectorConsolidationSummaries(summaries, originals) || '<p>暂无可预览的摘要。</p>') :
+    manager.getConsolidationCategories(snapshot.scope).map(code => {
+      const items = rows.filter(row => row.fragment.category === code);
+      if (!items.length) return '';
+      return `<div class="vm-consolidation-group"><div class="vm-consolidation-category">${escape(manager.DEFAULT_CATEGORIES[code].name)} (${items.length})</div>${items.map(row => {
+        const sources = row.sourceIds.map(id => originals.get(id));
+        const changedCategory = [...new Set(sources.filter(source => source.category !== code)
+          .map(source => manager.DEFAULT_CATEGORIES[source.category].name))];
+        const changed = !row.keep && !row.preserve;
+        const pairIndex = pairs.findIndex(pair => pair.result === row);
+        return `<div class="vm-consolidation-item">${escape(row.fragment.content)}
+          <div class="vm-consolidation-note">${timeline(row.fragment)} · ${date(row.fragment)} ·
+          ${row.sourceIds.length > 1 ? `合并 ${row.sourceIds.length} 条` : changed ? '已整理' : '原样保留'}
+          ${changedCategory.length ? ` · 原分类 ${escape(changedCategory.join('、'))}` : ''}</div>
+          ${changed ? `<details><summary>查看原记忆</summary>${renderVectorConsolidationSources(row.sourceIds, originals)}</details>` : ''}
+          ${pairIndex >= 0 ? `<button id="vm-pair-remove-${pairIndex}">取消这组跨版本合并</button>` : ''}</div>`;
+      }).join('')}</div>`;
+    }).join('');
   return new Promise(resolve => {
     const hasFailures = timelineGroups.some(group => group.error);
-    const close = setupVectorConsolidationModal(hasFailures ? '部分记忆需要处理' : '整合完成，请确认',
-      `<p>${snapshot.scope === 'all' ? '全部七类' : escape(manager.DEFAULT_CATEGORIES[snapshot.scope].name)}：${snapshot.originals.length} 条 → ${rows.length} 条</p>
+    const title = hasFailures ? '部分记忆需要处理' : summaryMode ? '整理摘要，请确认' : '整合完成，请确认';
+    const count = summaryMode ? `${snapshot.originals.length} 条原记忆 · ${summaries.length} 份摘要` : `${snapshot.originals.length} 条 → ${rows.length} 条`;
+    const close = setupVectorConsolidationModal(title,
+      `<p>${snapshot.scope === 'all' ? '全部七类' : escape(manager.DEFAULT_CATEGORIES[snapshot.scope].name)}：${count}</p>
       <div class="vm-consolidation-preview">
         ${failures}
+        ${conflicts}
         ${legacy.length && current.length ? `<div class="vm-memory-status">
           <strong>新旧记忆默认分别保留</strong>
           ${suggestions.length ? `<p>发现内容相近或来源相同的条目，可以核对后合并。</p>
@@ -686,23 +752,23 @@ function showVectorConsolidationPreview(snapshot, rows, timelineGroups, pairs) {
         </div>` : ''}
         ${groups}
       </div>
-      <p class="vm-consolidation-note">${hasFailures ? '请先重试失败的组，或选择原样保留。' : '确认后保存，可撤销本次整合。'}</p>
-      ${!pairs.length && !hasFailures ? '<textarea id="vm-consolidation-feedback" aria-label="整合反馈" placeholder="选填，例如保留约定的日期"></textarea>' : ''}`,
+      <p class="vm-consolidation-note">${hasFailures ? '可修改整理要求后只重试失败组，或选择原样保留。' :
+        summaryMode ? '摘要保存后可在「查看整理摘要」中查看，原记忆继续用于检索。' : '确认后保存，可撤销本次整合。'}</p>
+      ${hasFailures || !pairs.length ? `<label>整理要求（选填）<textarea id="vm-consolidation-feedback" placeholder="例如保留约定的日期">${escape(feedback)}</textarea></label>` : ''}`,
       `<button id="custom-modal-cancel">取消</button>${!pairs.length && !hasFailures ? '<button id="vm-consolidation-rewrite">让AI重写</button>' : ''}
       <button id="custom-modal-confirm" class="confirm-btn" ${hasFailures ? 'disabled' : ''}>确认保存</button>`);
     const finish = action => { close(); resolve(action); };
     window._modalResolve = () => finish({ action: 'cancel' });
     document.getElementById('custom-modal-cancel').onclick = () => finish({ action: 'cancel' });
     document.getElementById('custom-modal-confirm').onclick = () => { if (!hasFailures) finish({ action: 'confirm' }); };
+    const readFeedback = () => document.getElementById('vm-consolidation-feedback').value.trim();
     if (!pairs.length && !hasFailures) document.getElementById('vm-consolidation-rewrite').onclick = () => {
-      const feedback = document.getElementById('vm-consolidation-feedback').value.trim();
-      if (!feedback) { showToast('请先填写需要调整的内容', 'info'); return; }
-      finish({ action: 'rewrite', feedback });
+      finish({ action: 'rewrite', feedback: readFeedback() });
     };
     timelineGroups.forEach((group, index) => {
       if (!group.error) return;
-      document.getElementById(`vm-group-retry-${index}`).onclick = () => finish({ action: 'retry', group });
-      document.getElementById(`vm-group-keep-${index}`).onclick = () => finish({ action: 'keep', group });
+      document.getElementById(`vm-group-retry-${index}`).onclick = () => finish({ action: 'retry', group, feedback: readFeedback() });
+      document.getElementById(`vm-group-keep-${index}`).onclick = () => finish({ action: 'keep', group, feedback: readFeedback() });
     });
     const compare = (left, right) => finish({ action: 'compare', legacy: legacy[left], current: current[right] });
     suggestions.forEach(([left, right], index) => {
@@ -731,10 +797,13 @@ async function openVectorConsolidation(chat) {
       ...codes.map(code => ({ text: `${manager.DEFAULT_CATEGORIES[code].name} (${fragments.filter(fragment => fragment.category === code).length} 条)`, value: code }))
     ]);
     if (!scope) return;
-    const snapshot = manager.captureConsolidation(chat, scope);
+    const options = await showVectorConsolidationOptions();
+    if (!options) return;
+    const { mode } = options;
+    const snapshot = { ...manager.captureConsolidation(chat, scope), mode };
     const groups = manager.groupConsolidation(snapshot);
     const pairs = [];
-    let feedback = '';
+    let feedback = options.feedback;
     const generate = async selected => {
       for (const [index, group] of selected.entries()) {
         const name = manager._escapeHtml(group.name);
@@ -754,7 +823,7 @@ async function openVectorConsolidation(chat) {
     while (true) {
       const paired = new Set(pairs.flatMap(pair => [pair.legacy, pair.current]));
       rows = [...groups.flatMap(group => group.rows.filter(row => !paired.has(row))), ...pairs.map(pair => pair.result)];
-      const result = await showVectorConsolidationPreview(snapshot, rows, groups, pairs);
+      const result = await showVectorConsolidationPreview(snapshot, rows, groups, pairs, feedback);
       if (!result || result.action === 'cancel') { showToast('已取消，旧记忆未修改', 'info'); return; }
       if (result.action === 'confirm') break;
       if (result.action === 'compare') {
@@ -763,12 +832,20 @@ async function openVectorConsolidation(chat) {
         if (combined) pairs.push({ legacy, current, result: combined });
       }
       if (result.action === 'removePair') pairs.splice(result.index, 1);
+      if (result.feedback !== undefined) feedback = result.feedback;
       if (result.action === 'keep') { result.group.error = ''; result.group.kept = true; }
       if (result.action === 'retry') await generate([result.group]);
       if (result.action === 'rewrite') {
-        feedback = [feedback, result.feedback].filter(Boolean).join('\n');
         await generate(groups.filter(group => !group.kept));
       }
+    }
+    if (mode === 'summary') {
+      closeProgress = showVectorConsolidationProgress(runtime, '正在保存整理摘要…', false);
+      const saved = await manager.saveConsolidationSummaries(chat, snapshot, rows, runtime.controller.signal);
+      closeProgress(); closeProgress = null;
+      if (state.activeChatId === chat.id) renderVectorMemoryView();
+      showToast(saved ? `已保存 ${saved} 份整理摘要` : '本次没有可保存的整理摘要', saved ? 'success' : 'info');
+      return;
     }
     closeProgress = showVectorConsolidationProgress(runtime, '正在更新向量…');
     const result = await manager.saveConsolidation(chat, snapshot, rows, runtime.controller.signal, () => {

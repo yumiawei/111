@@ -114,6 +114,7 @@
             <div id="netease-qr-message">请使用网易云音乐 App 扫码并确认</div>
             <a id="netease-qr-link" target="_blank" rel="noopener noreferrer">在网易云音乐中打开</a>
           </div>
+          <p class="music-account-safety">登录后，一起听会用你的网易云账号播放该账号有权完整收听的歌曲。</p>
           <p class="music-account-safety">扫码会话由当前公共节点处理。该节点能够接触你的登录会话；本页不会要求账号、密码或短信验证码，也不会把登录会话发送给搜索节点。</p>
         </section>
         <section id="netease-playlists-section" class="music-account-card" hidden>
@@ -522,26 +523,45 @@
   </div>
   <div id="reading-display-settings-modal" class="modal">
     <div class="modal-content" style="height:auto;max-width:360px;">
-      <div class="modal-header"><span>阅读显示</span></div>
+      <div class="modal-header"><span>阅读设置</span></div>
       <div class="modal-body">
         <div class="form-group"><label>字号 <span id="reading-font-size-value">16px</span></label><input id="reading-font-size-range" type="range" min="12" max="24" step="1" value="16" style="width:100%;"></div>
         <div class="form-group"><label>行距 <span id="reading-line-height-value">1.8</span></label><input id="reading-line-height-range" type="range" min="1.4" max="2.2" step="0.1" value="1.8" style="width:100%;"></div>
         <div class="form-group"><label>阅读背景</label><select id="reading-theme-select"><option value="default">跟随界面</option><option value="paper">暖纸</option><option value="white">纯白</option><option value="dark">深色</option></select></div>
+        <label class="reading-settings-option">
+          <span>防剧透 <small>只把已显示的正文或你主动选中的文字发给 CHAR。</small></span>
+          <input type="checkbox" id="reading-spoiler-protection" role="switch">
+        </label>
+        <label class="reading-settings-option">
+          <span>防剧透提示词 <small>提醒 CHAR 只讨论提供的片段，别提前讲后续剧情。</small></span>
+          <input type="checkbox" id="reading-spoiler-prompt" role="switch">
+        </label>
       </div>
       <div class="modal-footer"><button class="cancel" id="cancel-reading-display-settings">取消</button><button class="save" id="save-reading-display-settings">保存</button></div>
     </div>
   </div>
-  <div id="product-category-manager-modal" class="modal">
-    <div class="modal-content" style="height: 60%;">
-      <div class="modal-header"> <span>管理商品分类</span> </div>
-      <div class="modal-body">
-        <div class="form-group"> <label>新建分类</label>
-          <div style="display: flex; gap: 10px;"> <input type="text" id="new-product-category-name-input" placeholder="输入分类名..." style="flex-grow: 1;"> <button id="add-new-product-category-btn" class="form-button" style="width: auto; margin-top: 0; padding: 0 15px;"data-lang-key="add">添加</button> </div>
-        </div>
-        <hr style="opacity: 0.2;">
-        <div id="existing-product-categories-list" style="display: flex; flex-direction: column; gap: 10px;"> </div>
+  <div id="reading-notes-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="reading-notes-title">
+    <div class="modal-content reading-notes-content">
+      <div class="modal-header">
+        <span id="reading-notes-title">阅读标记与笔记</span>
+        <button type="button" class="modal-close-btn" id="reading-note-close" aria-label="关闭">×</button>
       </div>
-      <div class="modal-footer"> <button class="save" id="close-product-category-manager-btn" style="width: 100%;"data-lang-key="done">完成</button> </div>
+      <div class="modal-body">
+        <div id="reading-note-list" class="reading-note-list" aria-label="已保存的阅读笔记" hidden></div>
+        <div class="reading-note-anchor">
+          <blockquote id="reading-note-quote"></blockquote>
+          <button type="button" id="reading-note-cutoff">读到这里</button>
+        </div>
+        <label for="reading-note-input">笔记</label>
+        <textarea id="reading-note-input" rows="4" maxlength="2000" placeholder="写下你的想法…"></textarea>
+        <p id="reading-note-status" role="status"></p>
+      </div>
+      <div class="modal-footer reading-note-actions">
+        <button type="button" class="cancel" id="reading-note-new">新建</button>
+        <button type="button" class="cancel" id="reading-note-delete" hidden>删除</button>
+        <button type="button" class="cancel" id="reading-note-save">保存笔记</button>
+        <button type="button" class="save" id="reading-note-share">发给 CHAR</button>
+      </div>
     </div>
   </div>
   <div id="variation-selection-modal" class="modal">
@@ -791,6 +811,76 @@
     </div>
 </div>
 <!-- ▲▲▲ NovelAI 测试生成弹窗结束 ▲▲▲ -->
+
+<dialog id="image-reference-dialog" aria-labelledby="image-reference-title">
+    <form id="image-reference-form">
+        <header>
+            <h2 id="image-reference-title">锁脸生图</h2>
+            <button type="button" id="image-reference-close" autofocus>关闭</button>
+        </header>
+        <div class="image-reference-body">
+            <div class="image-reference-field">
+                <label for="image-reference-mode">画面人物</label>
+                <div class="image-reference-select">
+                    <select id="image-reference-mode">
+                        <option value="user">USER 单人</option>
+                        <option value="char">CHAR 单人</option>
+                        <option value="both">USER + CHAR 合照</option>
+                    </select>
+                </div>
+            </div>
+            <div class="image-reference-slots" role="group" aria-label="参考图">
+                <div data-reference-role="user">
+                    <div class="image-reference-slot-header">
+                        <span id="image-reference-user-label">USER 参考图</span>
+                        <button type="button" aria-label="移除 USER 参考图" data-remove-reference hidden>移除</button>
+                    </div>
+                    <label class="image-reference-upload">
+                        <input type="file" id="image-reference-user" aria-labelledby="image-reference-user-label" accept="image/png,image/jpeg,image/webp">
+                        <img alt="USER 参考图预览" hidden>
+                        <span class="image-reference-upload-empty">添加图片</span>
+                        <span class="image-reference-upload-replace">更换图片</span>
+                    </label>
+                </div>
+                <div data-reference-role="char">
+                    <div class="image-reference-slot-header">
+                        <span id="image-reference-char-label">CHAR 参考图</span>
+                        <button type="button" aria-label="移除 CHAR 参考图" data-remove-reference hidden>移除</button>
+                    </div>
+                    <label class="image-reference-upload">
+                        <input type="file" id="image-reference-char" aria-labelledby="image-reference-char-label" accept="image/png,image/jpeg,image/webp">
+                        <img alt="CHAR 参考图预览" hidden>
+                        <span class="image-reference-upload-empty">添加图片</span>
+                        <span class="image-reference-upload-replace">更换图片</span>
+                    </label>
+                </div>
+            </div>
+            <div class="image-reference-field">
+                <label for="image-reference-provider">生图服务</label>
+                <div class="image-reference-select">
+                    <select id="image-reference-provider">
+                        <option value="openaiimag">GPT Image</option>
+                        <option value="googleimag">Gemini 图像</option>
+                        <option id="image-reference-novel-option" value="naiimag">NovelAI V4.5（单人）</option>
+                    </select>
+                </div>
+            </div>
+            <div class="image-reference-field">
+                <label for="image-reference-prompt">画面描述</label>
+                <textarea id="image-reference-prompt" rows="3" maxlength="2000" required placeholder="例如：傍晚的海边，穿休闲服拍一张合照"></textarea>
+            </div>
+            <p class="image-reference-note">参考图保存在本机，生成时会发送给所选生图服务及配置的中转。</p>
+            <img id="image-reference-result" alt="生成结果" hidden>
+        </div>
+        <footer>
+            <p id="image-reference-status" role="status"></p>
+            <div class="image-reference-actions">
+                <button type="submit">生成图片</button>
+                <button type="button" id="image-reference-send" hidden>发到聊天</button>
+            </div>
+        </footer>
+    </form>
+</dialog>
 
 <!-- ▼▼▼ 角色专属NAI出图设置弹窗 ▼▼▼ -->
 <div id="character-nai-prompts-modal" class="modal" style="display: none;">

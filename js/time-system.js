@@ -143,19 +143,41 @@
     window.TimeZoneTools?.resetSearch(select.id);
   }
 
-  function getMemberTimeZone(member) {
+  function getInheritedMemberTimeZone(member) {
     const profile = window.state?.chats?.[member.id];
     return profile?.settings?.characterTimeZone ?? member.characterTimeZone ?? '';
+  }
+
+  function getMemberTimeZone(member) {
+    return member.groupTimeZoneOverride ?? getInheritedMemberTimeZone(member);
+  }
+
+  function loadMemberTimeZone(member) {
+    const select = document.getElementById('member-time-zone-select');
+    if (!select) return;
+    const inheritedZone = getInheritedMemberTimeZone(member);
+    const profile = window.state?.chats?.[member.id];
+    populateRoleTimeZones(select, member.groupTimeZoneOverride ?? '');
+    select.options[0].textContent = '按人设与剧情判断';
+    if (!profile && !inheritedZone) return;
+
+    const option = document.createElement('option');
+    option.value = 'inherit';
+    option.dataset.excludeFromTimeZoneSearch = 'true';
+    const label = inheritedZone === 'follow-user' ? '跟随我的时区' : (TIME_ZONE_LABELS[inheritedZone] || validTimeZone(inheritedZone, '未设置'));
+    option.textContent = `${profile ? '沿用角色时区' : '沿用原群时区'}（${label}）`;
+    select.prepend(option);
+    if (member.groupTimeZoneOverride == null) select.value = option.value;
   }
 
   function saveMemberTimeZone(member) {
     const select = document.getElementById('member-time-zone-select');
     if (!select || !member) return;
-    member.characterTimeZone = select.value;
-    const profile = window.state?.chats?.[member.id];
-    if (profile) {
-      profile.settings = profile.settings || {};
-      profile.settings.characterTimeZone = select.value;
+    const value = select.value;
+    if (value === 'inherit' || (value === '' && !window.state?.chats?.[member.id] && !member.characterTimeZone)) {
+      delete member.groupTimeZoneOverride;
+    } else {
+      member.groupTimeZoneOverride = value;
     }
   }
 
@@ -1012,6 +1034,7 @@
     buildLocalContext,
     populateRoleTimeZones,
     getMemberTimeZone,
+    loadMemberTimeZone,
     saveMemberTimeZone,
     defaults: TIME_AWARENESS_DEFAULTS,
     presetRules: PRESET_RULES,
