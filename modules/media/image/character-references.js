@@ -2,6 +2,12 @@
   const rolesByMode = {user: ['user'], char: ['char'], both: ['user', 'char']};
   const labels = {user: 'USER', char: 'CHAR'};
   const geminiModel = 'gemini-3.1-flash-image';
+  // 魔搭文生图模型（如 Z-Image-Turbo）不支持参考图，锁脸自动切到编辑模型；
+  // 若用户在魔搭生图设置里填的本身就是编辑模型，则用她填的。
+  function modelScopeEditModel() {
+    const configured = localStorage.getItem('modelscope-image-model') || getModelScopeImageSettings().model || '';
+    return /edit/i.test(configured) ? configured : 'Qwen/Qwen-Image-Edit-2511';
+  }
   const googleOrigin = 'https://generativelanguage.googleapis.com';
   const byId = id => document.getElementById(id);
 
@@ -37,6 +43,12 @@
         throw new Error('Gemini 锁脸当前使用官方 Google 生图地址。');
       }
       return {recipient: googleOrigin, description: '使用 Gemini 3.1 Flash Image。'};
+    }
+    if (provider === 'modelscopeimag') {
+      if (!localStorage.getItem('modelscope-image-api-key')) throw new Error('请先在魔搭生图设置中填写访问令牌。');
+      const settings = getModelScopeImageSettings();
+      const recipient = new URL(settings.endpoint || 'https://api-inference.modelscope.cn/v1').origin;
+      return {recipient, description: `锁脸自动使用 ${modelScopeEditModel()}，参考图会发送到该地址；生成较慢，请耐心等。`};
     }
     throw new Error('请选择生图服务。');
   }
@@ -159,9 +171,23 @@
     } else {
       const fullPrompt = imagePrompt(prompt, references);
       if (providerInfo(provider, mode).recipient !== recipient) throw new Error('生图地址已更换，请重新生成。');
-      result = provider === 'openaiimag'
-        ? await generateOpenAIImageFromPrompt(fullPrompt, references, apiTrace)
-        : await generateGeminiImage(fullPrompt, references, apiTrace);
+      if (provider === 'modelscopeimag') {
+        const imageUrls = await Promise.all(references.map(({image}) => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('无法读取参考图。'));
+          reader.readAsDataURL(image);
+        })));
+        result = await generateModelScopeImageFromPrompt(fullPrompt, null, {
+          imageUrls,
+          model: modelScopeEditModel(),
+          apiTrace
+        });
+      } else {
+        result = provider === 'openaiimag'
+          ? await generateOpenAIImageFromPrompt(fullPrompt, references, apiTrace)
+          : await generateGeminiImage(fullPrompt, references, apiTrace);
+      }
     }
     return {...result, imageReference: {mode, recipient}};
   }

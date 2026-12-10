@@ -846,7 +846,7 @@
     return data?.errors?.message || data?.error?.message || data?.message || data?.msg || fallback;
   }
 
-  async function generateModelScopeImageFromPrompt(aiPrompt, onProgress) {
+  async function generateModelScopeImageFromPrompt(aiPrompt, onProgress, options = {}) {
     const prompt = String(aiPrompt || '').trim() || 'A beautiful scene';
     const rawToken = localStorage.getItem('modelscope-image-api-key');
     if (!rawToken) {
@@ -854,7 +854,9 @@
     }
 
     const settings = getModelScopeImageSettings();
-    const model = localStorage.getItem('modelscope-image-model') || settings.model || 'Tongyi-MAI/Z-Image-Turbo';
+    const model = options.model || localStorage.getItem('modelscope-image-model') || settings.model || 'Tongyi-MAI/Z-Image-Turbo';
+    // 锁脸生图走编辑模型：参考图以 data URI 数组放进 image_url（魔搭 API 实测支持）
+    const imageUrls = Array.isArray(options.imageUrls) ? options.imageUrls.filter(Boolean) : [];
     const baseEndpoint = (settings.endpoint || 'https://api-inference.modelscope.cn/v1').replace(/\/+$/, '');
     const token = getRandomValue(rawToken);
     const finalPrompt = settings.positivePrompt ? `${prompt}, ${settings.positivePrompt}` : prompt;
@@ -867,13 +869,19 @@
     let submitResponse;
     try {
       submitResponse = await fetch(`${baseEndpoint}/images/generations`, {
+        apiTrace: options.apiTrace,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
           'X-ModelScope-Async-Mode': 'true'
         },
-        body: JSON.stringify({
+        body: JSON.stringify(imageUrls.length ? {
+          model,
+          prompt: finalPrompt,
+          n: 1,
+          image_url: imageUrls
+        } : {
           model,
           prompt: finalPrompt,
           n: 1,
@@ -892,14 +900,16 @@
     console.log(`🎨 [魔搭生图] 任务已提交: ${taskId}，开始轮询...`);
     reportProgress('任务已提交，等待生成');
 
-    // 第2步：轮询任务状态（每3秒一次，上限约150秒）
-    const deadline = Date.now() + 150000;
+    // 第2步：轮询任务状态（每3秒一次；文生图上限约150秒，编辑模型排队慢，锁脸放宽到约480秒）
+    const timeoutMs = imageUrls.length ? 480000 : 150000;
+    const deadline = Date.now() + timeoutMs;
     let remoteImageUrl = null;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 3000));
       let taskData;
       try {
         const taskResponse = await fetch(`${baseEndpoint}/tasks/${taskId}`, {
+          apiTrace: options.apiTrace,
           method: 'GET',
           headers: {
             'Authorization': `Bearer ${token}`,
@@ -933,7 +943,7 @@
     }
 
     if (!remoteImageUrl) {
-      throw new Error('魔搭生图超时（超过150秒任务还没完成），请稍后重试。');
+      throw new Error(`魔搭生图超时（超过${Math.round(timeoutMs / 1000)}秒任务还没完成），请稍后重试。`);
     }
 
     // 第3步：下载图片转成本地数据（下载失败则退回远程链接直接展示）
