@@ -10,16 +10,16 @@
   // state 通过全局作用域访问（window.state，由 init-and-state.js 初始化）
 
   function showMessageActions(timestamp) {
-    const chat = state.chats[state.activeChatId];
+    const chatId = state.activeChatId;
+    const chat = state.chats[chatId];
+    if (!chat || isSelectionMode) return;
     document.getElementById('publish-to-announcement-btn').style.display = chat.isGroup ? 'block' : 'none';
 
-    if (isSelectionMode) return;
-
-    activeMessageTimestamp = timestamp;
-    
     // 检查此消息前面是否有被隐藏的思考过程
     const msgIndex = chat.history.findIndex(m => m.timestamp === timestamp);
     const message = chat.history[msgIndex];
+    if (!message) return;
+    activeMessageTimestamp = timestamp;
     const downloadAiVoiceBtn = document.getElementById('download-ai-voice-btn');
     if (downloadAiVoiceBtn) {
       downloadAiVoiceBtn.style.display = message?.type === 'voice_message' && message.role === 'assistant'
@@ -68,6 +68,29 @@
     document.getElementById('erase-message-btn').style.display = 'none';
     activeMessageTimestamp = null;
   }
+
+  async function setChatMessageFavorites(chatId, messages) {
+    if (!messages.length) return 0;
+    const byTimestamp = new Map(messages.map(message => [message.timestamp, message]));
+    return db.transaction('rw', db.favorites, async () => {
+      const existing = await db.favorites.where('originalTimestamp').anyOf([...byTimestamp.keys()])
+        .filter(item => item.type === 'chat_message' && item.chatId === chatId).toArray();
+
+      for (const item of existing) byTimestamp.delete(item.originalTimestamp);
+      const savedAt = Date.now();
+      const additions = Array.from(byTimestamp.values(), message => ({
+        type: 'chat_message',
+        content: message,
+        chatId,
+        timestamp: savedAt,
+        originalTimestamp: message.timestamp
+      }));
+      if (additions.length) await db.favorites.bulkAdd(additions);
+      return additions.length;
+    });
+  }
+
+  window.setChatMessageFavorites = setChatMessageFavorites;
 
   // Snapshot both the conversation and timestamps before awaiting confirmation.
   // The same deletion path serves the long-press menu and multi-selection toolbar.
@@ -1208,6 +1231,13 @@
           break;
       }
 
+      if (newMessage.type === 'narration') {
+        newMessage.content = window.RemarkNames.generatedNarration(chat, newMessage.content);
+        if (!newMessage.content) {
+          await showCustomAlert('请检查旁白里的姓名', '请用本名写明参与者，缺少本名时可只写能确认的事件。');
+          return;
+        }
+      }
       newMessages.push(newMessage);
     }
 
@@ -1407,6 +1437,13 @@
     }
     // Resolve identities before undoing the previous response. Cancellation keeps it intact.
     for (const action of newMessagesArray) {
+      if (action?.type === 'narration') {
+        action.content = window.RemarkNames.generatedNarration(chat, action.content);
+        if (!action.content) {
+          await showCustomAlert('请检查旁白里的姓名', '请用本名写明参与者，缺少本名时可只写能确认的事件。');
+          return;
+        }
+      }
       if (action && action.type && !await window.CharacterIdentity.prepare(chat, action, true)) return;
     }
     if (state.activeChatId !== chat.id || state.chats[chat.id] !== chat) return;
@@ -1954,29 +1991,7 @@
           continue;
         }
         case 'update_thoughts': {
-          if (!chat.isGroup) {
-            if (msgData.heartfelt_voice) chat.heartfeltVoice = String(msgData.heartfelt_voice);
-            if (msgData.random_jottings) chat.randomJottings = String(msgData.random_jottings);
-            
-            // 动态收集自定义心声变量 (导演模式)
-            if (!chat.customThoughts) {
-              chat.customThoughts = {};
-            }
-            for (const key in msgData) {
-              if (!['type', 'heartfelt_voice', 'random_jottings', 'actorId', 'senderId', 'name'].includes(key)) {
-                chat.customThoughts[key] = String(msgData[key]);
-              }
-            }
-            
-            if (!Array.isArray(chat.thoughtsHistory)) chat.thoughtsHistory = [];
-            chat.thoughtsHistory.push({
-              heartfeltVoice: chat.heartfeltVoice,
-              randomJottings: chat.randomJottings,
-              customThoughts: JSON.parse(JSON.stringify(chat.customThoughts)),
-              timestamp: Date.now()
-            });
-            if (chat.thoughtsHistory.length > 50) chat.thoughtsHistory.shift();
-          }
+          if (!chat.isGroup) recordResponseThoughts(chat, msgData);
           continue;
         }
         case 'quote_reply': { // 这是在 saveEditedAiResponse() 函数中的
@@ -2124,16 +2139,15 @@
     };
 
     messageToRecall.type = 'recalled_message';
-    messageToRecall.content = isUserRecall ? '你撤回了一条消息' : '对方撤回了一条消息';
+    const recalledBy = isUserRecall ? window.RemarkNames.participantNames(chat).user
+      : window.RemarkNames.eventName(chat, messageToRecall.senderName, messageToRecall.senderId);
+    messageToRecall.content = `${recalledBy}撤回了一条消息`;
     messageToRecall.recalledData = recalledData;
     delete messageToRecall.meaning;
     delete messageToRecall.quote;
 
 
     if (isUserRecall) {
-
-      const myNickname = chat.isGroup ? (chat.settings.myNickname || '我') : '我';
-
 
       let recalledContentText = '';
       if (recalledData.originalType === 'sticker') {
@@ -2147,7 +2161,7 @@
 
       const hiddenMessageForAI = {
         role: 'system',
-        content: `[系统提示：用户（${myNickname}）刚刚撤回了一条消息。撤回前的内容是：${recalledContentText}。请你对此作出回应，可以表现出好奇、开玩笑（比如'我截图了！'）、或者根据你的人设表示理解或疑惑。]`,
+        content: `[系统提示：${recalledBy}刚刚撤回了一条消息。撤回前的内容是：${recalledContentText}。请根据人设对此作出回应。]`,
         timestamp: Date.now(),
         isHidden: true
       };

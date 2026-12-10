@@ -4,7 +4,34 @@
         <span data-lang-key="apiSettingsTitle">设置</span> 
         <span class="save-btn" id="save-api-settings-btn" data-lang-key="save">完成</span> 
       </div>
-      
+
+      <dialog id="api-model-test-dialog" aria-labelledby="api-model-test-title" aria-describedby="api-model-test-target">
+        <form id="api-model-test-form">
+          <h2 id="api-model-test-title">测试调用</h2>
+          <p id="api-model-test-target"></p>
+          <div id="api-model-test-fields">
+            <label for="api-model-test-message">发送内容</label>
+            <textarea id="api-model-test-message" rows="3" required autofocus></textarea>
+            <div id="api-model-test-warning">
+              <strong>本次调用可能扣费或占用免费次数。</strong>
+              <span>使用公益站或免费接口前，请确认站方允许测试。</span>
+            </div>
+            <label class="api-model-test-acknowledgment">
+              <input type="checkbox" id="api-model-test-ack" aria-describedby="api-model-test-warning" required>
+              <span>我已确认服务商允许本次测试</span>
+            </label>
+          </div>
+          <div id="api-model-test-result">
+            <p id="api-model-test-status" role="status"></p>
+            <div id="api-model-test-output"></div>
+          </div>
+          <div class="api-model-test-actions">
+            <button type="button" id="api-model-test-close">取消</button>
+            <button type="submit" id="api-model-test-send" disabled>确认发送</button>
+          </div>
+        </form>
+      </dialog>
+
       <div class="settings-container ios-scroll-container">
         <div class="settings-section" data-api-category="system">
           <div class="settings-item"><div><label>聊天设置模板</label><div class="settings-desc">旁白、语言与回复偏好 · 新聊天默认设置</div></div><div class="settings-right"><button type="button" class="settings-mini-btn" data-chat-templates>管理</button></div></div>
@@ -114,10 +141,18 @@
                     <button id="fetch-models-btn" class="settings-mini-btn">拉取</button>
                 </div>
             </div>
+            <div class="api-model-test-trigger">
+                <button type="button" class="settings-mini-btn" data-api-model-test="primary" aria-haspopup="dialog" aria-label="测试调用主 API">测试调用</button>
+            </div>
         </div>
 
         <div class="settings-header" data-api-category="ai">随机头部与宏规则</div>
         <div class="settings-section prompt-macro-section">
+            <div class="settings-item">
+                <label for="gemini-auto-random-head">Gemini 免填随机桶</label>
+                <label class="toggle-switch"><input type="checkbox" id="gemini-auto-random-head" aria-describedby="gemini-auto-random-help"><span class="slider"></span></label>
+            </div>
+            <p id="gemini-auto-random-help" class="prompt-macro-hint">发给 Gemini 的聊天请求会自动加一小段随机标记。效果因线路而异，开头变化也可能降低缓存命中。</p>
             <div class="settings-item">
                 <label for="prompt-macro-enabled">启用随机头部与宏处理</label>
                 <label class="toggle-switch"><input type="checkbox" id="prompt-macro-enabled" aria-controls="prompt-macro-panel"><span class="slider"></span></label>
@@ -145,8 +180,17 @@
         </div>
         <div class="settings-header" data-api-category="ai">🧭 模型路由观察 · 趣味参考</div>
         <div class="settings-section prompt-macro-section">
-            <div class="settings-item"><label for="model-route-enabled">观察接口报告的模型</label><label class="toggle-switch"><input type="checkbox" id="model-route-enabled" aria-controls="model-route-panel"><span class="slider"></span></label></div>
+            <div class="settings-item"><label for="model-route-enabled">观察模型并提醒明显变化</label><label class="toggle-switch"><input type="checkbox" id="model-route-enabled" aria-controls="model-route-panel"><span class="slider"></span></label></div>
             <div id="model-route-panel" class="prompt-macro-panel" hidden><p>默认关闭。开启后记录请求模型与接口返回的模型标识，聊天标题下可查看最近结果。不额外请求或询问模型身份；接口未提供时显示“无法判断”。标识一致也不能排除隐藏路由。</p><details class="prompt-macro-disclosure"><summary><span>最近的观察结果<small>请求模型与接口报告，一起对照查看</small></span></summary><div id="model-route-results"></div></details></div>
+        </div>
+
+        <div class="settings-header" data-api-category="ai">缓存省钱</div>
+        <div class="settings-section prompt-macro-section">
+            <div class="settings-item">
+                <label for="model-prompt-cache">优化 DeepSeek 和 Claude 聊天缓存</label>
+                <label class="toggle-switch"><input type="checkbox" id="model-prompt-cache" aria-describedby="model-prompt-cache-help"><span class="slider"></span></label>
+            </div>
+            <p id="model-prompt-cache-help" class="prompt-macro-hint">尽量复用重复发送的内容。Claude 官方和支持缓存的第三方线路可以请求缓存，首次写入可能有额外费用。到主页的「API 调用记录」开启记录后，可查看每次用了多少缓存。</p>
         </div>
 
         <!-- 参数设置 -->
@@ -154,12 +198,19 @@
         <div class="settings-section">
              <div class="settings-item" style="display: flex !important; flex-direction: column !important; align-items: stretch !important; gap: 12px !important; width: 100% !important; box-sizing: border-box !important;">
                 <div style="display: flex !important; justify-content: space-between !important; align-items: center !important; width: 100% !important;">
-                    <label style="margin: 0 !important; width: auto !important; flex: 1 1 auto !important;">温度 (Temperature)</label>
-                    <button id="reset-api-temperature-btn" class="settings-mini-btn" style="padding: 2px 8px !important; font-size: 12px !important; margin: 0 !important; min-width: auto !important; height: auto !important; flex: 0 0 auto !important;">重置</button>
+                    <div>
+                        <label for="api-temperature-enabled" style="margin: 0 !important; width: auto !important;">温度 (Temperature)</label>
+                        <div style="font-size: 12px; color: var(--text-secondary);">关闭后使用模型的默认温度</div>
+                    </div>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="api-temperature-enabled" aria-controls="api-temperature-config" checked>
+                        <span class="slider"></span>
+                    </label>
                 </div>
-                <div style="display: flex !important; align-items: center !important; gap: 10px !important; width: 100% !important;">
+                <div id="api-temperature-config" style="display: flex; align-items: center !important; gap: 10px !important; width: 100% !important;">
                     <input type="range" id="api-temperature-slider" min="0" max="2" step="0.1" value="0.8" style="flex-grow: 1 !important; width: auto !important;">
                     <input type="number" id="api-temperature-input" class="settings-num-input" min="0" max="2" step="0.1" value="0.8" style="width: 60px !important; text-align: center !important; flex: 0 0 auto !important;">
+                    <button type="button" id="reset-api-temperature-btn" class="settings-mini-btn" style="padding: 2px 8px !important; font-size: 12px !important; margin: 0 !important; min-width: auto !important; height: auto !important; flex: 0 0 auto !important;">重置</button>
                 </div>
             </div>
             <div class="settings-item">
@@ -295,6 +346,9 @@
                     <!-- 按钮放在旁边 -->
                     <button id="fetch-secondary-models-btn" class="settings-mini-btn">拉取</button>
                 </div>
+            </div>
+            <div class="api-model-test-trigger">
+                <button type="button" class="settings-mini-btn" data-api-model-test="secondary" aria-haspopup="dialog" aria-label="测试调用副 API">测试调用</button>
             </div>
         </div>
 
@@ -470,6 +524,16 @@
                 </label>
             </div>
             <div class="settings-item">
+                <div style="flex: 1; min-width: 0; padding-right: 12px;">
+                    <label for="background-qzone-only-switch">后台只发动态</label>
+                    <div class="settings-desc">只进行动态互动，不主动聊天或来电；角色设置优先。需开启后台角色活动。</div>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="background-qzone-only-switch">
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div class="settings-item">
                 <label>检测间隔 (秒)</label>
                 <div class="settings-right">
                     <input type="number" id="background-interval-input" min="30" value="60" class="settings-num-input">
@@ -625,14 +689,14 @@
         <div class="settings-section">
             <!-- 通用生图 -->
             <div class="settings-item">
-                <label>启用通用 AI 生图</label>
+                <label for="enable-ai-drawing-switch">启用通用 AI 生图</label>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="enable-ai-drawing-switch">
+                    <input type="checkbox" id="enable-ai-drawing-switch" aria-controls="pollinations-details">
                     <span class="slider"></span>
                 </label>
             </div>
             <!-- Pollinations 详情 (JS控制显示/隐藏) -->
-            <div id="pollinations-details" style="display:none; background-color: #f9f9f9; border-top: 0.5px solid #ebedf0;">
+            <div id="pollinations-details" class="image-api-details" style="display:none;">
                 <div class="settings-item">
                     <label>API Key</label>
                     <div class="settings-right">
@@ -660,27 +724,59 @@
             
             <!-- NovelAI -->
             <div class="settings-item">
-                <label>启用 NovelAI</label>
+                <label for="novelai-switch">启用 NovelAI</label>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="novelai-switch">
+                    <input type="checkbox" id="novelai-switch" aria-controls="novelai-details">
                     <span class="slider"></span>
                 </label>
             </div>
             
-            <!-- Google Imagen -->
-            <div class="settings-item">
-                <label>启用 Google Imagen</label>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="google-imagen-switch">
-                    <span class="slider"></span>
-                </label>
+            <!-- NovelAI 详情 (JS控制显示/隐藏) -->
+            <div id="novelai-details" style="display:none;">
+                <div class="nai-field">
+                    <label for="novelai-endpoint">生图地址</label>
+                    <input type="url" id="novelai-endpoint" placeholder="留空使用官网，或粘贴公益站／中转站地址" autocomplete="off">
+                    <small>基础地址和完整生图地址都可以填写。使用站点提供的 API 地址。</small>
+                </div>
+                <div class="nai-field">
+                    <label for="novelai-model">模型（可搜索或手动填写）</label>
+                    <div class="nai-model-row">
+                        <input type="text" id="novelai-model" list="novelai-model-options" placeholder="选择或输入站点模型名" autocomplete="off">
+                        <button type="button" id="novelai-fetch-models-btn" class="settings-mini-btn">拉取模型</button>
+                    </div>
+                    <datalist id="novelai-model-options"></datalist>
+                    <small>拉取只读取清单，不会生图。不提供清单的站点也可手动填写。</small>
+                </div>
+                <div class="settings-item">
+                    <label>API Key</label>
+                    <div class="settings-right">
+                        <div style="position:relative; width:100%;">
+                             <input type="password" id="novelai-api-key" placeholder="填写官网或当前站点的 Key" autocomplete="off">
+                             <span id="novelai-key-toggle" style="position: absolute; right: 0; top: 50%; transform: translateY(-50%); cursor: pointer;">🧐</span>
+                        </div>
+                    </div>
+                </div>
+                <details>
+                    <summary>高级连接设置</summary>
+                    <div class="nai-field"><label for="novelai-protocol">连接方式</label><select id="novelai-protocol"><option value="auto">自动（通常无需调整）</option><option value="native">NovelAI 原生</option><option value="images">OpenAI 图片兼容</option></select><small>站点说明要求“Images / OpenAI 生图”时，选择图片兼容。自动模式优先使用 NovelAI 原生。</small></div>
+                    <div class="nai-field"><label for="novelai-address-mode">地址填写方式</label><select id="novelai-address-mode"><option value="auto">自动识别常见路径</option><option value="base">基础地址（补全生图路径）</option><option value="full">完整地址（原样使用）</option></select><small>站点给的地址使用特殊路径时，选“完整地址”。</small></div>
+                    <div class="nai-field"><label for="novelai-models-url">模型列表地址（选填）</label><input type="url" id="novelai-models-url" placeholder="通常留空，特殊站点填写完整模型列表地址" autocomplete="off"></div>
+                    <div class="nai-field"><label for="novelai-model-family">模型版本</label><select id="novelai-model-family"><option value="auto">按模型名识别</option><option value="v3">V3</option><option value="v4">V4</option><option value="v45">V4.5</option><option value="v5">V5</option></select><small>站点使用自定义别名时，按站点说明选择对应版本。</small></div>
+                    <div class="nai-field"><label for="novelai-proxy-scope">跨域代理范围</label><select id="novelai-proxy-scope"><option value="official">只用于官网（保留旧设置）</option><option value="always">也用于自定义站点</option></select><small>代理地址仍在“生成参数”中设置。多数公益站可以直接连接。</small></div>
+                </details>
+                <p id="novelai-status" role="status" aria-live="polite"></p>
+                <div class="settings-item" style="justify-content: space-around;">
+                    <button type="button" id="novelai-save-connection-btn" class="settings-mini-btn">保存连接</button>
+                    <button id="novelai-settings-btn" class="settings-mini-btn">⚙️ 生成参数</button>
+                    <button id="novelai-test-btn" class="settings-mini-btn">🧪 测试生成</button>
+                </div>
             </div>
 
-            <!-- OpenAI GPT Image -->
+            <!-- Google Imagen -->
             <div class="settings-item">
-                <label>启用 GPT 生图</label>
+                <label for="google-imagen-switch">启用 Google Imagen</label>
                 <label class="toggle-switch">
-                    <input type="checkbox" id="openai-image-switch">
+                    <input type="checkbox" id="google-imagen-switch" aria-controls="google-imagen-details">
                     <span class="slider"></span>
                 </label>
             </div>
@@ -695,15 +791,28 @@
             </div>
             
             <!-- Google Imagen 详情 (JS控制显示/隐藏) -->
-            <div id="google-imagen-details" style="display:none; background-color: #f9f9f9; border-top: 0.5px solid #ebedf0;">
+            <div id="google-imagen-details" class="image-api-details" style="display:none;">
+                <div class="settings-item google-imagen-preset-row">
+                    <label for="google-imagen-preset-select">生图 API 预设</label>
+                    <p class="google-imagen-preset-description" id="google-imagen-preset-description">保存接口地址、模型、宽高比和附加提示词。API Key 单独填写。</p>
+                    <div class="google-imagen-preset-controls">
+                        <select id="google-imagen-preset-select" class="settings-select" aria-describedby="google-imagen-preset-description">
+                            <option value="">选择 API 预设</option>
+                        </select>
+                        <div class="google-imagen-preset-actions">
+                            <button type="button" id="google-imagen-save-config-btn" class="settings-mini-btn">保存为 API 预设</button>
+                            <button type="button" id="google-imagen-delete-preset-btn" class="settings-mini-btn" disabled>删除</button>
+                        </div>
+                    </div>
+                </div>
                 <div class="settings-item">
-                    <label>API 地址</label>
+                    <label for="google-imagen-endpoint">API 地址</label>
                     <div class="settings-right">
                         <input type="text" id="google-imagen-endpoint" placeholder="https://generativelanguage.googleapis.com" style="width:100%; font-size:12px;">
                     </div>
                 </div>
                 <div class="settings-item">
-                    <label>API Key</label>
+                    <label for="google-imagen-api-key">API Key</label>
                     <div class="settings-right">
                         <div style="position:relative; width:100%;">
                              <input type="password" id="google-imagen-api-key" placeholder="AIzaSy...">
@@ -712,14 +821,9 @@
                     </div>
                 </div>
                 <div class="settings-item">
-                    <label>模型（可搜索或手动填写）</label>
+                    <label for="google-imagen-model">模型</label>
                     <div class="settings-right" style="display:flex; gap:6px; align-items:center;">
-                         <input type="text" id="google-imagen-model" list="google-imagen-model-options" placeholder="选择或输入模型名，如 imagen-4.0-generate-001" autocomplete="off" style="flex:1;">
-                         <datalist id="google-imagen-model-options">
-                            <option value="imagen-4.0-generate-001">Imagen 4 Standard</option>
-                            <option value="imagen-4.0-ultra-generate-001">Imagen 4 Ultra</option>
-                            <option value="imagen-4.0-fast-generate-001">Imagen 4 Fast</option>
-                         </datalist>
+                        <select id="google-imagen-model" class="settings-select" style="flex:1;"></select>
                         <button id="google-imagen-fetch-models-btn" class="settings-mini-btn" style="white-space:nowrap; padding:4px 8px; font-size:12px;">🔄 拉取</button>
                     </div>
                 </div>
@@ -746,3 +850,14 @@
                     <div class="settings-right">
                         <textarea id="google-imagen-negative" rows="2" placeholder="仅对支持的中转API有效" style="width:100%; border:1px solid #ccc; border-radius:4px; padding:5px; font-size:12px; resize:vertical;"></textarea>
                     </div>
+                </div>
+                <div class="settings-item" style="justify-content: space-around;">
+                    <button id="google-imagen-test-btn" class="settings-mini-btn">🧪 测试生成</button>
+                </div>
+                <div id="google-imagen-test-result" style="display: none; padding: 10px 15px;">
+                    <div style="font-weight: bold; color: #333; margin-bottom: 10px;">生成结果：</div>
+                    <div style="text-align: center; background: #f8f9fa; padding: 15px; border-radius: 8px; border: 1px solid #e9ecef;">
+                        <img id="google-imagen-result-image" style="max-width: 100%; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+                    </div>
+                </div>
+            </div>

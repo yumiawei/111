@@ -3,6 +3,34 @@
     if (!chatId) return;
     const chat = options.previewChat || state.chats[chatId];
     if (!chat) return;
+    const inspector = globalThis.ApiCallInspector;
+    const preview = options.preview === true;
+    const targetMember = options.networkMemberId == null ? undefined
+      : chat.members?.find(member => String(member.id) === String(options.networkMemberId));
+    const triggerMessage = options.apiMessage || chat.history?.findLast(message => message.role === 'user' && !message.isHidden);
+    const replyAction = options.apiAction || (preview ? '生成候选回复' : options.manual ? '等待回复' : '生成回复');
+    const apiOperation = inspector?.step(options.apiOperation, replyAction, {
+      path: options.apiPath || (preview ? '聊天 → 和模型沟通' : chat.isGroup ? '聊天 → 群聊' : '聊天 → 私聊'),
+      trigger: options.apiTrigger || (preview || options.manual ? '手动操作' : undefined),
+      chat, message: triggerMessage, relatedTo: options.apiRelatedTo, reason: options.apiReason,
+      target: options.networkMemberId == null ? undefined : {
+        id: options.networkMemberId, name: targetMember?.originalName || targetMember?.name, type: '指定群成员'
+      }
+    });
+    const traceApi = (action, details) => inspector?.step(apiOperation, action, details);
+    const customNarratorPrompt = chat.settings.enableNarratorMode && !chat.settings.isOfflineMode
+      && typeof chat.settings.customNarratorPrompt === 'string' ? chat.settings.customNarratorPrompt.trim() : '';
+    let narratorInstruction = '';
+    if (chat.settings.enableNarratorMode) {
+      const prompt = customNarratorPrompt
+        ? `# 旁白输出规则
+- 回复使用 JSON 数组，至少包含一条 \`{"type": "narration", "content": "旁白内容"}\`。角色对白使用普通聊天消息。
+- 以下提示词适用于旁白的写法与位置。旁白语言和姓名沿用应用规则。
+
+${customNarratorPrompt}`
+        : getDefaultNarratorPrompt(chat.isGroup);
+      narratorInstruction = `\n${prompt}\n`;
+    }
     const isPreview = options.preview === true;
     let macroSession;
     const renderMacroEntry = (text, scope) => macroSession ? macroSession.render(text, scope) : Promise.resolve(text);
@@ -96,8 +124,6 @@
 
       const lastMessage = chat.history.slice(-1)[0];
       const isVideoCallRequest = lastMessage && lastMessage.role === 'system' && lastMessage.content.includes('视频通话请求');
-      const isVoiceCallRequest = lastMessage && lastMessage.role === 'system' && lastMessage.content.includes('语音通话请求');
-
       if (isVideoCallRequest && !isPreview && !options.candidateContent) {
         console.log(`检测到视频通话请求，为角色 "${chat.name}" 触发专属决策流程...`);
 
@@ -126,6 +152,7 @@
         现在，请立即做出决策。`;
         }
 
+        if (window.CharacterNetwork) callDecisionPrompt = await window.CharacterNetwork.complete(callDecisionPrompt, chat, { renderEntry: renderMacroEntry });
         const messagesForCallDecision = [{
           role: 'user',
           content: callDecisionPrompt
@@ -134,7 +161,9 @@
         try {
           let geminiConfig = toGeminiRequestData(model, apiKey, callDecisionPrompt, messagesForCallDecision);
           let isGemini = proxyUrl === GEMINI_API_URL;
-          const response = isGemini ? await fetch(geminiConfig.url, geminiConfig.data) : await fetch(`${proxyUrl}/v1/chat/completions`, {
+          const apiTrace = traceApi('决定是否接听视频通话', { message: lastMessage });
+          const response = isGemini ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) : await fetch(`${proxyUrl}/v1/chat/completions`, {
+            apiTrace,
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -144,7 +173,7 @@
               let reqBody = {
                 model: model,
                 messages: messagesForCallDecision,
-                temperature: 0.7,
+                temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.7,
                 ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
                 ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
                 ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
@@ -174,7 +203,7 @@
               } else {
                 const aiMessage = {
                   role: 'assistant',
-                  content: '对方拒绝了你的视频通话请求。',
+                  content: window.RemarkNames.callDeclined(chat, '视频'),
                   timestamp: Date.now()
                 };
                 chat.history.push(aiMessage);
@@ -231,7 +260,7 @@
           } else {
             const aiMessage = {
               role: 'assistant',
-              content: '对方拒绝了你的视频通话请求。',
+              content: window.RemarkNames.callDeclined(chat, '视频'),
               timestamp: Date.now()
             };
             chat.history.push(aiMessage);
@@ -245,207 +274,6 @@
           return;
         }
       }
-
-      if (isVoiceCallRequest && !isPreview && !options.candidateContent) {
-        console.log(`检测到语音通话请求，为角色 "${chat.name}" 触发专属决策流程...`);
-
-        let callDecisionPrompt;
-        if (chat.isGroup) {
-          callDecisionPrompt = `
-        # 你的任务
-        群聊中的用户刚刚发起了群语音通话。请你分别扮演【每一个群成员】，根据他们各自的人设和与用户的关系，来决定是加入(join)还是拒绝(decline)。
-        # 核心规则
-        - 你的回复【必须】是一个JSON数组，为【每一个AI角色】都包含一个决策对象。
-        - 格式: '[{"type": "group_voice_response", "name": "角色A的本名", "decision": "join"}, {"type": "group_voice_response", "name": "角色B的本名", "decision": "decline"}]'
-        # 群成员列表及人设
-        ${chat.members.map(m => `- ${m.groupNickname} (本名: ${m.originalName}): ${m.persona}`).join('\n')}
-        ${window.CharacterIdentity.buildContext(chat)}
-        现在，请为所有AI角色做出决策。`;
-        } else {
-          callDecisionPrompt = `
-        # 你的任务
-        用户刚刚向你发起了语音通话。请根据你的角色设定，决定是"接受"还是"拒绝"。
-        # 你的角色设定
-        ${chat.settings.aiPersona}
-        # 核心规则
-        你的回复【必须且只能】是以下两种格式之一的JSON数组，绝对不能回复任何其他内容：
-        - 接受: '[{"type": "voice_call_response", "decision": "accept"}]'
-        - 拒绝: '[{"type": "voice_call_response", "decision": "reject"}]'
-        现在，请立即做出决策。`;
-        }
-
-        const messagesForCallDecision = [{
-          role: 'user',
-          content: callDecisionPrompt
-        }];
-
-        try {
-          let geminiConfig = toGeminiRequestData(model, apiKey, callDecisionPrompt, messagesForCallDecision);
-          let isGemini = proxyUrl === GEMINI_API_URL;
-          const response = isGemini ? await fetch(geminiConfig.url, geminiConfig.data) : await fetch(`${proxyUrl}/v1/chat/completions`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${apiKey}`
-            },
-            body: JSON.stringify((() => {
-              let reqBody = {
-                model: model,
-                messages: messagesForCallDecision,
-                temperature: 0.7,
-                ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
-                ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
-                ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
-                ...(state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined ? { frequency_penalty: state.globalSettings.apiFrequencyPenalty } : {})
-              };
-              return reqBody;
-            })())
-          });
-
-          if (!response.ok) {
-            let errMsg = `HTTP ${response.status}`;
-            try { const errData = await response.json(); errMsg = errData?.error?.message || errData?.message || errData?.detail || JSON.stringify(errData); } catch(e) { errMsg += ` (${response.statusText})`; }
-            throw new Error(`API失败: ${errMsg}`);
-          }
-
-          const data = await response.json();
-          const aiResponseContent = getGeminiResponseText(data);
-
-          const jsonMatch = aiResponseContent.match(/(\[[\s\S]*?\])/);
-          if (!jsonMatch) throw new Error("AI返回的决策中未找到有效的JSON数组。");
-
-          const responseArray = JSON.parse(jsonMatch[0]);
-          let callHasBeenHandled = false;
-
-          for (const msgData of responseArray) {
-            if (!msgData || typeof msgData !== 'object') {
-              console.warn("收到了格式不规范的AI指令，已跳过:", msgData);
-              continue;
-            }
-            if (!msgData.type) {
-              if (chat.isGroup && msgData.name && msgData.message) {
-                msgData.type = 'text';
-              } else if (msgData.content) {
-                msgData.type = 'text';
-              } else {
-                console.warn("收到了格式不规范的AI指令（缺少type和content），已跳过:", msgData);
-                continue;
-              }
-            }
-
-            if (msgData.type === 'voice_call_response') {
-              voiceCallState.isAwaitingResponse = false;
-              if (msgData.decision === 'accept') {
-                startVoiceCall();
-              } else {
-                voiceCallState = {
-                  isActive: false,
-                  isAwaitingResponse: false,
-                  isGroupCall: false,
-                  activeChatId: null,
-                  initiator: null,
-                  startTime: null,
-                  participants: [],
-                  isUserParticipating: true,
-                  callHistory: [],
-                  preCallContext: ""
-                };
-                const aiMessage = {
-                  role: 'assistant',
-                  content: '对方拒绝了你的语音通话请求。',
-                  timestamp: Date.now()
-                };
-                chat.history.push(aiMessage);
-                await db.chats.put(chat);
-                showScreen('chat-interface-screen');
-                renderChatInterface(chatId);
-              }
-              callHasBeenHandled = true;
-              break;
-            }
-
-            if (msgData.type === 'group_voice_response') {
-              if (!await window.CharacterIdentity.prepare(chat, msgData, state.activeChatId === chat.id)) continue;
-              if (msgData.decision === 'join') {
-                const member = window.CharacterIdentity.member(chat, msgData);
-                if (member && !voiceCallState.participants.some(p => p.id === member.id)) {
-                  voiceCallState.participants.push(member);
-                }
-              }
-              callHasBeenHandled = true;
-            }
-          }
-          if (callHasBeenHandled && voiceCallState.isGroupCall) {
-            voiceCallState.isAwaitingResponse = false;
-            if (voiceCallState.participants.length > 0) {
-              startVoiceCall();
-            } else {
-              voiceCallState = {
-                isActive: false,
-                isAwaitingResponse: false,
-                isGroupCall: false,
-                activeChatId: null,
-                initiator: null,
-                startTime: null,
-                participants: [],
-                isUserParticipating: true,
-                callHistory: [],
-                preCallContext: ""
-              };
-              showScreen('chat-interface-screen');
-              alert('无人接听群聊邀请。');
-            }
-          }
-
-        } catch (error) {
-          console.error("处理语音通话请求时API出错:", error);
-
-          if (chat.isGroup) {
-            voiceCallState = {
-              isActive: false,
-              isAwaitingResponse: false,
-              isGroupCall: false,
-              activeChatId: null,
-              initiator: null,
-              startTime: null,
-              participants: [],
-              isUserParticipating: true,
-              callHistory: [],
-              preCallContext: ""
-            };
-            alert('无人接听群聊邀请。');
-            showScreen('chat-interface-screen');
-          } else {
-            voiceCallState = {
-              isActive: false,
-              isAwaitingResponse: false,
-              isGroupCall: false,
-              activeChatId: null,
-              initiator: null,
-              startTime: null,
-              participants: [],
-              isUserParticipating: true,
-              callHistory: [],
-              preCallContext: ""
-            };
-            const aiMessage = {
-              role: 'assistant',
-              content: '对方拒绝了你的语音通话请求。',
-              timestamp: Date.now()
-            };
-            chat.history.push(aiMessage);
-            await db.chats.put(chat);
-            showScreen('chat-interface-screen');
-            renderChatInterface(chatId);
-          }
-        } finally {
-          setAvatarActingState(chatId, false);
-          return;
-        }
-      }
-
-
-
 
       if (!isPreview && !options.candidateContent && !chat.isGroup && chat.relationship?.status === 'pending_ai_approval') {
         console.log(`为角色 "${chat.name}" 触发带理由的好友申请决策流程...`);
@@ -492,9 +320,11 @@
             content: "请根据以上设定，立即做出你的决定。"
           }]);
 
-          const response = isGemini ?
-            await fetch(geminiConfig.url, geminiConfig.data) :
+        const apiTrace = traceApi('决定是否通过好友申请');
+        const response = isGemini ?
+            await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) :
             await fetch(`${proxyUrl}/v1/chat/completions`, {
+              apiTrace,
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -504,7 +334,7 @@
                 let reqBody = {
                   model: model,
                   messages: messagesForDecision,
-                  temperature: state.globalSettings.apiTemperature || 0.8,
+                  temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
                   ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
                   ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
                   ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
@@ -590,6 +420,9 @@
       
       if (typeof window.TimeAwareness?.getClockInfo !== 'function') timeOfDayGreeting = getTimeOfDayGreeting(localizedDate);
       let systemPrompt, messagesPayload;
+      let changingPromptParts = [];
+      const readingRequest = options.candidateContent || options.wechatProfile ? null : window.prepareReadingRequest?.(chatId);
+      const readingContext = readingRequest?.context;
       const lastHiddenMessage = chat.history.filter(m => m.isHidden).pop();
       if (lastHiddenMessage && (lastHiddenMessage.content.includes('视频通话刚刚结束') || lastHiddenMessage.content.includes('语音通话刚刚结束'))) {
         const lastCallRecord = await db.callRecords
@@ -618,6 +451,9 @@ ${transcriptText}
 
       const gomokuContext = formatGomokuStateForAI(gomokuState[chatId]);
 
+      const network = window.CharacterNetwork;
+      const networkOptions = { memberId: isPreview ? options.networkMemberId : undefined, renderEntry: renderMacroEntry };
+      const characterNetworkContext = network ? network.describe(network.plan(chat, { ...networkOptions, includeBaseDetails: false }), chat) : '';
       let worldBookContent = '';
       // 获取所有应该使用的世界书ID（包括手动选择的和全局的）
       let allWorldBookIds = [...(chat.settings.linkedWorldBookIds || [])];
@@ -694,13 +530,13 @@ ${linkedContents}
       }
 
 
-      const maxMemory = parseInt(chat.settings.maxMemory) || 10;
+      const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 10);
       const historySlice = chat.history.filter(m =>
-        !m.isExcluded && m.type !== 'thought_chain_block' && m.type !== 'mcp_activity'
+        !m.isExcluded && m.type !== 'thought_chain_block' && m.type !== 'mcp_activity' && m.type !== 'pending_group_reply'
       ).slice(-maxMemory);
       const filteredHistory = await filterHistoryWithDoNotSendRules(historySlice, chatId);
-      if (window.ChatVideo && !options.candidateContent) {
-        await window.ChatVideo.prepare(chat, filteredHistory, { preview: isPreview, signal: options.signal });
+      if (window.ChatVideo && !options.candidateContent && !options.wechatProfile) {
+        await window.ChatVideo.prepare(chat, filteredHistory, { preview: isPreview, signal: options.signal, apiOperation });
       }
       let sharedContext = '';
       const lastAiTurnIndex = chat.history.findLastIndex(msg => msg.role === 'assistant');
@@ -733,6 +569,26 @@ ${linkedContents}
       }
 
       let linkedMemoryContext = '';
+
+      let offlinePresetContext = '';
+      if (chat.settings.isOfflineMode && chat.settings.offlinePresetId) {
+        const preset = state.presets.find(item => item.id === chat.settings.offlinePresetId);
+        if (Array.isArray(preset?.content)) {
+          const entries = await Promise.all(preset.content
+            .filter(entry => entry.enabled !== false)
+            .map(entry => renderMacroEntry(entry.content, 'presets')));
+          const rules = entries.filter(Boolean).map(entry => `- ${entry}`).join('\n');
+          if (rules) {
+            offlinePresetContext = `
+# 【写作风格铁律 (最高优先级)】
+你【必须】严格遵守以下“预设”中的所有规则和风格来描写。它的优先级高于你的基础人设。
+---
+${rules}
+---
+`;
+          }
+        }
+      }
 
       if (chat.isGroup) {
 
@@ -789,7 +645,7 @@ ${linkedContents}
         const queryTextForVector = filteredHistory.slice(-5).map(m => typeof m.content === 'string' ? m.content : '').join(' ');
 
         if (window.GroupMemory?.independent(chat)) {
-          longTermMemoryContext = await window.GroupMemory.context(chat, queryTextForVector);
+          longTermMemoryContext = await window.GroupMemory.context(chat, queryTextForVector, apiOperation);
         } else {
         for (const member of chat.members) {
           const memberChat = state.chats[member.id];
@@ -798,7 +654,7 @@ ${linkedContents}
             let memberMemContent = '';
             
             if (memMode === 'vector' && window.vectorMemoryManager) {
-              memberMemContent = await window.vectorMemoryManager.serializeForPrompt(memberChat, queryTextForVector);
+              memberMemContent = await window.vectorMemoryManager.serializeForPrompt(memberChat, queryTextForVector, apiOperation);
             } else if (memMode === 'structured' && window.structuredMemoryManager) {
               memberMemContent = window.structuredMemoryManager.serializeForPrompt(memberChat);
             } else if (memberChat.longTermMemory && memberChat.longTermMemory.length > 0) {
@@ -866,7 +722,8 @@ ${linkedContents}
           const memberChat = state.chats[member.id];
           let contactsText = "无共同好友";
           if (memberChat && memberChat.groupId) {
-            const friendChats = Object.values(state.chats).filter(c =>
+            const explicitRelations = network ? network.replaceMemberRows(member).map(item => item.row) : [];
+            const friendChats = network ? network.inferredFriends(memberChat, explicitRelations, true) : Object.values(state.chats).filter(c =>
               !c.isGroup && c.id !== member.id && c.groupId === memberChat.groupId
             );
             if (friendChats.length > 0) {
@@ -907,28 +764,7 @@ ${linkedContents}
         } else {
           groupAvatarLibraryContext += '- (头像库是空的，无法更换头像)';
         }
-        const readingContext = formatReadingStateForAI(chatId);
-
-        const summary3Hours_group = generateSummaryForTimeframe(chat, 3, 'hours');
-        const summary6Hours_group = generateSummaryForTimeframe(chat, 6, 'hours');
-        const summary9Hours_group = generateSummaryForTimeframe(chat, 9, 'hours');
-        const summaryToday_group = generateSummaryForTimeframe(chat, 1, 'days');
-        const summary3Days_group = generateSummaryForTimeframe(chat, 3, 'days');
-        const summary7Days_group = generateSummaryForTimeframe(chat, 7, 'days');
-
-        let multiLayeredSummaryContext_group = '';
-        if (summary3Hours_group || summary6Hours_group || summary9Hours_group || summaryToday_group || summary3Days_group || summary7Days_group) {
-          multiLayeredSummaryContext_group += `\n# 智能总结 (基于不同时间维度的群聊回顾)\n`;
-          if (summary3Hours_group) multiLayeredSummaryContext_group += summary3Hours_group;
-          if (summary6Hours_group) multiLayeredSummaryContext_group += summary6Hours_group;
-          if (summary9Hours_group) multiLayeredSummaryContext_group += summary9Hours_group;
-
-          if (summary3Hours_group || summary6Hours_group || summary9Hours_group) multiLayeredSummaryContext_group += '\n';
-
-          if (summaryToday_group) multiLayeredSummaryContext_group += summaryToday_group;
-          if (summary3Days_group) multiLayeredSummaryContext_group += summary3Days_group;
-          if (summary7Days_group) multiLayeredSummaryContext_group += summary7Days_group;
-        }
+        const multiLayeredSummaryContext_group = await buildIntelligentSummaryContext(chat);
         const stickerContext = getGroupStickerContextForPrompt(chat);
         let synthMusicInstruction = "";
         if (chat.settings.enableSynthMusic) {
@@ -944,16 +780,6 @@ ${linkedContents}
       - 模仿人类呼吸，不要全是快板。
       - 尝试生成 15 个左右的音符。
     - 当你想表达强烈情感时，请积极使用此功能。 `;
-        }
-        let narratorInstruction = '';
-        if (chat.settings.enableNarratorMode) {
-          narratorInstruction = `
-# 【旁白模式开启 (必须执行)】
-- 作为导演，你【必须】在回复的 JSON 数组中包含一个 "narration" 的对象。
-- 用于描写当前场景的气氛、环境变化、或者以第三人称视角的心理活动。
-- 格式: \`{"type": "narration", "content": "空气中弥漫着尴尬的气息，窗外的蝉鸣声显得格外刺耳..."}\`
-- 位置: 可以放在对话前作为铺垫，也可以放在对话后作为留白。
-`;
         }
         let systemPromptTemplate = window.getActiveChatPrompt ? window.getActiveChatPrompt(chat.settings.isOfflineMode ? 'group_offline' : 'group') : '';
         
@@ -1088,6 +914,7 @@ ${linkedContents}
           'myPersona': chat.settings.myPersona,
           'userStatus': chat.settings.userStatus ? chat.settings.userStatus.text : '在线' + (chat.settings.userStatus && chat.settings.userStatus.isBusy ? '(忙碌中)' : ''),
           'worldBookContent': worldBookContent,
+          'characterNetworkContext': characterNetworkContext,
           'longTermMemoryContext': longTermMemoryContext,
           'memoryModeContext': memoryModeContext,
           'multiLayeredSummaryContext_group': multiLayeredSummaryContext_group,
@@ -1107,11 +934,24 @@ ${linkedContents}
           'bilingualAlertVoice': bilingualAlertVoice
         };
 
+        if (chat.settings.isOfflineMode) {
+          Object.assign(contextMap, {
+            presetContext: offlinePresetContext || '当前场景的叙事要求。',
+            membersList: membersWithContacts,
+            timePerceptionContext: groupTimeContextText,
+            historySliceStr: multiLayeredSummaryContext_group || '见后续对话消息。',
+            formatRules: '# 输出格式\n只返回 JSON 数组。每个角色的叙事片段使用 {"type":"offline_text","name":"角色本名","content":"场景、动作和对话"}。',
+            minLength: chat.settings.offlineMinLength || 100,
+            maxLength: chat.settings.offlineMaxLength || 300
+          });
+        }
+
         systemPrompt = replaceTemplateVars(await renderMacroPrompt(systemPromptTemplate, chat.settings.isOfflineMode ? 'group_offline' : 'group'), contextMap);
         if (groupTimeAwarenessContext && !systemPrompt.includes(groupTimeAwarenessContext)) {
           systemPrompt += `\n\n${groupTimeAwarenessContext}`;
         }
 
+        changingPromptParts = [groupTimeContextText, groupTimeAwarenessContext];
         systemPrompt = processPromptWithSettings(systemPrompt, chat.settings.isOfflineMode ? 'group_offline' : 'group');
 
         messagesPayload = filteredHistory.map(msg => {
@@ -1121,12 +961,12 @@ ${linkedContents}
             if (msg.type === 'narration') {
               return {
                 role: 'user',
-                content: `(Timestamp: ${msg.timestamp}) [旁白] ${msg.content}`
+                content: `(Timestamp: ${msg.timestamp}) [旁白] ${window.RemarkNames.displayNarration(msg, chat)}`
               };
             } else if (msg.type === 'pat_message') {
               return {
                 role: 'user',
-                content: `(Timestamp: ${msg.timestamp}) [系统] ${msg.content}`
+                content: `(Timestamp: ${msg.timestamp}) [系统] ${window.RemarkNames.displayNotice(msg, chat)}`
               };
             }
           }
@@ -1179,28 +1019,35 @@ ${linkedContents}
 
             content = `[${sender} 转发了 @${originalAuthorName} 的动态 ${repostComment}【原动态内容: ${originalContentSummary}】]`;
           } else if (msg.type === 'waimai_request') {
+            const { user } = window.RemarkNames.participantNames(chat);
+            const requester = msg.role === 'user' ? user : window.RemarkNames.eventName(chat, msg.senderName, msg.senderId);
             if (msg.status === 'paid') {
-              content = `[系统提示：${msg.paidBy} 为 ${sender} 的外卖订单支付了 ${msg.amount} 元。此订单已完成。]`;
+              const oldUserPayment = msg.role !== 'user' && msg.paidBy === (chat.settings.myNickname || '我');
+              const payer = window.RemarkNames.eventName(chat, msg.paidBy, msg.paidById || (oldUserPayment ? 'user' : undefined));
+              content = `[系统提示：${payer}${requester ? `为${requester}` : ''}支付了外卖订单，共 ${msg.amount} 元。此订单已完成。]`;
             } else {
-              content = `[${sender} 发起了外卖代付请求，商品是“${msg.productInfo}”，金额是 ${msg.amount} 元，订单时间戳为 ${msg.timestamp}]`;
+              content = `[${requester}发起了外卖代付请求，商品是“${msg.productInfo}”，金额是 ${msg.amount} 元，订单时间戳为 ${msg.timestamp}]`;
             }
           } else if (msg.type === 'red_packet') {
-            const packetSenderName = msg.senderName === myNickname ? `用户 (${myNickname})` : msg.senderName;
+            const packetSenderName = msg.role === 'user' ? window.RemarkNames.participantNames(chat).user
+              : window.RemarkNames.eventName(chat, msg.senderName, msg.senderId);
             let instructionText;
             if (msg.packetType === 'direct') {
-              instructionText = `[系统提示：${packetSenderName} 发送了一个【专属红包】(时间戳: ${msg.timestamp})，接收人是“${msg.receiverName}”。只有“${msg.receiverName}”才能使用 'open_red_packet' 指令领取。]`;
+              const receiver = window.RemarkNames.eventName(chat, msg.receiverName, msg.receiverId);
+              instructionText = `[系统提示：${packetSenderName}${receiver ? `向${receiver}` : ''}发送了一个【专属红包】(时间戳: ${msg.timestamp})。仅指定接收人可使用 'open_red_packet' 指令领取。]`;
             } else {
               instructionText = `[系统提示：${packetSenderName} 发送了一个【拼手气红包】(时间戳: ${msg.timestamp})，祝福语是：“${msg.greeting}”。红包还未领完，群内任何人都可以使用 'open_red_packet' 指令来领取。]`;
             }
             content = instructionText;
           } else if (msg.type === 'gift') {
-            const sender = msg.role === 'user' ? myNickname : getDisplayNameInGroup(chat, msg.senderName, msg.senderId);
+            const sender = msg.role === 'user' ? window.RemarkNames.participantNames(chat).user
+              : window.RemarkNames.eventName(chat, msg.senderName, msg.senderId);
             const itemsSummary = msg.items.map(item => `${item.name} x${item.quantity}`).join('、 ');
 
             let recipientSummary = '';
             if (msg.recipients && msg.recipients.length > 0) {
-              const recipientDisplayNames = msg.recipients.map(originalName => getDisplayNameInGroup(chat, originalName)).join('、 ');
-              recipientSummary = `送给了 ${recipientDisplayNames}`;
+              const recipients = msg.recipients.map(name => window.RemarkNames.eventName(chat, name)).filter(Boolean);
+              recipientSummary = recipients.length ? `送给了 ${recipients.join('、')}` : '送出了礼物';
             } else {
               recipientSummary = "送给了大家一份礼物";
             }
@@ -1244,16 +1091,7 @@ ${linkedContents}
 
 
 
-        let latestThoughtContext = '';
-
-
-        if (chat.settings.injectLatestThought && chat.heartfeltVoice && !isOfflineMode) {
-          latestThoughtContext = `
-# 你的内心独白 (上一轮的思考，仅你自己可见)
-- 心声: ${chat.heartfeltVoice}
-- 散记: ${chat.randomJottings}
-`;
-        }
+        const latestThoughtContext = buildLatestThoughtContext(chat);
 
 
 
@@ -1332,31 +1170,6 @@ ${linkedContents}
           const maxLength = chat.settings.offlineMaxLength || 300;
           const myNickname = chat.settings.myNickname || '我';
 
-          let presetContext = '';
-          if (chat.settings.offlinePresetId) {
-
-            const selectedPreset = state.presets.find(p => p.id === chat.settings.offlinePresetId);
-            if (selectedPreset && Array.isArray(selectedPreset.content)) {
-              const enabledEntries = (await Promise.all(selectedPreset.content
-                .filter(entry => entry.enabled !== false)
-                .map(async entry => {
-                  const content = await renderMacroEntry(entry.content, 'presets');
-                  return content ? `- ${content}` : '';
-                }))).filter(Boolean)
-                .join('\n');
-              if (enabledEntries) {
-
-                presetContext = `
-# 【写作风格铁律 (最高优先级)】
-你【必须】严格遵守以下“预设”中的所有规则和风格来描写。它的优先级高于你的基础人设。
----
-${enabledEntries}
----
-`;
-              }
-            }
-          }
-
           let formatRules;
           if (imageGenEnabled) {
 
@@ -1385,7 +1198,7 @@ ${enabledEntries}
 4.  **【内容风格 (offline_text)】**: 
     -   在 \`content\` 字段中，角色的对话【必须】使用中文引号「」或“ ”包裹。
     -   所有在引号之外的文字都将被视为动作/环境描写。
-    -   **内心独白语法**: 当你需要描写角色的【内心想法或心理活动】时，你【必须】使用 Markdown 的斜体语法，即用星号将那段文字包裹起来，例如：\`*这到底是怎么回事？* 我心里一惊。\`
+    -   **内心独白语法**: 角色的内心原话用星号包裹，例如 \`*这到底是怎么回事？*\`。星号外的动作和心理描写用第三人称本名。
 
                             `;
           } else {
@@ -1409,7 +1222,7 @@ ${enabledEntries}
 4.  **【内容风格 (offline_text)】**: 
     -   在 \`content\` 字段中，角色的对话【必须】使用中文引号「」或“ ”包裹。
     -   所有在引号之外的文字都将被视为动作/环境描写。
-    -   **内心独白语法**: 当你需要描写角色的【内心想法或心理活动】时，你【必须】使用 Markdown 的斜体语法，即用星号将那段文字包裹起来，例如：\`*这到底是怎么回事？* 我心里一惊。\`
+    -   **内心独白语法**: 角色的内心原话用星号包裹，例如 \`*这到底是怎么回事？*\`。星号外的动作和心理描写用第三人称本名。
 
                             `;
           }
@@ -1420,7 +1233,7 @@ ${enabledEntries}
           let longTermMemoryContextOffline = '';
           const memModeOffline = chat.settings.memoryMode || (chat.settings.enableStructuredMemory ? 'structured' : 'diary');
           if (memModeOffline === 'vector' && window.vectorMemoryManager) {
-            longTermMemoryContextOffline = await window.vectorMemoryManager.serializeForPrompt(chat);
+            longTermMemoryContextOffline = await window.vectorMemoryManager.serializeForPrompt(chat, '', apiOperation);
           } else if (memModeOffline === 'structured' && window.structuredMemoryManager) {
             longTermMemoryContextOffline = window.structuredMemoryManager.serializeForPrompt(chat);
           } else {
@@ -1464,11 +1277,12 @@ ${enabledEntries}
             'user_name': (state.qzoneSettings && state.qzoneSettings.nickname) || '用户',
             'user_nickname': myNickname,
             'chat.originalName': chat.originalName,
-            'presetContext': presetContext,
+            'presetContext': offlinePresetContext,
             'aiPersona': chat.settings.aiPersona,
             'myPersona': chat.settings.myPersona,
             'timePerceptionContext': offlineTimePerceptionContext,
             'worldBookContent': worldBookContent,
+            'characterNetworkContext': characterNetworkContext,
             'longTermMemoryContext': longTermMemoryContextOffline,
             'linkedMemoryContext': linkedMemoryContext,
             'historySliceStr': historySliceStrOffline,
@@ -1485,7 +1299,10 @@ ${enabledEntries}
           const offlineCharacterBondContext = window.CharacterBond ? window.CharacterBond.getPromptContext(chat, lastOfflineUserMessage) : '';
           if (offlineCharacterBondContext) systemPrompt += `\n\n${offlineCharacterBondContext}`;
 
+          changingPromptParts = [offlineTimePerceptionContext];
           systemPrompt = processPromptWithSettings(systemPrompt, 'offline');
+          const phoneQQMemory = window.CPhoneQQ?.memoryContext(chat);
+          if (phoneQQMemory) systemPrompt += '\n\n' + phoneQQMemory;
           
           messagesPayload = filteredHistory.map(msg => {
             if (window.RemarkNames.getEvent(msg, chat)) return null;
@@ -1564,14 +1381,15 @@ ${enabledEntries}
               if (msg.type === 'couple_invite' || msg.type === 'couple_invite_response') return null;
               if (msg.type === 'waimai_request') return {
                 role: 'user',
-                content: `${prefix}[系统提示：你于时间戳 ${msg.timestamp} 发起了外卖代付请求，商品是“${msg.productInfo}”，金额是 ${msg.amount} 元。]`
+                content: `${prefix}[系统提示：${window.RemarkNames.participantNames(chat).user}发起了外卖代付请求，商品是“${msg.productInfo}”，金额是 ${msg.amount} 元。]`
               };
               else if (msg.type === 'gift') {
                 const itemsSummary = msg.items.map(item => `${item.name} x${item.quantity}`).join('、 ');
-                let recipientSummary = chat.isGroup ? `送给了 ${msg.recipients.map(name => getDisplayNameInGroup(chat, name)).join('、 ')}` : `送给了 ${chat.name}`;
+                const { user, character } = window.RemarkNames.participantNames(chat);
+                const recipientSummary = character ? `送给了${character}` : '送出了礼物';
                 return {
                   role: 'user',
-                  content: `${prefix}[系统提示：你 ${recipientSummary}，礼物是：${itemsSummary}]`
+                  content: `${prefix}[系统提示：${user}${recipientSummary}，礼物是：${itemsSummary}]`
                 };
               }
               if (msg.meaning) return {
@@ -1641,7 +1459,7 @@ ${enabledEntries}
           userProfileContext += '当你在任何系统提示、动态评论或挂载的群聊记忆中看到这些名字时，它们都指代的是【你的聊天对象】。';
 
           let contactsList = '';
-          const friendChats = allChats.filter(c =>
+          const friendChats = network ? network.inferredFriends(chat, network.rows(chat.settings)) : allChats.filter(c =>
             !c.isGroup &&
             c.id !== chat.id &&
             c.groupId === chat.groupId &&
@@ -1755,27 +1573,7 @@ ${enabledEntries}
               timeContext = lastUserMsg ? `- **对话状态**: 用户刚刚在 ${formatTimestampForAI(lastUserMsg.timestamp)} 发送了消息。` : '- **对话状态**: (暂无有效对话历史)';
             }
           }
-          const readingContext = formatReadingStateForAI(chatId);
-
-
-          const summary3Hours = generateSummaryForTimeframe(chat, 3, 'hours');
-          const summary6Hours = generateSummaryForTimeframe(chat, 6, 'hours');
-          const summary9Hours = generateSummaryForTimeframe(chat, 9, 'hours');
-          const summaryToday = generateSummaryForTimeframe(chat, 1, 'days');
-          const summary3Days = generateSummaryForTimeframe(chat, 3, 'days');
-          const summary7Days = generateSummaryForTimeframe(chat, 7, 'days');
-
-          let multiLayeredSummaryContext = '';
-          if (summary3Hours || summary6Hours || summary9Hours || summaryToday || summary3Days || summary7Days) {
-            multiLayeredSummaryContext += `\n# 智能总结 (基于不同时间维度的对话回顾)\n`;
-            if (summary3Hours) multiLayeredSummaryContext += summary3Hours;
-            if (summary6Hours) multiLayeredSummaryContext += summary6Hours;
-            if (summary9Hours) multiLayeredSummaryContext += summary9Hours;
-            if (summary3Hours || summary6Hours || summary9Hours) multiLayeredSummaryContext += '\n';
-            if (summaryToday) multiLayeredSummaryContext += summaryToday;
-            if (summary3Days) multiLayeredSummaryContext += summary3Days;
-            if (summary7Days) multiLayeredSummaryContext += summary7Days;
-          }
+          const multiLayeredSummaryContext = await buildIntelligentSummaryContext(chat);
           let groupContext = "\n# 你所在的群聊 (你可以向这些群聊发送消息)\n";
           // 获取用户的本名 (用于在群成员列表中排除)
           const userOriginalName = state.qzoneSettings.nickname || '{{user}}';
@@ -1837,16 +1635,6 @@ ${enabledEntries}
     - 当你想表达强烈情感时，请积极使用此功能。 `;
           }
           const weatherContext = !chat.isGroup ? await getWeatherContextForPrompt(chat) : "";
-          let narratorInstruction = '';
-          if (chat.settings.enableNarratorMode) {
-            narratorInstruction = `
-# 【旁白模式开启 (必须执行)】
-- 你【必须】在回复的JSON数组中，包含至少一个类型为 "narration" 的对象。
-- 用于描写当前场景的气氛、环境变化、或者以第三人称视角的心理活动。
-- 格式: \`{"type": "narration", "content": "空气中弥漫着尴尬的气息，窗外的蝉鸣声显得格外刺耳..."}\`
-- 位置: 可以放在对话前作为铺垫，也可以放在对话后作为留白。
-`;
-          }
           // --- To-Do List Context Injection (新版：读今天所有 + 未来待办 + 临近提醒) ---
           let todoListContext = "";
           if (chat.settings.enableTodoList && chat.todoList && chat.todoList.length > 0) {
@@ -2270,7 +2058,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           let resolvedMemoryContextForPrompt = '';
           const memModeSingle = chat.settings.memoryMode || (chat.settings.enableStructuredMemory ? 'structured' : 'diary');
           if (memModeSingle === 'vector' && window.vectorMemoryManager) {
-            resolvedMemoryContextForPrompt = await window.vectorMemoryManager.serializeForPrompt(chat);
+            resolvedMemoryContextForPrompt = await window.vectorMemoryManager.serializeForPrompt(chat, '', apiOperation);
           } else {
             resolvedMemoryContextForPrompt = getMemoryContextForPrompt(chat);
           }
@@ -2290,6 +2078,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             'aiPersona': chat.settings.aiPersona,
             'latestThoughtContext': latestThoughtContext,
             'worldBookContent': worldBookContent || '(当前无特殊世界观设定，以现实逻辑为准)',
+            'characterNetworkContext': characterNetworkContext,
             'memoryContextForPrompt': resolvedMemoryContextForPrompt,
             'linkedMemoryContext': linkedMemoryContext,
             'multiLayeredSummaryContext': multiLayeredSummaryContext,
@@ -2341,10 +2130,13 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           const characterBondContext = window.CharacterBond ? window.CharacterBond.getPromptContext(chat, lastVisibleUserMessage) : '';
           if (characterBondContext) systemPrompt += `\n\n${characterBondContext}`;
 
+          changingPromptParts = [timeContext, contextMapSingle.timePerceptionContext];
           systemPrompt = processPromptWithSettings(systemPrompt, 'single', chat);
           if (linkedMemoryContext && !systemPrompt.includes(linkedMemoryContext)) {
             systemPrompt += linkedMemoryContext;
           }
+          const phoneQQMemory = window.CPhoneQQ?.memoryContext(chat);
+          if (phoneQQMemory) systemPrompt += '\n\n' + phoneQQMemory;
 
           messagesPayload = filteredHistory.map(msg => {
             if (window.RemarkNames.getEvent(msg, chat)) return null;
@@ -2354,12 +2146,12 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               if (msg.type === 'narration') {
                 return {
                   role: 'user',
-                  content: `(Timestamp: ${msg.timestamp}) [旁白] ${msg.content}`
+                  content: `(Timestamp: ${msg.timestamp}) [旁白] ${window.RemarkNames.displayNarration(msg, chat)}`
                 };
               } else if (msg.type === 'pat_message') {
                 return {
                   role: 'user',
-                  content: `(Timestamp: ${msg.timestamp}) [系统] ${msg.content}`
+                  content: `(Timestamp: ${msg.timestamp}) [系统] ${window.RemarkNames.displayNotice(msg, chat)}`
                 };
               }
             }
@@ -2455,23 +2247,26 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 };
               }
               if (msg.type === 'couple_invite') {
-                const ciStatus = msg.status === 'accepted' ? '对方已接受' : msg.status === 'rejected' ? '对方已拒绝' : '等待对方确认';
+                const { user, character } = window.RemarkNames.participantNames(chat);
+                const target = character ? `向${character}` : '';
+                const ciStatus = msg.status === 'accepted' ? '已接受' : msg.status === 'rejected' ? '已拒绝' : '待确认';
                 return {
                   role: 'user',
-                  content: `${prefix}[系统提示：你向对方发送了情侣空间邀请。状态：${ciStatus}]`
+                  content: `${prefix}[系统提示：${user}${target}发送了情侣空间邀请（${ciStatus}）。]`
                 };
               }
               if (msg.type === 'couple_invite_response') return null;
               if (msg.type === 'waimai_request') return {
                 role: 'user',
-                content: `${prefix}[系统提示：你于时间戳 ${msg.timestamp} 发起了外卖代付请求，商品是“${msg.productInfo}”，金额是 ${msg.amount} 元。]`
+                content: `${prefix}[系统提示：${window.RemarkNames.participantNames(chat).user}发起了外卖代付请求，商品是“${msg.productInfo}”，金额是 ${msg.amount} 元。]`
               };
               else if (msg.type === 'gift') {
                 const itemsSummary = msg.items.map(item => `${item.name} x${item.quantity}`).join('、 ');
-                let recipientSummary = chat.isGroup ? `送给了 ${msg.recipients.map(name => getDisplayNameInGroup(chat, name)).join('、 ')}` : `送给了 ${chat.name}`;
+                const { user, character } = window.RemarkNames.participantNames(chat);
+                const recipientSummary = character ? `送给了${character}` : '送出了礼物';
                 return {
                   role: 'user',
-                  content: `${prefix}[系统提示：你 ${recipientSummary}，礼物是：${itemsSummary}]`
+                  content: `${prefix}[系统提示：${user}${recipientSummary}，礼物是：${itemsSummary}]`
                 };
               }
               if (msg.type === 'couple_invite_response') return null;
@@ -2546,17 +2341,19 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         }
       }
 
+      if (!chat.settings.isOfflineMode && narratorInstruction && !systemPrompt.includes(narratorInstruction.trim())) {
+        systemPrompt += '\n' + narratorInstruction;
+      }
+
       // 在自定义提示词处理完成后注入运行时事实，线上/线下模式都保留来源。
       systemPrompt += window.RemarkNames.buildContext(chat, filteredHistory);
-      if (chat.settings.enableNarratorMode || chat.settings.isOfflineMode) {
-        const names = window.RemarkNames.participantNames(chat);
-        systemPrompt += `\n旁白用第三人称本名（玩家：${JSON.stringify(names.user)}${chat.isGroup ? '' : `，角色：${JSON.stringify(names.character)}`}），避免用“用户”“我”“你”指代当事人。按已发生的事件准确写清谁做了什么。`;
-      }
+      systemPrompt += window.RemarkNames.narrationGuidance(chat);
       const characterTodoContext = !isPreview && !options.candidateContent
         ? window.CharacterTodos.chatContext(chat)
         : { date: '', prompt: '' };
       systemPrompt += characterTodoContext.prompt;
       systemPrompt += window.CharacterIdentity.buildContext(chat);
+      if (network) systemPrompt = await network.complete(systemPrompt, chat, { ...networkOptions, baseline: worldBookContent });
 
       // ========== 上下文图片保留上限 ==========
       // 只把最近 N 张图片发给 AI，更早的图片换成文字占位，节省 Token（聊天界面与历史记录不受影响）
@@ -2585,7 +2382,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
 
       // ========== 识图API预处理 ==========
       // 如果配置了独立的识图API，先用识图API识别图片，再把描述文本替代图片发给主API
-      const hasVisionApi = !options.candidateContent && state.apiConfig.visionProxyUrl && state.apiConfig.visionApiKey && state.apiConfig.visionModel;
+      const hasVisionApi = !options.candidateContent && !options.wechatProfile && state.apiConfig.visionProxyUrl && state.apiConfig.visionApiKey && state.apiConfig.visionModel;
       if (hasVisionApi) {
         for (let i = 0; i < messagesPayload.length; i++) {
           const msg = messagesPayload[i];
@@ -2594,6 +2391,10 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               const imageUrl = msg.content.find(p => p.type === 'image_url')?.image_url?.url;
               const textParts = msg.content.filter(p => p.type === 'text').map(p => p.text).join(' ');
               if (imageUrl) {
+                const sourceMessage = filteredHistory[i];
+                const refersToImage = Array.isArray(sourceMessage?.content) && sourceMessage.content.some(part => part.image_url?.url === imageUrl);
+                const apiTrace = traceApi('识别聊天图片', { message: refersToImage ? sourceMessage : null,
+                  target: { id: i + 1, type: '发送给模型的消息位置' } });
                 const visionProxyUrl = state.apiConfig.visionProxyUrl;
                 const visionApiKey = state.apiConfig.visionApiKey;
                 const visionModel = state.apiConfig.visionModel;
@@ -2605,7 +2406,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                   const mimeTypeMatch = imageUrl.match(/^data:(.*);base64/);
                   if (mimeTypeMatch && base64Data) {
                     const vPayload = { contents: [{ parts: [{ text: visionPrompt }, { inline_data: { mime_type: mimeTypeMatch[1], data: base64Data } }] }] };
-                    const vResp = await fetch(`${visionProxyUrl}/${visionModel}:generateContent?key=${visionApiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vPayload) });
+                    const vResp = await fetch(`${visionProxyUrl}/${visionModel}:generateContent?key=${visionApiKey}`, { apiTrace, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vPayload) });
                     if (vResp.ok) {
                       const vData = await vResp.json();
                       description = getGeminiResponseText(vData) || '';
@@ -2613,7 +2414,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                   }
                 } else {
                   const vPayload = { model: visionModel, messages: [{ role: 'user', content: [{ type: 'text', text: visionPrompt }, { type: 'image_url', image_url: { url: imageUrl } }] }], max_tokens: 500 };
-                  const vResp = await fetch(`${visionProxyUrl}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${visionApiKey}` }, body: JSON.stringify(vPayload) });
+                  const vResp = await fetch(`${visionProxyUrl}/v1/chat/completions`, { apiTrace, method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${visionApiKey}` }, body: JSON.stringify(vPayload) });
                   if (vResp.ok) {
                     const vData = await vResp.json();
                     description = vData.choices?.[0]?.message?.content || '';
@@ -2642,7 +2443,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           messagesPayload = ThoughtChainManager.ensureEndsWithUser(messagesPayload);
       }
 
-      if (window.GenerationAdjustments && !options.candidateContent) {
+      if (window.GenerationAdjustments && !options.candidateContent && !options.wechatProfile) {
         generationGuidance = await window.GenerationAdjustments.prepare(chat, options);
         systemPrompt += generationGuidance.block;
       }
@@ -2653,6 +2454,23 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       let isGemini = proxyUrl === GEMINI_API_URL;
       // 信息关闭时返回空串，不增加任何短信能力提示词或专属上下文。
       if (window.SmsEngine && !chat.isGroup) systemPrompt += await window.SmsEngine.qqContext(chat);
+      if (window.ChatFiles) {
+        const fileContext = await window.ChatFiles.modelMessage(chat, filteredHistory);
+        if (!isPreview && !options.candidateContent) systemPrompt += window.ChatFiles.prompt(chat);
+        if (fileContext && window.ChatFiles.enabled(chat)) messagesPayload.unshift(fileContext);
+      }
+      if (readingContext && !systemPrompt.includes(readingContext.trim())) {
+        systemPrompt += `\n\n你们正在一起读书。${readingContext}`;
+      }
+      let cacheableSystemPrefix;
+      if (!options.candidateContent && !options.wechatProfile) {
+        const optimized = !isGemini && window.ModelPromptCache?.stableSystem(systemPrompt, model, proxyUrl, changingPromptParts);
+        if (optimized) {
+          systemPrompt = optimized.prompt;
+          cacheableSystemPrefix = optimized.stablePrefix;
+        }
+        systemPrompt = window.PromptMacros?.autoGeminiHead?.(systemPrompt, model, isGemini) ?? systemPrompt;
+      }
       let geminiConfig = options.candidateContent ? null : toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload)
 
       // 创建新的 AbortController
@@ -2672,7 +2490,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         : [];
       // 工具调用包含结构化增量；当前聊天流解析器只处理文本，所以 MCP 回合使用非流式请求。
       const useStream = !isGemini && !!state.globalSettings.enableApiStream && availableMcpTools.length === 0;
-      const routeObservation = !options.candidateContent ? window.ModelRouteObserver?.start(model) : null;
+      const routeObservation = !options.candidateContent && !options.wechatProfile ? window.ModelRouteObserver?.start(model) : null;
 
       // 记录API请求数据
       const requestData = {
@@ -2691,7 +2509,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           role: 'system',
           content: systemPrompt
         }, ...messagesPayload],
-        temperature: state.globalSettings.apiTemperature || 0.8,
+        temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
         ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
         ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
         ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
@@ -2711,6 +2529,18 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           }
         })()
       };
+
+      if (isPreview && options.wechatProfile) {
+        if (isGemini) {
+          return { provider: requestData.provider, url: geminiConfig.url,
+            headers: geminiConfig.data.headers, body: JSON.parse(geminiConfig.data.body) };
+        }
+        const parameters = ['temperature', 'top_p', 'max_tokens', 'presence_penalty', 'frequency_penalty'];
+        const body = { model, messages: requestData.messages, stream: false };
+        for (const name of parameters) if (requestData[name] !== undefined) body[name] = requestData[name];
+        return { provider: requestData.provider, url: proxyUrl + '/v1/chat/completions',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey }, body };
+      }
 
       // 回复守护只保存恢复所需元数据，不保存 API Key 或完整提示词。
       if (!isPreview && !options.candidateContent && window.ReplyTaskStore && (!window.ReplyGuardian || window.ReplyGuardian.settings().enabled)) {
@@ -2774,22 +2604,64 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         return;
       }
 
-      async function throwApiError(apiResponse) {
-        let errorMsg = `API 返回错误: ${apiResponse.status} ${apiResponse.statusText}`;
-        try {
-          const errorData = await apiResponse.json();
-          errorMsg += ` - ${errorData?.error?.message || errorData?.message || JSON.stringify(errorData)}`;
-        } catch (jsonError) {
-          errorMsg += ` - 响应内容: ${await apiResponse.text()}`;
+      function reportChatApiFailure(stage, error, startedAt, stream, apiResponse) {
+        if (error?.name === 'AbortError') return;
+        window.EPhoneConsole?.recordApiError?.({
+          stage, feature: isPreview ? '聊天候选' : '聊天', method: 'POST', model, stream,
+          endpoint: apiResponse?.url || requestData.apiUrl,
+          status: apiResponse?.status,
+          contentType: apiResponse?.headers?.get?.('content-type'),
+          durationMs: performance.now() - startedAt,
+          code: error?.code,
+          detail: error?.message || String(error)
+        }, apiResponse || error, [apiKey]);
+      }
+      async function readChatApiResponse(apiResponse, startedAt, stream, read) {
+        if (!apiResponse.ok) {
+          const error = await getChatApiHttpError(apiResponse);
+          reportChatApiFailure('http', error, startedAt, stream, apiResponse);
+          throw error;
         }
-        throw new Error(errorMsg);
+        recordReadingExcerpt();
+        try {
+          return await read();
+        } catch (error) {
+          window.ApiCallInspector?.reportChatReadError?.(apiResponse, error);
+          reportChatApiFailure(stream ? 'stream' : 'response', error, startedAt, stream, apiResponse);
+          throw error;
+        }
       }
 
       const dedicatedMcpApi = window.mcpManager && typeof window.mcpManager.getDedicatedApiConfig === 'function'
         ? window.mcpManager.getDedicatedApiConfig()
         : null;
 
+
+      let readingRequestRecorded = false;
+      function recordReadingExcerpt() {
+        if (isPreview || !readingRequest || readingRequestRecorded) return;
+        readingRequestRecorded = true;
+        window.recordReadingRequest?.(readingRequest);
+      }
+
+      function sendChatRequest(body, signal, apiTrace) {
+        const prepared = window.ModelPromptCache?.request(proxyUrl, apiKey, body, { stablePrefix: cacheableSystemPrefix }) || {
+          url: proxyUrl + '/v1/chat/completions',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+          body
+        };
+        return fetch(prepared.url, {
+          apiTrace, method: 'POST', headers: prepared.headers, body: JSON.stringify(prepared.body), signal,
+          ...(prepared.native ? { credentials: 'omit', redirect: 'error' } : {})
+        }, isPreview ? null : chat);
+      }
+
+      let toolModelCalls = 0;
       async function sendToolAwareRequest(input) {
+        const startedAt = performance.now();
+        toolModelCalls++;
+        const apiTrace = traceApi(toolModelCalls === 1 ? '生成回复（允许调用工具）'
+          : input.forceFinal ? '根据工具结果生成最终回复' : '根据工具结果继续生成回复', { taskId: replyGuardianTaskId });
         let apiResponse;
         try {
           if (isGemini) {
@@ -2798,14 +2670,15 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               forceFinal: input.forceFinal
             });
             apiResponse = await fetch(request.url, {
+              apiTrace,
               ...request.data,
               signal: input.signal
-            });
+            }, chat);
           } else {
             const reqBody = {
               model,
               messages: [{ role: 'system', content: systemPrompt }, ...input.messages],
-              temperature: state.globalSettings.apiTemperature || 0.8,
+              temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
               stream: false,
               ...(input.tools.length ? { tools: input.tools, tool_choice: input.forceFinal ? 'none' : 'auto' } : {}),
               ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
@@ -2813,23 +2686,15 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
               ...(state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined ? { frequency_penalty: state.globalSettings.apiFrequencyPenalty } : {})
             };
-            apiResponse = await fetch(`${proxyUrl}/v1/chat/completions`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
-              },
-              body: JSON.stringify(reqBody),
-              signal: input.signal
-            });
+            apiResponse = await sendChatRequest(reqBody, input.signal, apiTrace);
           }
         } catch (networkError) {
+          reportChatApiFailure('network', networkError, startedAt, false);
           if (networkError.name === 'AbortError') throw networkError;
           throw new Error(`网络请求失败: ${networkError.message}`);
         }
         response = apiResponse;
-        if (!apiResponse.ok) await throwApiError(apiResponse);
-        const data = await apiResponse.json();
+        const data = await readChatApiResponse(apiResponse, startedAt, false, () => apiResponse.json());
         routeObservation?.observe(data);
         responsePayload = data;
 
@@ -2848,6 +2713,15 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           };
         }
 
+        if (data?.type === 'message' && Array.isArray(data.content)) {
+          return {
+            text: data.content.filter(part => part.type === 'text').map(part => part.text).join(''),
+            assistantMessage: { role: 'assistant', content: data.content },
+            toolCalls: data.content.filter(part => part.type === 'tool_use').map(part => ({
+              id: part.id, name: part.name, arguments: part.input
+            }))
+          };
+        }
         const message = data?.choices?.[0]?.message || {};
         return {
           text: typeof message.content === 'string' ? message.content : '',
@@ -2918,6 +2792,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           ...(dedicatedMcpApi ? { toolSend: sendDedicatedMcpRequest, finalSend: sendToolAwareRequest } : {})
         });
       } else {
+        const startedAt = performance.now();
+        const apiTrace = traceApi(replyAction, { taskId: replyGuardianTaskId });
         try {
           let reqBody = {
               model: model,
@@ -2925,7 +2801,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                   role: 'system',
                   content: systemPrompt
               }, ...messagesPayload],
-              temperature: state.globalSettings.apiTemperature || 0.8,
+              temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
               stream: useStream,
               ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
               ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
@@ -2934,34 +2810,29 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           };
           response = isGemini ?
             await fetch(geminiConfig.url, {
+              apiTrace,
               ...geminiConfig.data,
               signal: requestController.signal
-            }) :
-            await fetch(`${proxyUrl}/v1/chat/completions`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
-              },
-              body: JSON.stringify(reqBody),
-              signal: requestController.signal
-            });
+            }, isPreview ? null : chat) :
+            await sendChatRequest(reqBody, requestController.signal, apiTrace);
         } catch (networkError) {
+          reportChatApiFailure('network', networkError, startedAt, useStream);
           if (networkError.name === 'AbortError') throw networkError;
           throw new Error(`网络请求失败: ${networkError.message}`);
         }
-        if (!response.ok) await throwApiError(response);
-        if (useStream) {
-          aiResponseContent = await readOpenAiStreamResponse(response, streamedText => {
-            updateTemporaryStreamMessage(streamedText);
-          }, chunk => routeObservation?.observe(chunk));
-          responsePayload = { stream: true, content: aiResponseContent };
-        } else {
+        aiResponseContent = await readChatApiResponse(response, startedAt, useStream, async () => {
+          if (useStream) {
+            const text = await readOpenAiStreamResponse(response, streamedText => {
+              updateTemporaryStreamMessage(streamedText);
+            }, chunk => routeObservation?.observe(chunk));
+            responsePayload = { stream: true, content: text };
+            return text;
+          }
           const data = await response.json();
           routeObservation?.observe(data);
-          aiResponseContent = getGeminiResponseText(data);
           responsePayload = data;
-        }
+          return getGeminiResponseText(data);
+        });
       }
 
       if (isPreview) return aiResponseContent;
@@ -3007,7 +2878,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       lastRawAiResponse = aiResponseContent;
       lastResponseTimestamps = [];
       chat.history = chat.history.filter(msg => !msg.isTemporary);
-      const parsedMessages = parseAiResponse(aiResponseContent);
+      const groupReply = chat.isGroup && !options.candidateContent ? parseGroupChatReply(aiResponseContent, chat) : null;
+      const parsedMessages = groupReply ? groupReply.messages : parseAiResponse(aiResponseContent);
       const messagesArray = parsedMessages.filter(message => message?.type !== 'character_todo');
       if (replyGuardianTaskId && window.ReplyTaskStore) {
         window.ReplyTaskStore.setStage(replyGuardianTaskId, 'applying', '正在写入聊天').catch(() => {});
@@ -3080,12 +2952,12 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
 
 
       const lastUserMessage = chat.history.filter(m => m.role === 'user' && !m.isHidden).pop();
+      const firstTextResponse = messagesArray.find(msg => msg?.type === 'text' && !groupReply?.pending.has(msg));
       if (lastUserMessage &&
         Array.isArray(lastUserMessage.content) &&
         lastUserMessage.content[0]?.type === 'image_url' &&
-        !lastUserMessage.imageProcessed) {
-
-        const firstTextResponse = messagesArray.find(msg => msg.type === 'text');
+        !lastUserMessage.imageProcessed &&
+        (!groupReply?.pending.size || firstTextResponse)) {
         let description;
         if (firstTextResponse && (firstTextResponse.content || firstTextResponse.message)) {
           description = String(firstTextResponse.content || firstTextResponse.message).trim();
@@ -3116,12 +2988,19 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       isViewingThisChat = document.getElementById('chat-interface-screen').classList.contains('active') && state.activeChatId === chatId;
       let callHasBeenHandled = false;
       let messageTimestamp = Date.now();
-      let newMessagesToRender = [];
+      if (groupReply) messageTimestamp = Math.max(messageTimestamp, (Number(chat.history.at(-1)?.timestamp) || 0) + 1);
+      const groupReplyRound = messageTimestamp;
+      let committedMessageCount = 0;
       let notificationShown = false;
       /** 用于兜底：从本轮的 thought_chain 中取第一个出现的群成员本名，缺 name 时优先用其补全 */
       let lastThoughtChainName = null;
 
       for (const msgData of consolidatedMessages) {
+        if (!msgData || typeof msgData !== 'object') {
+          console.warn('收到了格式不规范的AI指令，已跳过:', msgData);
+          continue;
+        }
+        if (window.ChatFiles?.isAction(msgData) && !window.ChatFiles.enabled(chat)) continue;
         if (msgData.type === 'thought_chain') {
           if (chat.isGroup && msgData.character_thoughts && typeof msgData.character_thoughts === 'object') {
             const firstKey = Object.keys(msgData.character_thoughts)[0];
@@ -3129,16 +3008,32 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           }
           continue; // 直接跳过，不执行任何保存操作
         }
-        if (chat.settings.enableTts !== false && msgData.type === 'text' && typeof msgData.content === 'string' && msgData.content.trim().startsWith('[V]')) {
+        if (groupReply?.pending.has(msgData)) {
+          const pendingMessage = {
+            role: 'system',
+            type: 'pending_group_reply',
+            content: '待确认发言',
+            isExcluded: true,
+            timestamp: messageTimestamp++,
+            pendingGroupReply: {
+              text: msgData.content,
+              name: msgData.name,
+              round: groupReplyRound,
+              canRetry: groupReply.retryAction === msgData,
+              taskId: groupReply.retryAction ? replyGuardianTaskId : null
+            }
+          };
+          chat.history.push(pendingMessage);
+          lastResponseTimestamps.push(pendingMessage.timestamp);
+          if (isViewingThisChat) await appendMessage(pendingMessage, chat);
+          continue;
+        }
+        if (!(groupReply && msgData.recoveredGroupText) && chat.settings.enableTts !== false && msgData.type === 'text' && typeof msgData.content === 'string' && msgData.content.trim().startsWith('[V]')) {
           msgData.type = 'voice_message';
           msgData.content = msgData.content.replace('[V]', '').trim();
         }
         if (chat.isGroup && !msgData.actorId && msgData.name && msgData.name === chat.name) {
           console.error(`AI幻觉已被拦截！试图使用群名 ("${chat.name}") 作为角色名。消息内容:`, msgData);
-          continue;
-        }
-        if (!msgData || typeof msgData !== 'object') {
-          console.warn("收到了格式不规范的AI指令，已跳过:", msgData);
           continue;
         }
         if (!msgData.type) {
@@ -3164,7 +3059,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           } else {
             const aiMessage = {
               role: 'assistant',
-              content: '对方拒绝了你的视频通话请求。',
+              content: window.RemarkNames.callDeclined(chat, '视频'),
               timestamp: Date.now()
             };
             chat.history.push(aiMessage);
@@ -3176,24 +3071,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           break;
         }
 
-        if (msgData.type === 'voice_call_response') {
-          voiceCallState.isAwaitingResponse = false;
-          if (msgData.decision === 'accept') {
-            startVoiceCall();
-          } else {
-            const aiMessage = {
-              role: 'assistant',
-              content: '对方拒绝了你的语音通话请求。',
-              timestamp: Date.now()
-            };
-            chat.history.push(aiMessage);
-            await db.chats.put(chat);
-            showScreen('chat-interface-screen');
-            renderChatInterface(chatId);
-          }
-          callHasBeenHandled = true;
-          break;
-        }
+        if (msgData.type === 'voice_call_response' || msgData.type === 'group_voice_response') continue;
 
         if (msgData.type === 'group_call_response') {
           if (!await window.CharacterIdentity.prepare(chat, msgData, isViewingThisChat)) continue;
@@ -3260,6 +3138,15 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         }
 
         switch (msgData.type) {
+          case 'send_file':
+          case 'edit_file':
+            aiMessage = await window.ChatFiles?.createAssistantFile(chat, msgData, baseMessage, filteredHistory);
+            if (!aiMessage || !await window.ChatFiles.storeAssistantFile(chat, aiMessage)) {
+              lastResponseTimestamps.pop();
+              if (options.candidateContent) throw new Error('候选中的文件未能生成，原回复已保留。');
+              continue;
+            }
+            break;
           case 'add_todo': {
             if (!chat.settings.enableTodoList) continue;
 
@@ -3299,15 +3186,19 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             }
             break;
           }
-          case 'narration':
+          case 'narration': {
+            const content = window.RemarkNames.generatedNarration(chat, msgData.content);
+            if (!content) continue;
             aiMessage = {
               role: 'system', // 强制设为 system 角色以便居中显示
               type: 'narration',
-              content: msgData.content,
+              content,
+              ...(!chat.isGroup && /\{\{\s*user\s*\}\}/i.test(msgData.content) ? { narrationTemplate: msgData.content } : {}),
               senderName: '旁白',
               timestamp: messageTimestamp++ // 【修复】这里必须用 messageTimestamp
             };
             break;
+          }
           case 'synth_music':
 
             if (!chat.settings.enableSynthMusic) {
@@ -3509,12 +3400,12 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 localStorage.removeItem('coupleSpaceLastId');
               }
               
-              const myNickname = chat.settings.myNickname || '我';
+               const { user, character } = window.RemarkNames.participantNames(chat);
               
               const unbindMsg = {
                 role: 'system',
                 type: 'system_notification',
-                content: `[系统提示："${chat.originalName || chat.name}"主动解除了与"${myNickname}"的情侣空间绑定。]`,
+                 content: `[系统提示：${character}主动解除了${user ? `与${user}的` : ''}情侣空间绑定。]`,
                 timestamp: messageTimestamp++
               };
               chat.history.push(unbindMsg);
@@ -3537,7 +3428,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           case 'couple_invite_decision': {
             const pendingInvite = chat.history.findLast(m => m.type === 'couple_invite' && m.status === 'pending');
             if (pendingInvite) {
-              const myNickname = chat.settings.myNickname || '我';
+               const { user, character } = window.RemarkNames.participantNames(chat);
               const isAccept = msgData.decision === 'accept';
 
               // 更新原始邀请卡片状态
@@ -3557,8 +3448,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               const hiddenMsg = {
                 role: 'system',
                 content: isAccept
-                  ? `[系统提示：${chat.name}接受了${myNickname}的邀请，你们已经开启了情侣空间。]`
-                  : `[系统提示：${chat.name}拒绝了${myNickname}的情侣空间邀请。]`,
+                   ? `[系统提示：${character}接受了${user ? `${user}的` : ''}邀请，情侣空间已开启。]`
+                   : `[系统提示：${character}拒绝了${user ? `${user}的` : ''}情侣空间邀请。]`,
                 timestamp: Date.now() + 1,
                 isHidden: true
               };
@@ -3873,9 +3764,10 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               }
 
               // 将查看结果作为隐藏的系统消息注入到对话中
+               const { user, character } = window.RemarkNames.participantNames(chat);
               const viewResultMessage = {
                 role: 'system',
-                content: `[系统提示：你查看了${chat.settings.myNickname || '用户'}的手机，以下是真实数据]\n\n${viewResults.join('\n\n')}\n\n[请基于以上真实数据给出你的感想和反应，不要编造内容]`,
+                 content: `[系统提示：${character}查看了${user ? `${user}的` : ''}手机，以下是真实数据]\n\n${viewResults.join('\n\n')}\n\n[请基于以上真实数据给出你的感想和反应，不要编造内容]`,
                 timestamp: Date.now(),
                 isHidden: true
               };
@@ -3885,59 +3777,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             }
             continue;
           case 'update_thoughts':
-            if (!chat.isGroup) {
-              if (msgData.heartfelt_voice) {
-                chat.heartfeltVoice = String(msgData.heartfelt_voice);
-              }
-              if (msgData.random_jottings) {
-                chat.randomJottings = String(msgData.random_jottings);
-              }
-              
-              // 动态收集自定义心声变量
-              if (!chat.customThoughts) {
-                chat.customThoughts = {};
-              }
-              for (const key in msgData) {
-                if (!['type', 'heartfelt_voice', 'random_jottings', 'actorId', 'senderId', 'name'].includes(key)) {
-                  chat.customThoughts[key] = String(msgData[key]);
-                }
-              }
-
-              if (!Array.isArray(chat.thoughtsHistory)) {
-                chat.thoughtsHistory = [];
-              }
-              
-              const currentThought = {
-                heartfeltVoice: chat.heartfeltVoice,
-                randomJottings: chat.randomJottings,
-                customThoughts: JSON.parse(JSON.stringify(chat.customThoughts)),
-                timestamp: Date.now()
-              };
-              
-              chat.thoughtsHistory.push(currentThought);
-              if (chat.thoughtsHistory.length > 50) {
-                chat.thoughtsHistory.shift();
-              }
-
-              let thoughtForMemory = `[这是你上一轮的内心独白和思考]
-- 心声: ${chat.heartfeltVoice}
-- 散记: ${chat.randomJottings}`;
-
-              // 将自定义心声也加入记忆中
-              if (chat.customThoughts && Object.keys(chat.customThoughts).length > 0) {
-                for (const [key, value] of Object.entries(chat.customThoughts)) {
-                  thoughtForMemory += `\n- ${key}: ${value}`;
-                }
-              }
-
-              const hiddenThoughtMessage = {
-                role: 'system',
-                content: thoughtForMemory,
-                timestamp: Date.now(),
-                isHidden: true
-              };
-
-            }
+            if (!chat.isGroup) recordResponseThoughts(chat, msgData);
             continue;
           case 'change_user_nickname':
             if (!chat.isGroup && typeof msgData.new_name === 'string') {
@@ -3949,7 +3789,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 const systemMessage = {
                   role: 'system',
                   type: 'pat_message',
-                  content: `${names.character}将对${names.user}的称呼改为“${newNickname}”。`,
+                   content: `${names.character}将${names.user ? `对${names.user}的` : ''}称呼改为“${newNickname}”。`,
                   timestamp: messageTimestamp++
                 };
                 chat.history.push(systemMessage);
@@ -3982,7 +3822,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               const systemNotice = {
                 role: 'system',
                 type: 'pat_message',
-                content: `[${chat.name} 更换了头像]`,
+                 content: `[${window.RemarkNames.participantNames(chat).character}更换了头像]`,
                 timestamp: Date.now()
               };
               chat.history.push(systemNotice);
@@ -4002,10 +3842,11 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             if (foundAvatar) {
               chat.settings.myAvatar = foundAvatar.url;
 
-              const systemNotice = {
+               const { user, character } = window.RemarkNames.participantNames(chat);
+               const systemNotice = {
                 role: 'system',
                 type: 'pat_message',
-                content: `[${chat.name} 更换了你的头像]`,
+                 content: `[${character}更换了${user ? `${user}的` : ''}头像]`,
                 timestamp: Date.now()
               };
               chat.history.push(systemNotice);
@@ -4041,6 +3882,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               const originalMsg = chat.history[requestMessageIndex];
               originalMsg.status = msgData.status;
               originalMsg.paidBy = msgData.status === 'paid' ? msgData.name : null;
+              originalMsg.paidById = msgData.status === 'paid' ? msgData.actorId : null;
               if (isViewingThisChat) {
                 const bubble = document.querySelector(`.message-bubble[data-timestamp="${msgData.for_timestamp}"]`);
                 if (bubble) {
@@ -4084,7 +3926,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                   console.log(`生成第${i + 1}张图片，prompt:`, aiPrompt);
 
                   if (typeof generateNaiImageFromPrompt === 'function') {
-                    const generatedData = await generateNaiImageFromPrompt(aiPrompt, chat.id);
+                    const generatedData = await generateNaiImageFromPrompt(aiPrompt, chat.id, undefined, traceApi('按聊天内容生成图片'));
                     generatedImageUrls.push(generatedData.imageUrl);
                     continue;
                   }
@@ -4224,6 +4066,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                   }
 
                   const response = await fetch(apiUrl, {
+                    apiTrace: traceApi('按聊天内容生成图片'),
                     method: 'POST',
                     headers: {
                       'Content-Type': 'application/json',
@@ -4413,7 +4256,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 const googlePrompt = msgData.prompt || 'a beautiful scene';
                 console.log(`📸 动态Google Imagen图片生成开始，prompt:`, googlePrompt);
 
-                const googleResult = await generateGoogleImagenFromPrompt(googlePrompt);
+                const googleResult = await generateGoogleImagenFromPrompt(googlePrompt, traceApi('按角色回复生成图片'));
                 newPost.imageUrls = [googleResult.imageUrl];
                 newPost.imageUrl = googleResult.imageUrl;
                 newPost.prompt = googlePrompt;
@@ -4429,7 +4272,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             if (msgData.postType === 'openaiimag' && msgData.prompt) {
               try {
                 const openAIPrompt = msgData.prompt || 'A beautiful scene';
-                const openAIResult = await generateOpenAIImageFromPrompt(openAIPrompt);
+                const openAIResult = await generateOpenAIImageFromPrompt(openAIPrompt, [], traceApi('按角色回复生成图片'));
                 newPost.imageUrls = [openAIResult.imageUrl];
                 newPost.imageUrl = openAIResult.imageUrl;
                 newPost.prompt = openAIPrompt;
@@ -4572,6 +4415,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           case 'group_call_request':
             if (!videoCallState.isActive && !videoCallState.isAwaitingResponse) {
               state.activeChatId = chatId;
+              videoCallState.activeChatId = chatId;
               videoCallState.isAwaitingResponse = true;
               videoCallState.isGroupCall = true;
               videoCallState.initiator = 'ai';
@@ -4582,6 +4426,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           case 'group_voice_request':
             if (!voiceCallState.isActive && !voiceCallState.isAwaitingResponse) {
               state.activeChatId = chatId;
+              voiceCallState.activeChatId = chatId;
               voiceCallState.isAwaitingResponse = true;
               voiceCallState.isGroupCall = true;
               voiceCallState.initiator = 'ai';
@@ -4590,20 +4435,12 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             }
             continue;
           case 'pat_user':
-            let patterName;
-            if (chat.isGroup) {
-              const member = window.CharacterIdentity.member(chat, msgData);
-              patterName = member ? member.groupNickname : msgData.name;
-            } else {
-              patterName = chat.name;
-            }
+            const patterName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
             const suffix = msgData.suffix ? ` ${msgData.suffix.trim()}` : '';
-            const patText = `${patterName} 拍了拍我${suffix}`;
-
             const patMessage = {
               role: 'system',
               type: 'pat_message',
-              content: patText,
+              ...window.RemarkNames.userNameNotice(chat, `${patterName}拍了拍`, suffix),
               timestamp: Date.now()
             };
             chat.history.push(patMessage);
@@ -4615,7 +4452,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               setTimeout(() => phoneScreen.classList.remove('pat-animation'), 500);
               appendMessage(patMessage, chat);
             } else {
-              showNotification(chatId, patText);
+              showNotification(chatId, patMessage.content);
             }
             continue;
           case 'update_status':
@@ -4625,7 +4462,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             const statusUpdateMessage = {
               role: 'system',
               type: 'pat_message',
-              content: `[${chat.name}的状态已更新为: ${msgData.status_text}]`,
+              content: `[${window.RemarkNames.eventName(chat, msgData.name, msgData.actorId)}更新了状态：${msgData.status_text}]`,
               timestamp: Date.now()
             };
             chat.history.push(statusUpdateMessage);
@@ -4653,18 +4490,13 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                   playSong(targetSongIndex, false, musicState.multiSyncEnabled ? 'character' : 'user');
                   const track = musicState.playlist[targetSongIndex];
 
-                  let changerName;
-                  if (chat.isGroup) {
-                    const member = window.CharacterIdentity.member(chat, msgData);
-                    changerName = member ? member.groupNickname : msgData.name;
-                  } else {
-                    changerName = chat.name;
-                  }
+                  const changerName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
+                  const { user } = window.RemarkNames.participantNames(chat);
 
                   const musicChangeMessage = {
                     role: 'system',
                     type: 'pat_message',
-                    content: `[♪ ${changerName} 为你切歌: 《${track.name}》 - ${track.artist}]`,
+                    content: `[♪ ${changerName}${user ? `为${user}` : ''}切歌： 《${track.name}》 - ${track.artist}]`,
                     timestamp: Date.now()
                   };
                   chat.history.push(musicChangeMessage);
@@ -4712,9 +4544,10 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           case 'block_user':
             if (!chat.isGroup) {
               chat.relationship.status = 'blocked_by_ai';
+              const { user, character } = window.RemarkNames.participantNames(chat);
               const hiddenMessage = {
                 role: 'system',
-                content: `[系统提示：你刚刚主动拉黑了用户。]`,
+                content: `[系统提示：${character}主动拉黑了${user || '此聊天'}。]`,
                 timestamp: Date.now(),
                 isHidden: true
               };
@@ -4879,26 +4712,27 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 packetToOpen.claimedBy[msgData.name] = claimedAmountAI;
 
 
-                const claimerDisplayName = msgData.name;
+                const claimerDisplayName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
                 const senderDisplayName = packetToOpen.role === 'user'
                   ? window.RemarkNames.participantNames(chat).user
-                  : packetToOpen.senderName;
+                  : window.RemarkNames.eventName(chat, packetToOpen.senderName, packetToOpen.senderId);
+                const claimText = `${claimerDisplayName}领取了${senderDisplayName ? `${senderDisplayName}的` : ''}红包`;
 
                 const aiClaimedMessage = {
                   role: 'system',
                   type: 'pat_message',
-                  content: `${claimerDisplayName} 领取了 ${senderDisplayName} 的红包`,
+                  content: claimText,
                   timestamp: messageTimestamp++
                 };
                 chat.history.push(aiClaimedMessage);
 
-                let hiddenContentForAI = `[系统提示：${claimerDisplayName}领取了${senderDisplayName}的红包，金额 ${claimedAmountAI.toFixed(2)} 元。`;
+                let hiddenContentForAI = `[系统提示：${claimText}，金额 ${claimedAmountAI.toFixed(2)} 元。`;
                 if ((packetToOpen.unclaimedAmounts && packetToOpen.unclaimedAmounts.length === 0) || (Object.keys(packetToOpen.claimedBy).length >= packetToOpen.count)) {
                   packetToOpen.isFullyClaimed = true;
                   const finishedMessage = {
                     role: 'system',
                     type: 'pat_message',
-                    content: `${senderDisplayName} 的红包已被领完`,
+                    content: `${senderDisplayName ? `${senderDisplayName}的` : ''}红包已被领完`,
                     timestamp: messageTimestamp++
                   };
                   chat.history.push(finishedMessage);
@@ -4919,8 +4753,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                   if (luckyKing.name) {
                     const luckyKingDisplayName = luckyKing.name === (state.qzoneSettings.nickname || '{{user}}')
                       ? window.RemarkNames.participantNames(chat).user
-                      : luckyKing.name;
-                    hiddenContentForAI += ` 红包已被领完，手气王是 ${luckyKingDisplayName}！`;
+                      : window.RemarkNames.eventName(chat, luckyKing.name);
+                    hiddenContentForAI += luckyKingDisplayName ? ` 红包已被领完，手气王是 ${luckyKingDisplayName}！` : ' 红包已被领完。';
                   } else {
                     hiddenContentForAI += ` 红包已被领完。`;
                   }
@@ -4947,14 +4781,18 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               const originalMsg = chat.history[originalTransferMsgIndex];
 
               // 防止重复接收
-              if (originalMsg.status && originalMsg.status !== 'pending') continue;
+              if (originalMsg.type !== 'transfer' || originalMsg.role !== 'user' || originalMsg.isReceived || originalMsg.isRefund || (originalMsg.status && originalMsg.status !== 'pending')) continue;
 
               originalMsg.status = 'accepted';
+              originalMsg.responderId = msgData.actorId;
+              originalMsg.responderName = msgData.name;
 
               // ★★★ 新增：构造 AI 的“已收款”消息 ★★★
               aiMessage = {
                 role: 'assistant',
                 senderName: msgData.name || chat.name,
+                senderId: msgData.actorId,
+                receiverName: '我',
                 type: 'transfer',
                 isReceived: true,  // 标记为收款
                 amount: originalMsg.amount,
@@ -4967,7 +4805,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 const bubble = document.querySelector(`.message-bubble[data-timestamp="${msgData.for_timestamp}"]`);
                 if (bubble) {
                   const noteEl = bubble.querySelector('.transfer-note');
-                  if (noteEl) noteEl.textContent = '对方已收款';
+                  const { sender, recipient } = window.getChatTransferParties(chat, aiMessage);
+                  if (noteEl) noteEl.textContent = window.formatTransferResult(sender, recipient, 'accepted');
                 }
               }
               // 去掉 continue，让它流转到下方的统一推送逻辑(if aiMessage...)
@@ -4982,16 +4821,19 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               const originalMsg = chat.history[originalTransferMsgIndex];
 
               // --- 修复：如果已经处理过，直接忽略 ---
-              if (originalMsg.status && originalMsg.status !== 'pending') {
+              if (originalMsg.type !== 'transfer' || originalMsg.role !== 'user' || originalMsg.isReceived || originalMsg.isRefund || (originalMsg.status && originalMsg.status !== 'pending')) {
                 console.warn(`AI试图重复拒收一笔已处理的转账 (状态: ${originalMsg.status})，已拦截。`);
                 continue;
               }
 
               originalMsg.status = 'declined';
+              originalMsg.responderId = msgData.actorId;
+              originalMsg.responderName = msgData.name;
               await processTransaction(originalMsg.amount, 'income', `转账退款-${chat.name}`);
               const refundMessage = {
                 role: 'assistant',
-                senderName: chat.name,
+                senderName: msgData.name || chat.name,
+                senderId: msgData.actorId,
                 type: 'transfer',
                 isRefund: true, // 确保标记为退款
                 amount: originalMsg.amount,
@@ -5005,7 +4847,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 const bubble = document.querySelector(`.message-bubble[data-timestamp="${msgData.for_timestamp}"]`);
                 if (bubble) {
                   const noteEl = bubble.querySelector('.transfer-note');
-                  if (noteEl) noteEl.textContent = '对方已拒收';
+                  const { sender, recipient } = window.getChatTransferParties(chat, refundMessage);
+                  if (noteEl) noteEl.textContent = window.formatTransferResult(sender, recipient, 'declined');
                 }
                 appendMessage(refundMessage, chat);
               }
@@ -5024,8 +4867,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
 
               chat.name = newName;
 
-              const changerMember = window.CharacterIdentity.member(chat, msgData);
-              const changerDisplayName = changerMember ? changerMember.groupNickname : msgData.name;
+              const changerDisplayName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
 
               const systemMessage = {
                 role: 'system',
@@ -5063,8 +4905,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               if (foundAvatar) {
                 chat.settings.groupAvatar = foundAvatar.url;
 
-                const changerMember = window.CharacterIdentity.member(chat, msgData);
-                const changerDisplayName = changerMember ? changerMember.groupNickname : msgData.name;
+                const changerDisplayName = window.RemarkNames.eventName(chat, msgData.name, msgData.actorId);
 
                 const systemMessage = {
                   role: 'system',
@@ -5082,14 +4923,18 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               }
             }
             continue;
-          case 'system_message':
+          case 'system_message': {
+            const content = window.RemarkNames.generatedNarration(chat, msgData.content);
+            if (!content) continue;
             aiMessage = {
               role: 'system',
               type: 'pat_message',
-              content: msgData.content,
+              content,
+              ...(!chat.isGroup && /\{\{\s*user\s*\}\}/i.test(msgData.content) ? { narrationTemplate: msgData.content } : {}),
               timestamp: Date.now()
             };
             break;
+          }
           case 'share_link':
             aiMessage = {
               ...baseMessage,
@@ -5184,7 +5029,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 role: 'assistant',
                 senderName: msgData.name || chat.name,
                 type: 'recalled_message',
-                content: '对方撤回了一条消息',
+                senderId: msgData.actorId,
+                content: `${window.RemarkNames.eventName(chat, msgData.name, msgData.actorId)}撤回了一条消息`,
                 timestamp: tempMessageData.timestamp,
                 recalledData: {
                   originalType: 'text',
@@ -5215,7 +5061,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           case 'text':
             aiMessage = {
               ...baseMessage,
-              content: String(msgData.content || msgData.message)
+              content: String(msgData.content || msgData.message),
+              ...(groupReply && msgData.recoveredGroupText ? { recoveredGroupText: true } : {})
             };
             break;
           case 'sticker':
@@ -5295,6 +5142,11 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               ...baseMessage,
               ...msgData
             };
+            if (typeof aiMessage.description === 'string') {
+              aiMessage.description = window.RemarkNames.generatedNarration(chat, aiMessage.description);
+            }
+            aiMessage.content = window.RemarkNames.offlineNarration(chat, aiMessage.content);
+            if (![aiMessage.description, aiMessage.dialogue, aiMessage.content].some(text => typeof text === 'string' && text.trim())) continue;
             break;
 
           case 'naiimag':
@@ -5302,7 +5154,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             if (typeof generateNaiImageFromPrompt === 'function') {
               try {
                 const aiPrompt = msgData.prompt || 'a beautiful scene';
-                const generatedData = await generateNaiImageFromPrompt(aiPrompt, chat.id);
+                const generatedData = await generateNaiImageFromPrompt(aiPrompt, chat.id, undefined, traceApi('按聊天内容生成图片'));
                 aiMessage = {
                   ...baseMessage,
                   type: 'naiimag',
@@ -5459,6 +5311,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               }
 
               const response = await fetch(apiUrl, {
+                apiTrace: traceApi('按角色回复中的指令生成图片'),
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -5646,7 +5499,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               console.log('📸 Google Imagen图片生成开始，AI提供的prompt:', msgData.prompt);
               const googlePrompt = msgData.prompt || 'a beautiful scene';
 
-              const googleResult = await generateGoogleImagenFromPrompt(googlePrompt);
+              const googleResult = await generateGoogleImagenFromPrompt(googlePrompt, traceApi('按角色回复生成图片'));
 
               aiMessage = {
                 ...baseMessage,
@@ -5667,7 +5520,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           case 'openaiimag':
             try {
               const openAIPrompt = msgData.prompt || msgData.image_prompt || msgData.description || 'A beautiful scene';
-              const openAIResult = await generateOpenAIImageFromPrompt(openAIPrompt);
+              const openAIResult = await generateOpenAIImageFromPrompt(openAIPrompt, [], traceApi('按角色回复生成图片'));
               aiMessage = {
                 ...baseMessage,
                 type: 'openaiimag',
@@ -5714,6 +5567,9 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
             break;
         }
 
+        if (groupReply && aiMessage && !aiMessage.isHidden && aiMessage.type !== 'thought_chain_block' && aiMessage.type !== 'mcp_activity') {
+          committedMessageCount++;
+        }
         if (aiMessage) {
           if (chat.settings.enableBilingualMode && window.languagePolicy && (aiMessage.type === 'text' || aiMessage.type === 'voice_message' || !aiMessage.type)) {
             const languageParts = window.languagePolicy.splitContent(aiMessage.content);
@@ -5730,7 +5586,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
               }
             };
           }
-          chat.history.push(aiMessage);
+          if (aiMessage.type !== 'file_message') chat.history.push(aiMessage);
           if (window.CharacterBond) window.CharacterBond.onMessageSaved(chat, aiMessage);
           if (!isViewingThisChat) {
             chat.unreadCount = (chat.unreadCount || 0) + 1;
@@ -5832,12 +5688,12 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       if (needsImmediateReaction) {
         if (replyGuardianTaskId && window.ReplyTaskStore) {
           const completedTask = await safelyUpdateReplyGuardian(() =>
-            window.ReplyTaskStore.complete(replyGuardianTaskId, { messageCount: messagesArray.length })
+            window.ReplyTaskStore.complete(replyGuardianTaskId, { messageCount: groupReply ? committedMessageCount : messagesArray.length })
           );
           replyGuardianTaskSettled = !!completedTask;
         }
         if (window.GenerationAdjustments) window.GenerationAdjustments.end(chatId);
-        await triggerAiResponse({ chatId });
+        await triggerAiResponse({ chatId, apiOperation, apiAction: '生成即时后续反应', apiTrigger: '上一轮回复要求立即反应' });
         return;
       }
       const previousTodos = chat.todoList;
@@ -5859,18 +5715,25 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       if (window.GenerationAdjustments) await window.GenerationAdjustments.consume(generationGuidance);
       if (options.onCommitted) options.onCommitted();
       if (replyGuardianTaskId && window.ReplyTaskStore) {
-        const completedTask = await safelyUpdateReplyGuardian(() =>
-          window.ReplyTaskStore.complete(replyGuardianTaskId, { messageCount: messagesArray.length })
-        );
-        replyGuardianTaskSettled = !!completedTask;
+        if (groupReply?.pending.size && !committedMessageCount && !callHasBeenHandled) {
+          replyGuardianTaskSettled = true;
+          await safelyUpdateReplyGuardian(() =>
+            window.ReplyTaskStore.fail(replyGuardianTaskId, new Error('群聊回复有待确认的发言。'))
+          );
+        } else {
+          const completedTask = await safelyUpdateReplyGuardian(() =>
+            window.ReplyTaskStore.complete(replyGuardianTaskId, { messageCount: groupReply ? committedMessageCount : messagesArray.length })
+          );
+          replyGuardianTaskSettled = !!completedTask;
+        }
       }
 
-      const qzoneActionTaken = messagesArray.some(action =>
+      const qzoneActionTaken = messagesArray.some(action => action && (
         action.type === 'qzone_post' ||
         action.type === 'qzone_like' ||
         action.type === 'qzone_comment' ||
         action.type === 'repost'
-      );
+      ));
 
 
       if (qzoneActionTaken) {
@@ -5901,13 +5764,14 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         return;
       }
 
+      const errorMessage = String(error.message).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
       if (!chat.isGroup && chat.relationship?.status === 'pending_ai_approval') {
         chat.relationship.status = 'blocked_by_ai';
-        await showCustomAlert('申请失败', `AI在处理你的好友申请时出错了，请稍后重试。\n错误信息: ${error.message}`);
+        await showCustomAlert('申请失败', `AI在处理你的好友申请时出错了，请稍后重试。\n错误信息: ${errorMessage}`);
       } else {
         await showCustomAlert(
           'API 调用失败',
-          `发生了一个错误，AI未能成功响应。\n\n错误详情:\n${error.message}`
+          `发生了一个错误，AI未能成功响应。\n\n错误详情:\n${errorMessage}`
         );
       }
 

@@ -386,12 +386,14 @@
 
   async function endListenTogetherSession(saveState = true) {
     if (!musicState.isActive) return;
+    playbackRequest++;
     if (document.getElementById('music-sync-modal')?.classList.contains('visible')) closeMusicSyncSettings();
     const oldChatId = musicState.activeChatId;
     document.getElementById('global-lyrics-bar').classList.remove('visible');
     const cleanupLogic = async () => {
       if (musicState.timerId) clearInterval(musicState.timerId);
       if (musicState.isPlaying) audioPlayer.pause();
+      clearNeteasePlayback();
       if (saveState && musicState.multiSyncEnabled) await saveMusicSyncTimes();
       if (saveState && oldChatId && state.chats[oldChatId]) {
         const chat = state.chats[oldChatId];
@@ -711,7 +713,13 @@
 
   async function togglePlayPause() {
     if (audioPlayer.paused) {
-      if (musicState.currentIndex === -1 && musicState.playlist.length > 0) {
+      const track = musicState.playlist[musicState.currentIndex];
+      if (track && neteasePlayback?.track === track && neteasePlayback.isCurrent() && !audioPlayer.error) {
+        try { await audioPlayer.play(); } catch (error) {
+          if (error.name === 'NotAllowedError') showCustomAlert('可以播放了', '请再次点击播放按钮。');
+          else if (error.name !== 'AbortError') retryOnlineTrackPlayback();
+        }
+      } else if (musicState.currentIndex === -1 && musicState.playlist.length > 0) {
         const indices = getActivePlaylistIndices();
         if (indices.length > 0) playSong(indices[0], true);
       } else if (musicState.currentIndex > -1) {
@@ -946,8 +954,42 @@
   }
 
 
+  let playbackRequest = 0;
+  let loadedOnlineTrack = null;
+  let neteasePlayback = null;
+
+  function clearNeteasePlayback() {
+    if (!neteasePlayback) return;
+    neteasePlayback = null;
+    loadedOnlineTrack = null;
+    audioPlayer.pause();
+    audioPlayer.removeAttribute('src');
+    audioPlayer.load();
+  }
+
+  function discardOldNeteasePlayback() {
+    if (neteasePlayback && !neteasePlayback.isCurrent()) clearNeteasePlayback();
+  }
+
+  window.addEventListener?.('storage', event => {
+    if (event.key === null || event.key === window.MusicOnlineServices?.account.sessionKey) discardOldNeteasePlayback();
+  });
+
+  function isRequestedTrack(request, track) {
+    return request === playbackRequest && musicState.playlist[musicState.currentIndex] === track;
+  }
+
+  function savePublicResolution(track, resolved) {
+    const services = getOnlineMusicServices();
+    const neteaseId = services.getNeteaseSongId(track);
+    track.src = resolved.url;
+    track.onlineResolvedAt = Date.now();
+    track.onlineSource = services.toPlaylistTrack({ ...resolved.identity, neteaseId }, resolved.url).onlineSource;
+  }
+
   async function playSong(index, isAutomatic = false, changeSource = 'user') {
     if (index < 0 || index >= musicState.playlist.length) return;
+    const request = ++playbackRequest;
 
     // 自动切换到该歌曲所在的歌单
     const songPlaylistId = (musicState.playlist[index].playlistId) || 'default';
@@ -955,7 +997,9 @@
       musicState.activePlaylistId = songPlaylistId;
     }
 
-    audioPlayer.pause();
+    if (neteasePlayback) clearNeteasePlayback();
+    else audioPlayer.pause();
+    loadedOnlineTrack = null;
 
     // ★ 释放旧的 Blob URL，防止内存泄漏
     if (audioPlayer.src && audioPlayer.src.startsWith('blob:')) {
@@ -965,24 +1009,39 @@
     musicState.currentIndex = index;
     const track = musicState.playlist[index];
     const chat = state.chats[musicState.activeChatId];
+    let accountResolution;
 
-    if (track.onlineSource && !track.src) {
+    const services = track.onlineSource && getOnlineMusicServices();
+    const useNeteaseAccount = services && services.getNeteaseSongId(track) && services.account.loadSession();
+    if (services && (useNeteaseAccount || !track.src)) {
       try {
-        const resolved = await getOnlineMusicServices().resolveSong(track, {
+        const resolved = await services.resolveSong(track, {
+          useNeteaseAccount: Boolean(useNeteaseAccount),
           forceRefresh: true,
           allowCrossPlatform: true
         });
+        if (!isRequestedTrack(request, track)) return;
         if (!resolved?.url) throw new Error('没有可用播放地址');
-        track.src = resolved.url;
-        track.onlineResolvedAt = Date.now();
-        track.onlineSource = getOnlineMusicServices().toPlaylistTrack(resolved.identity, resolved.url).onlineSource;
+        if (resolved.isCurrent) accountResolution = resolved;
+        else savePublicResolution(track, resolved);
+        let shouldSave = !accountResolution;
         if (!track.lrcContent) {
-          track.lrcContent = await getOnlineMusicServices().loadLyrics(resolved.identity) || '';
+          const lyrics = await services.loadLyrics(resolved.identity);
+          if (lyrics) {
+            track.lrcContent = lyrics;
+            shouldSave = true;
+          }
         }
-        await saveGlobalPlaylist();
+        if (shouldSave) await saveGlobalPlaylist();
+        if (!isRequestedTrack(request, track)) return;
+        if (accountResolution && !accountResolution.isCurrent()) return;
       } catch (error) {
+        if (!isRequestedTrack(request, track)) return;
         console.error('[音乐播放] 刷新播放地址失败:', error);
-        await showCustomAlert('暂时无法播放', `《${track.name}》当前没有可用音源，请稍后重试或重新搜索。`);
+        const message = error.stage === '播放网易云歌曲'
+          ? error.message
+          : `《${track.name}》当前没有可用音源，请稍后重试或重新搜索。`;
+        await showCustomAlert('暂时无法播放', message);
         updatePlaylistUI();
         updatePlayerUI();
         return;
@@ -1055,10 +1114,9 @@
     } else if (track.isLocal && track.src instanceof Blob) {
       audioPlayer.src = URL.createObjectURL(track.src);
     } else if (!track.isLocal) {
-      // 直接使用音频URL，不使用代理
-      // 音频文件通常已经支持CORS，不需要像图片那样使用代理
-      audioPlayer.src = String(track.src || '').replace(/^http:\/\//i, 'https://');
-      console.log(`[音乐播放] 加载音频: ${track.name}, URL: ${track.src}`);
+      if (accountResolution) neteasePlayback = { track, isCurrent: accountResolution.isCurrent };
+      if (track.onlineSource) loadedOnlineTrack = track;
+      audioPlayer.src = String(accountResolution?.url || track.src || '').replace(/^http:\/\//i, 'https://');
     } else {
       console.error('本地歌曲源错误:', track);
       return;
@@ -1070,12 +1128,13 @@
     updateMusicMediaSession(track);
     if (playPromise !== undefined) {
       playPromise.catch(error => {
+        if (!isRequestedTrack(request, track)) return;
         if (error.name === 'NotAllowedError') {
           console.warn('Autoplay was prevented by the browser.');
           audioPlayer.pause();
           showCustomAlert('可以播放了', '浏览器需要你再次点击播放按钮来开始这首歌。');
         } else if (error.name !== 'AbortError') {
-          console.error('Playback error:', error);
+          console.error('Playback error:', error.name);
         }
       });
     }
@@ -1586,37 +1645,51 @@
     });
   }
 
-  let onlineRetryInProgress = false;
+  let lastRetriedPlayback = 0;
   async function retryOnlineTrackPlayback() {
     const track = musicState.playlist[musicState.currentIndex];
-    if (!track?.onlineSource || onlineRetryInProgress) return false;
-    if (Date.now() - (track.onlineRetryAt || 0) < 5000) return true;
-
-    onlineRetryInProgress = true;
-    track.onlineRetryAt = Date.now();
+    if (!track?.onlineSource) return false;
+    const request = playbackRequest;
+    if (loadedOnlineTrack !== track || lastRetriedPlayback === request) return true;
+    const services = getOnlineMusicServices();
+    const useNeteaseAccount = Boolean(services.getNeteaseSongId(track) && services.account.loadSession());
+    if (neteasePlayback && !neteasePlayback.isCurrent()) {
+      clearNeteasePlayback();
+      return true;
+    }
+    lastRetriedPlayback = request;
     try {
-      const resolved = await getOnlineMusicServices().resolveSong(track, { preferAlternative: true });
-      if (!resolved?.url) throw new Error('没有找到备用音源');
-      track.src = resolved.url;
-      track.onlineResolvedAt = Date.now();
-      track.onlineSource = getOnlineMusicServices().toPlaylistTrack(resolved.identity, resolved.url).onlineSource;
-      const refreshedLyrics = await getOnlineMusicServices().loadLyrics(resolved.identity);
-      if (refreshedLyrics) track.lrcContent = refreshedLyrics;
-      await saveGlobalPlaylist();
+      const resolved = await services.resolveSong(track, { useNeteaseAccount, preferAlternative: !useNeteaseAccount });
+      if (!isRequestedTrack(request, track)) return true;
+      if (!resolved?.url) throw new Error('没有找到可用音源');
+      if (resolved.isCurrent) {
+        if (!resolved.isCurrent()) return true;
+        neteasePlayback = { track, isCurrent: resolved.isCurrent };
+      } else {
+        const refreshedLyrics = await services.loadLyrics(resolved.identity);
+        if (!isRequestedTrack(request, track)) return true;
+        savePublicResolution(track, resolved);
+        if (refreshedLyrics) track.lrcContent = refreshedLyrics;
+        await saveGlobalPlaylist();
+        if (!isRequestedTrack(request, track)) return true;
+      }
       audioPlayer.src = resolved.url;
       audioPlayer.load();
       await audioPlayer.play();
       return true;
     } catch (error) {
-      console.error('[音乐播放] 自动切换备用音源失败:', error);
+      if (!isRequestedTrack(request, track)) return true;
+      discardOldNeteasePlayback();
+      if (error.name === 'AbortError') return true;
+      console.error('[音乐播放] 重试失败:', error);
       if (error?.name === 'NotAllowedError') {
-        await showCustomAlert('可以播放了', '备用音源已经准备好，请再次点击播放按钮。');
+        await showCustomAlert('可以播放了', '请再次点击播放按钮。');
+      } else if (useNeteaseAccount) {
+        await showCustomAlert('播放失败', error.stage === '播放网易云歌曲' ? error.message : '网易云音源加载失败，请稍后重试。');
       } else {
         await showCustomAlert('播放失败', `《${track.name}》的当前来源和备用来源都暂时不可用。`);
       }
       return true;
-    } finally {
-      onlineRetryInProgress = false;
     }
   }
   function getOnlineMusicServices() {
@@ -1811,16 +1884,21 @@
   }
 
 
-  async function getPlayableSongDetails(songData) {
+  async function getPlayableSongDetails(songData, { useNeteaseAccount = false } = {}) {
     try {
       const services = getOnlineMusicServices();
+      const neteaseId = services.getNeteaseSongId(songData);
+      if (useNeteaseAccount && neteaseId && services.account.loadSession()) {
+        // Fetch the account's short-lived media URL when playback starts.
+        return services.toPlaylistTrack(songData);
+      }
       let resolved = await services.resolveSong(songData, { allowCrossPlatform: true });
       if (!resolved?.url) return null;
       if (!await checkAudioAvailability(resolved.url, 7000)) {
         resolved = await services.resolveSong(songData, { preferAlternative: true });
         if (!resolved?.url || !await checkAudioAvailability(resolved.url, 7000)) return null;
       }
-      const track = services.toPlaylistTrack(resolved.identity || songData, resolved.url);
+      const track = services.toPlaylistTrack({ ...(resolved.identity || songData), neteaseId }, resolved.url);
       track.name = songData.name || track.name;
       track.artist = songData.artist || track.artist;
       track.cover = songData.cover || track.cover;
@@ -1955,8 +2033,14 @@
     await showCustomAlert("请稍候...", `正在检查 ${musicState.playlist.length} 首歌曲，这可能需要一些时间...`);
 
     const originalCount = musicState.playlist.length;
+    const services = getOnlineMusicServices();
+    const loggedIn = services.account.loadSession();
     const checkPromises = musicState.playlist.map(async (track, originalIndex) => {
       if (track.isLocal) {
+        return { track, originalIndex, available: true };
+      }
+      // Account tracks can become playable again after login or renewal.
+      if (services.getNeteaseSongId(track) && (loggedIn || !track.src || track.onlineSource?.provider === 'netease-account')) {
         return { track, originalIndex, available: true };
       }
       let candidateUrl = track.src;
@@ -1967,9 +2051,7 @@
         }).catch(() => null);
         if (resolved?.url) {
           candidateUrl = resolved.url;
-          track.src = resolved.url;
-          track.onlineResolvedAt = Date.now();
-          track.onlineSource = getOnlineMusicServices().toPlaylistTrack(resolved.identity, resolved.url).onlineSource;
+          savePublicResolution(track, resolved);
         }
       }
       let isAvailable = await checkAudioAvailability(candidateUrl);
@@ -1977,9 +2059,7 @@
         const alternative = await getOnlineMusicServices().resolveSong(track, { preferAlternative: true }).catch(() => null);
         if (alternative?.url && await checkAudioAvailability(alternative.url)) {
           candidateUrl = alternative.url;
-          track.src = alternative.url;
-          track.onlineResolvedAt = Date.now();
-          track.onlineSource = getOnlineMusicServices().toPlaylistTrack(alternative.identity, alternative.url).onlineSource;
+          savePublicResolution(track, alternative);
           isAvailable = true;
         }
       }
@@ -2142,7 +2222,7 @@
 
           if (selectedTrack) {
             // 获取歌曲详情并添加到播放列表
-            const trackDetails = await getPlayableSongDetails(selectedTrack);
+            const trackDetails = await getPlayableSongDetails(selectedTrack, { useNeteaseAccount: true });
 
             if (trackDetails) {
               trackDetails.playlistId = trackDetails.playlistId || musicState.activePlaylistId || 'default';
@@ -2629,6 +2709,7 @@
       if (error.code === 'login_expired') {
         retry.hidden = true;
         getOnlineMusicServices().account.clearSession();
+        discardOldNeteasePlayback();
         showNeteaseProfile(null);
         setNeteaseAccountStatus(error.message);
         document.getElementById('netease-login-btn').textContent = '重新扫码';
@@ -2660,6 +2741,7 @@
       if (revision !== neteaseAccountRevision) return;
       if (!profile) {
         account.clearSession();
+        discardOldNeteasePlayback();
         showNeteaseProfile(null);
         setNeteaseAccountStatus('登录已失效，请重新扫码');
         return;
@@ -2670,6 +2752,7 @@
       if (revision !== neteaseAccountRevision) return;
       if (error.code === 'login_expired') {
         account.clearSession();
+        discardOldNeteasePlayback();
         showNeteaseProfile(null);
         setNeteaseAccountStatus(error.message);
         login.textContent = '重新扫码';
@@ -2729,6 +2812,7 @@
         qrMessage.textContent = '已扫码，请在网易云音乐中确认';
       } else if (result?.code === 803) {
         account.acceptQrLogin(result);
+        discardOldNeteasePlayback();
         stopNeteaseQrPolling();
         await refreshNeteaseAccountView();
         return;
@@ -2806,6 +2890,7 @@
   async function logoutNeteaseMusic() {
     stopNeteaseQrPolling();
     getOnlineMusicServices().account.clearSession();
+    discardOldNeteasePlayback();
     showNeteaseProfile(null);
     document.getElementById('netease-login-btn').textContent = '扫码登录';
     document.getElementById('netease-account-retry-btn').hidden = true;
@@ -2838,10 +2923,10 @@
 
       const existingIds = new Set(musicState.playlist
         .filter(track => (track.playlistId || 'default') === playlistId)
-        .map(track => `${track.onlineSource?.platform || ''}:${track.onlineSource?.id || ''}`));
+        .map(track => getOnlineMusicServices().getNeteaseSongId(track)));
       let addedCount = 0;
       songs.forEach(song => {
-        const key = `netease:${song.id}`;
+        const key = song.id;
         if (existingIds.has(key)) return;
         const track = getOnlineMusicServices().toPlaylistTrack(song);
         track.playlistId = playlistId;

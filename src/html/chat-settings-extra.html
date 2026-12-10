@@ -2,11 +2,12 @@
 <div class="settings-section" id="weather-settings-section" style="display: none;">
     <!-- 开关行 -->
     <div class="settings-item">
-        <label>启用实时天气同步</label>
+        <label for="enable-weather-switch">启用实时天气同步</label>
         <label class="toggle-switch">
-            <input type="checkbox" id="enable-weather-switch">
+            <input type="checkbox" id="enable-weather-switch" aria-describedby="weather-sync-description">
             <span class="slider"></span>
         </label>
+        <p id="weather-sync-description" class="settings-desc">开启并设置城市后，单聊会先获取实时天气，再请求 AI 回复。如果长时间没有回复，可以先关闭天气同步，保存后重试。</p>
     </div>
     
     <!-- 详情配置区域 (由JS控制显示/隐藏) -->
@@ -178,6 +179,7 @@
         <div class="settings-section" id="memory-archive-section">
             <div class="settings-item">
                 <label style="font-weight: 600; font-size: 16px;">记忆库</label>
+                <button type="button" id="batch-delete-memory-archives-btn" aria-haspopup="dialog" aria-controls="memory-archive-delete-dialog" hidden>批量删除</button>
             </div>
             
             <div id="memory-archive-container" style="padding: 0 15px;">
@@ -188,7 +190,7 @@
                 <button id="save-memory-archive-btn" class="form-button" style="margin-bottom: 15px;">
                     保存当前状态
                 </button>
-                
+
                 <div id="memory-archive-list" style="display: flex; flex-direction: column; gap: 10px;">
                     <!-- 存档列表将动态生成 -->
                 </div>
@@ -200,15 +202,18 @@
             <div class="settings-item">
                 <label style="font-weight: 600; font-size: 16px;">API调用历史</label>
             </div>
-            
-            <div style="padding: 0 15px;">
-                <div style="margin-bottom: 15px; color: var(--text-secondary); font-size: 13px;">
-                    查看每次发送给AI的原始提示词、调用信息和返回的原始数据
+            <div class="settings-item" id="record-latest-api-call-row">
+                <div>
+                    <label for="record-latest-api-call" id="record-latest-api-call-label">记录此角色的 API 调用</label>
+                    <div class="api-history-hint">只在当前会话保留最新一条。刷新或退出后清空。</div>
                 </div>
-                
-                <button id="view-api-history-btn" class="form-button" style="margin-bottom: 15px;">
-                    查看返回的提示词
-                </button>
+                <label class="toggle-switch">
+                    <input type="checkbox" role="switch" id="record-latest-api-call">
+                    <span class="slider"></span>
+                </label>
+            </div>
+            <div style="padding: 0 15px;">
+                <button type="button" id="view-api-history-btn" class="form-button">查看提示词和响应</button>
             </div>
         </div>
 
@@ -474,7 +479,7 @@
 </div>
 <div class="settings-item" id="narrator-mode-group" style="display: flex; justify-content: space-between; align-items: center;">
     <div style="flex: 1; padding-right: 10px;">
-        <label style="margin-bottom: 2px;">启用旁白模式</label>
+        <label for="narrator-mode-toggle" style="margin-bottom: 2px;">启用旁白模式</label>
         <div class="settings-desc">AI每轮回复都会附带环境或心理描写 (灰色系统字)</div>
     </div>
     <label class="toggle-switch" style="margin: 0;"> 
@@ -482,6 +487,31 @@
         <span class="slider"></span>
     </label>
 </div>
+<button type="button" id="edit-narrator-prompt-btn" class="settings-item" aria-haspopup="dialog" hidden>
+    <span>编辑旁白提示词</span>
+    <span id="narrator-prompt-status" class="settings-desc">默认</span>
+</button>
+<dialog id="narrator-prompt-dialog" aria-labelledby="narrator-prompt-title" aria-describedby="narrator-prompt-hint">
+    <form method="dialog">
+        <div class="narrator-prompt-heading">
+            <h2 id="narrator-prompt-title" tabindex="-1" autofocus>旁白提示词</h2>
+            <p id="narrator-prompt-hint">编辑后返回聊天设置保存。</p>
+        </div>
+        <div class="narrator-prompt-body">
+            <textarea id="narrator-prompt-input" aria-labelledby="narrator-prompt-title" rows="9" spellcheck="false"></textarea>
+            <details>
+                <summary>线下剧情示例</summary>
+                <p>把当前互动写成双方在同一地点发生的虚构场景。用第三人称描写角色的动作、神态和周围环境，让旁白与对白按发生顺序穿插。每轮推进一个小动作或情节，把我的回应和决定留给我。</p>
+                <p id="narrator-prompt-meeting-hint" hidden>如果剧情需要见面，可检查本聊天的「限制线下见面」。</p>
+            </details>
+        </div>
+        <div class="narrator-prompt-actions">
+            <button type="button" id="reset-narrator-prompt-btn">恢复默认</button>
+            <button value="cancel">取消</button>
+            <button value="apply">完成</button>
+        </div>
+    </form>
+</dialog>
 
 <!-- 双语模式设置 -->
 <div class="settings-item" id="bilingual-mode-group" style="display: flex; justify-content: space-between; align-items: center;">
@@ -642,24 +672,30 @@
 </div>
 <section id="char-todo-settings" style="display: none;">
     <div class="settings-item">
-        <label for="char-todo-manual">手动生成 Char 待办</label>
-        <label class="toggle-switch"><input id="char-todo-manual" type="checkbox"><span class="slider"></span></label>
+        <div>
+            <label for="char-todo-auto">自动生成 Char 待办</label>
+            <div class="settings-desc" id="char-todo-auto-description">当天第一次聊天时生成，已有当天安排则跳过。</div>
+        </div>
+        <label class="toggle-switch"><input id="char-todo-auto" type="checkbox" aria-describedby="char-todo-auto-description"><span class="slider"></span></label>
     </div>
     <div class="settings-item">
         <div>
-            <label for="char-todo-auto">自动生成 Char 待办</label>
-            <div class="settings-desc">当天第一次聊天时生成，已有当天安排则跳过。</div>
+            <label for="char-todo-manual">手动生成 Char 待办</label>
+            <div class="settings-desc" id="char-todo-manual-description">开启后可在待办页点击「生成 Char 待办」。</div>
         </div>
-        <label class="toggle-switch"><input id="char-todo-auto" type="checkbox"><span class="slider"></span></label>
+        <label class="toggle-switch"><input id="char-todo-manual" type="checkbox" aria-describedby="char-todo-manual-description"><span class="slider"></span></label>
     </div>
-    <div class="settings-item" id="char-todo-source-row">
-        <label for="char-todo-source">Char 作息来源</label>
-        <select id="char-todo-source" class="settings-select">
+    <div class="settings-item-block" id="char-todo-source-row">
+        <div>
+            <label for="char-todo-source">Char 作息来源</label>
+            <div class="settings-desc" id="char-todo-source-description">手动和自动生成待办时都使用此设置。</div>
+        </div>
+        <select id="char-todo-source" class="settings-select" aria-describedby="char-todo-source-description">
             <option value="persona">根据人设推断</option>
             <option value="custom">使用我填写的作息</option>
         </select>
     </div>
-    <div class="form-group" id="char-todo-routine-row">
+    <div class="settings-item-block form-group" id="char-todo-routine-row">
         <label for="char-todo-routine">Char 作息</label>
         <textarea id="char-todo-routine" rows="3" maxlength="500" placeholder="例如 07:30 起床，09:00 上班，晚上练琴"></textarea>
     </div>
@@ -887,9 +923,9 @@
                     <details id="time-zone-ai-panel" class="time-zone-ai-panel">
                         <summary>AI 推荐角色时区</summary>
                         <p class="settings-desc">根据角色人设和选中的世界书推荐所在地与时区，确认后填入。</p>
-                        <label class="time-zone-source"><input type="checkbox" id="time-zone-ai-persona" checked>读取角色人设（默认）</label>
+                        <label class="time-zone-source"><input type="checkbox" id="time-zone-ai-persona" checked><span>读取角色人设（默认）</span></label>
                         <label for="time-zone-book-search">选择要读取的世界书</label>
-                        <input type="search" id="time-zone-book-search" class="settings-textarea time-zone-search" placeholder="搜索世界书名称…">
+                        <input type="search" id="time-zone-book-search" class="time-zone-search" placeholder="搜索世界书名称…">
                         <div id="time-zone-ai-books" class="time-zone-ai-books"></div>
                         <div class="time-awareness-actions"><button type="button" id="time-zone-ai-recommend">生成时区推荐</button></div>
                         <p id="time-zone-ai-status" class="settings-desc" role="status" aria-live="polite"></p>
@@ -906,7 +942,7 @@
                         <span class="role-time-preview-label">当前时差</span><span id="role-time-preview-difference">—</span>
                     </div>
                 </div>
-                <div id="group-time-zone-hint" class="settings-desc time-awareness-inline-desc" hidden>各成员使用自己设置的角色时区；未设置的成员按人设与剧情判断，不默认跟随用户。可在群成员设置中修改。</div>
+                <div id="group-time-zone-hint" class="settings-desc time-awareness-inline-desc" hidden>成员默认沿用角色时区，可在群成员设置里单独指定本群时区。没有时区的成员按人设与剧情判断。</div>
             </div>
 
             <!-- 自定义时间 -->
@@ -977,16 +1013,12 @@
         <div class="settings-section">
             <div class="settings-item">
                  <label>聊天背景</label>
-                 <!-- 增加 full-width 类以保持右对齐，内部使用 avatar-btn-group 保持间距一致 -->
                  <div class="settings-right full-width">
-                     <div class="avatar-btn-group" style="justify-content: flex-end; width: 100%;">
-                         <!-- 升级为实体小按钮 -->
-                         <button class="settings-mini-btn" onclick="document.getElementById('bg-input').click()">上传</button>
-                         <button class="settings-mini-btn" id="remove-bg-btn">移除</button>
-                         
-                         <!-- 保持原有的隐藏 input 和预览图逻辑 -->
+                     <div class="avatar-btn-group chat-background-actions">
+                         <button type="button" class="settings-mini-btn" onclick="document.getElementById('bg-input').click()">上传</button>
+                         <button type="button" class="settings-mini-btn chat-setting-reset-btn" id="reset-chat-background-btn" disabled>重置</button>
                          <input type="file" id="bg-input" accept="image/*" hidden>
-                         <img id="bg-preview" class="settings-bg-preview">
+                         <img id="bg-preview" class="settings-bg-preview" alt="聊天背景预览">
                      </div>
                  </div>
             </div>
@@ -1042,23 +1074,24 @@
                  </div>
             </div>
 
-            <div class="settings-item">
-                 <label>字体大小 <span id="chat-font-size-value" style="color:#888; font-size:12px;">13px</span></label>
-                 <div class="settings-right" style="width: 50%;">
-                    <input type="range" id="chat-font-size-slider" min="12" max="20" step="1" style="width:100%;">
+            <div class="settings-item-block">
+                 <div class="chat-appearance-header">
+                    <label for="chat-font-size-slider">字体大小 <span id="chat-font-size-value">13px</span></label>
+                    <button type="button" class="settings-mini-btn chat-setting-reset-btn" id="reset-chat-font-size-btn" aria-label="重置字体大小" disabled>重置</button>
                  </div>
+                 <input type="range" id="chat-font-size-slider" min="12" max="20" step="1" value="13">
             </div>
             
             <div class="settings-item-block">
-                 <label style="display: flex; justify-content: space-between; align-items: center;">
-                     <div style="display: flex; align-items: center; gap: 5px;">
-                         自定义 CSS
-                         <button type="button" onclick="openFullscreenEditor('custom-css-input', '当前聊天自定义 CSS')" title="放大编辑" style="background: none; border: none; cursor: pointer; color: #888; padding: 4px; display: flex; align-items: center; justify-content: center;">
+                 <div class="chat-appearance-header">
+                     <div class="chat-custom-css-label">
+                         <label for="custom-css-input">自定义 CSS</label>
+                         <button type="button" class="chat-custom-css-expand" onclick="openFullscreenEditor('custom-css-input', '当前聊天自定义 CSS')" title="放大编辑" aria-label="放大编辑自定义 CSS">
                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                          </button>
                      </div>
-                     <button id="reset-custom-css-btn" style="font-size:12px;">重置</button>
-                 </label>
+                     <button type="button" class="settings-mini-btn chat-setting-reset-btn" id="reset-custom-css-btn" aria-label="重置自定义 CSS" disabled>重置</button>
+                 </div>
                  <textarea id="custom-css-input" rows="3" class="settings-textarea" placeholder="/* 针对当前聊天的CSS */"></textarea>
                  <p style="font-size: 12px; color: var(--text-secondary); line-height: 1.6;">支持 <code>{{char_name}}</code> 本名、<code>{{char_remark}}</code> 备注、<code>{{user_name}}</code> 我的全局昵称、<code>{{user_nickname}}</code> 当前聊天昵称，以及 <code>{{char_avatar}}</code>、<code>{{user_avatar}}</code> 头像。示例：<code>.message-bubble.ai::after { content: "{{char_name}}"; }</code></p>
             </div>
@@ -1121,7 +1154,55 @@
         
         <div style="height: 40px;"></div> <!-- 底部垫高 -->
       </div>
+      <dialog id="memory-archive-delete-dialog" aria-labelledby="memory-archive-delete-title">
+        <h2 id="memory-archive-delete-title">批量删除存档</h2>
+        <div id="memory-archive-delete-selection">
+          <div class="memory-archive-selection-toolbar">
+            <label><input type="checkbox" id="memory-archive-select-all"> 全选</label>
+            <span id="memory-archive-selection-count" aria-live="polite"></span>
+          </div>
+          <div id="memory-archive-delete-list"></div>
+        </div>
+        <p id="memory-archive-delete-confirmation" aria-live="polite" hidden></p>
+        <p id="memory-archive-delete-error" role="alert" hidden></p>
+        <div class="memory-archive-dialog-actions">
+          <button type="button" id="memory-archive-delete-cancel" autofocus>取消</button>
+          <button type="button" id="memory-archive-delete-submit" class="delete" disabled>删除所选</button>
+        </div>
+      </dialog>
     </div>
+    <dialog id="memory-archive-preview-dialog" aria-labelledby="memory-archive-preview-title">
+      <div class="memory-archive-preview-header">
+        <div>
+          <h2 id="memory-archive-preview-title"></h2>
+          <time id="memory-archive-preview-date" class="memory-archive-date"></time>
+        </div>
+        <form method="dialog">
+          <button type="submit" autofocus>关闭</button>
+        </form>
+      </div>
+      <div id="memory-archive-preview-body" class="memory-archive-preview-body" tabindex="0" role="region" aria-label="存档内容">
+        <details id="memory-archive-preview-settings">
+          <summary>存档设置</summary>
+          <dl></dl>
+          <p hidden></p>
+        </details>
+        <details id="memory-archive-preview-memories">
+          <summary>记忆</summary>
+          <dl></dl>
+          <p hidden></p>
+        </details>
+        <section aria-labelledby="memory-archive-preview-history-title">
+          <h3 id="memory-archive-preview-history-title">聊天记录</h3>
+          <div id="memory-archive-preview-pagination" class="memory-archive-preview-pagination" hidden>
+            <button type="button" data-step="-1">更早</button>
+            <span aria-live="polite"></span>
+            <button type="button" data-step="1">更晚</button>
+          </div>
+          <ol id="memory-archive-preview-history" class="memory-archive-preview-history" role="list"></ol>
+        </section>
+      </div>
+    </dialog>
     <div id="rendering-rules-screen" class="screen">
       <div class="header"> 
         <span class="back-btn" onclick="showScreen('home-screen')">‹</span> 
