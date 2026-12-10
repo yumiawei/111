@@ -720,6 +720,73 @@
     }
   }
 
+  // 【魔改·美化图片迁移】默认美化的 10 张图片原先挂在 postimage（i.postimg.cc），
+  // 该图床不稳定、常返回 503 占位图。图片已迁到用户自己的图床；这里在启动时把
+  // 已保存外观（globalSettings，含 globalCss 等字符串字段）与外观预设中这 10 个
+  // 旧链接替换为新图床链接并写回数据库。幂等：旧链接替换完后再次运行无任何改动。
+  // 任何异常都静默跳过，绝不阻断启动。
+  const APPEARANCE_IMAGE_URL_MIGRATION = {
+    'https://i.postimg.cc/W1tf4yGd/img-1787367063881.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902649585_img-1787367063881.jpg',
+    'https://i.postimg.cc/qR1hRsCC/IMG-20260711-142244.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902647924_IMG-20260711-142244.jpg',
+    'https://i.postimg.cc/DwY5HGzb/retouch-2026071113024515.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902655172_retouch-2026071113024515.png',
+    'https://i.postimg.cc/VN2wf5Kb/Camera-XHS-1783745921857.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902656799_Camera-XHS-1783745921857.jpg',
+    'https://i.postimg.cc/VN82sTMF/IMG-20260711-153632.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902655888_IMG-20260711-153632.jpg',
+    'https://i.postimg.cc/pd3CX53q/retouch-2026071115440767.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902660532_retouch-2026071115440767.png',
+    'https://i.postimg.cc/cLydYFwy/retouch-2026071115532586.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902659524_retouch-2026071115532586.png',
+    'https://i.postimg.cc/BbF7TBfn/retouch-2026071116021046.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902668528_retouch-2026071116021046.png',
+    'https://i.postimg.cc/sDFpQR6D/retouch-2026071116105885.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902670793_retouch-2026071116105885.png',
+    'https://i.postimg.cc/MTC3Tkw8/IMG-6436.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902648643_IMG-6436.jpg'
+  };
+
+  function replaceAppearanceImageUrls(value, seen) {
+    if (typeof value === 'string') {
+      let replaced = value;
+      for (const [oldUrl, newUrl] of Object.entries(APPEARANCE_IMAGE_URL_MIGRATION)) {
+        if (replaced.includes(oldUrl)) replaced = replaced.split(oldUrl).join(newUrl);
+      }
+      return replaced;
+    }
+    if (!value || typeof value !== 'object') return value;
+    if (seen.has(value)) return value;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) value[i] = replaceAppearanceImageUrls(value[i], seen);
+    } else {
+      for (const key of Object.keys(value)) value[key] = replaceAppearanceImageUrls(value[key], seen);
+    }
+    return value;
+  }
+
+  async function migrateAppearanceImageUrls() {
+    try {
+      let changed = false;
+      if (state && state.globalSettings) {
+        const before = JSON.stringify(state.globalSettings);
+        replaceAppearanceImageUrls(state.globalSettings, new WeakSet());
+        if (JSON.stringify(state.globalSettings) !== before) {
+          changed = true;
+          await db.globalSettings.put(state.globalSettings);
+        }
+      }
+      if (db && db.appearancePresets) {
+        const presets = await db.appearancePresets.toArray();
+        for (const preset of presets) {
+          const before = JSON.stringify(preset);
+          replaceAppearanceImageUrls(preset, new WeakSet());
+          if (JSON.stringify(preset) !== before) {
+            changed = true;
+            await db.appearancePresets.put(preset);
+          }
+        }
+      }
+      if (changed) console.log('[美化图片迁移] 已把旧 postimage 链接替换为自有图床链接');
+      return changed;
+    } catch (error) {
+      console.warn('[美化图片迁移] 替换失败，跳过:', error);
+      return false;
+    }
+  }
+
 // ========== 锁屏功能（从 script.js 补充拆分，原第 58784~59080 行） ==========
 
   let lockScreenState = {
@@ -1022,6 +1089,7 @@
   window.importAppearanceSettings = importAppearanceSettings;
   window.exportAppearanceSettings = exportAppearanceSettings;
   window.loadDefaultAppearanceSeed = loadDefaultAppearanceSeed;
+  window.migrateAppearanceImageUrls = migrateAppearanceImageUrls;
 
   // ========== 从 script.js 迁移：handleEmergencyAppearanceReset ==========
   async function handleEmergencyAppearanceReset() {

@@ -306,6 +306,17 @@ if (!window.__appBootstrapStarted) {
       }
     }
 
+    // 【魔改·美化图片迁移】把已保存外观中旧 postimage 美化图片链接替换为
+    // 自有图床链接（见 appearance-theme.js），在外观应用前完成并写回数据库；
+    // 幂等，异常静默跳过，绝不阻断启动。
+    if (typeof window.migrateAppearanceImageUrls === 'function') {
+      try {
+        await window.migrateAppearanceImageUrls();
+      } catch (migrationError) {
+        console.warn('[美化图片迁移] 异常，跳过:', migrationError);
+      }
+    }
+
     // 仅迁移明确的官方旧默认图标。其他 URL/Base64 均属于用户自定义内容，必须保留。
     const appIconDefaultsMigrationVersion = 2;
     const savedAppIconDefaultsMigrationVersion = Number(state.globalSettings.appIconDefaultsMigrationVersion) || 0;
