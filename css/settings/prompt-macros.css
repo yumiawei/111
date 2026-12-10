@@ -38,6 +38,7 @@ body:has(#phone-screen.dark-mode) #model-route-dialog {
 }
 .prompt-macro-panel *, .prompt-macro-panel *::before, .prompt-macro-panel *::after { box-sizing: border-box; }
 #api-settings-screen .prompt-macro-section > .settings-item > label:first-child { flex: 1; min-width: 0; white-space: normal; margin-right: 12px; }
+#api-settings-screen .prompt-macro-hint { margin: 0; padding: 0 16px 12px; font-size: 13px; line-height: 1.5; color: inherit; }
 .prompt-macro-panel[hidden], .prompt-macro-panel [hidden], #model-route-chat-button[hidden] { display: none !important; }
 .prompt-macro-panel p { font-size: 12px; line-height: 1.75; color: var(--macro-muted); margin: 9px 0; }
 .prompt-macro-panel label { font-size: 13px; display: flex; align-items: center; gap: 8px; margin: 0; color: var(--macro-text) !important; }

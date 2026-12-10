@@ -81,7 +81,7 @@
     return tasks.length;
   }
 
-  async function requestCharacterTodos(chat, instruction) {
+  async function requestCharacterTodos(chat, instruction, date) {
     const base = state.apiConfig;
     const override = chat.apiOverride?.enabled ? chat.apiOverride : {};
     const proxyUrl = (override.proxyUrl || base.proxyUrl || '').replace(/\/$/, '');
@@ -98,7 +98,8 @@
         body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, ...messages], stream: false })
       }
     };
-    const response = await fetch(request.url, request.data);
+    const response = await fetch(request.url, { ...request.data, apiTrace: globalThis.ApiCallInspector?.step(null,
+      '生成指定日期的角色待办', { path: '待办 → 角色待办', chat, target: { name: date, type: '日期' } }) });
     if (!response.ok) throw new Error(`生成待办失败（API ${response.status}）。`);
     return parseAiResponse(getGeminiResponseText(await response.json()));
   }
@@ -115,7 +116,7 @@
     pendingCharacterTodos.add(key);
     updateCharacterTodoButton(chat, date);
     try {
-      const actions = await requestCharacterTodos(chat, instruction);
+      const actions = await requestCharacterTodos(chat, instruction, date);
       const current = state.chats[chat.id];
       if (!current || !characterTodoSettings(current).manual) return;
       const before = current.todoList;

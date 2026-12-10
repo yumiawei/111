@@ -6,6 +6,8 @@
   function family(value) {
     const model = normalize(value);
     if (!model.includes('gemini')) return '';
+    const named = model.match(/gemini-\d+(?:\.\d+)?-(argon|carbon|hydrogen|neon)(?:-|$)/);
+    if (named) return named[1];
     if (/flash[-_ ]?lite/.test(model)) return 'flash-lite';
     if (model.includes('flash')) return 'flash';
     if (model.includes('pro')) return 'pro';
@@ -14,8 +16,15 @@
   function describe(requested, reported) {
     if (!reported.length) return { status: 'unknown', label: '无法判断', detail: '接口未报告模型标识。' };
     if (reported.every(model => normalize(model) === normalize(requested))) return { status: 'same', label: '接口报告一致', detail: '请求与返回的模型标识相同。' };
-    if (reported.some(model => family(model) && family(requested) && family(model) !== family(requested))) {
-      return { status: 'different', label: '可能切换模型', detail: '接口报告的模型系列与请求不同，请结合服务端记录核实。' };
+    const requestedFamily = family(requested);
+    if (requestedFamily && reported.some(model => {
+      const returnedFamily = family(model);
+      if (!returnedFamily) return /(?:^|[/:_-])(?:claude|deepseek|gpt|qwen|llama|grok)(?:$|[-_.])/i.test(model);
+      const requestedGeneration = normalize(requested).match(/gemini-(\d+(?:\.\d+)?)-/)?.[1];
+      const returnedGeneration = normalize(model).match(/gemini-(\d+(?:\.\d+)?)-/)?.[1];
+      return returnedFamily !== requestedFamily || (requestedGeneration && returnedGeneration && requestedGeneration !== returnedGeneration);
+    })) {
+      return { status: 'different', label: '可能切换模型', detail: '接口报告的模型系列或代际与请求不同，请结合服务端记录核实。' };
     }
     return { status: 'alias', label: '模型标识不同', detail: '可能是具体版本、别名或路由差异，仅凭名称无法确认。' };
   }
@@ -43,6 +52,11 @@
     const result = observation.result();
     chat.modelRouteObservations = [...(chat.modelRouteObservations || []), result].slice(-20);
     window.dispatchEvent(new Event('model-route-observed'));
+    if (result.status === 'different' && chat.id != null && window.state?.activeChatId === chat.id
+      && document.getElementById('chat-interface-screen')?.classList.contains('active')
+      && typeof showToast === 'function') {
+      showToast('本次回报的模型和你选的不一样，可点聊天标题下的「模型观察」核对。', 'info', 5000);
+    }
     return result;
   }
   window.ModelRouteObserver = { start, record, describe };

@@ -55,8 +55,19 @@
           </span>
         </div>
       </div>
-      <div id="world-book-tabs"></div>
+      <div class="world-book-toolbar">
+        <input id="world-book-search" type="search" aria-label="搜索世界书" placeholder="搜索书名、条目或正文" autocomplete="off" enterkeyhint="search">
+        <button type="button" id="world-book-sort" class="world-book-sort" aria-haspopup="dialog">最近编辑</button>
+      </div>
+      <div id="world-book-tabs" role="group" aria-label="世界书分类"></div>
       <div id="world-book-content-container"></div>
+      <dialog id="world-book-library-dialog" class="world-book-library-dialog" aria-labelledby="world-book-library-dialog-title">
+        <div class="world-book-library-dialog-header">
+          <h2 id="world-book-library-dialog-title"></h2>
+          <form method="dialog"><button type="submit">关闭</button></form>
+        </div>
+        <div class="world-book-library-dialog-options"></div>
+      </dialog>
     </div>
     <div id="world-book-editor-screen" class="screen">
       <div class="header worldbook-header">

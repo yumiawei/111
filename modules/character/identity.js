@@ -59,6 +59,11 @@
     if (key(id)) return choose('原角色已不存在或不在当前范围，请重新选择', matches, interactive);
     return choose(title, matches, interactive);
   }
+  function chooseGroupReplySpeaker(chat, name) {
+    const pool = scope(chat);
+    const matches = candidates(name, pool);
+    return choose('请选择这段发言的角色', matches.length ? matches : pool, true);
+  }
   async function replyPool(post) {
     const pool = [user(), ...people()];
     if (typeof db.npcs?.toArray === 'function') {
@@ -188,5 +193,5 @@
     }
     return text;
   }
-  window.CharacterIdentity = { candidates, resolve, member, display, prepare, privateChat, targetGroup, groupsFor, commentFields, commentDisplay, commentContext, resolveComment, likedBy, addLike, likeLabels, notificationIds, isUserComment, buildContext, renderSettings, saveSettings };
+  window.CharacterIdentity = { candidates, resolve, member, display, prepare, chooseGroupReplySpeaker, privateChat, targetGroup, groupsFor, commentFields, commentDisplay, commentContext, resolveComment, likedBy, addLike, likeLabels, notificationIds, isUserComment, buildContext, renderSettings, saveSettings };
 })();

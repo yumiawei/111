@@ -188,6 +188,7 @@
 .tts-settings .tts-status:empty { display: none; }
 .tts-settings a { color: var(--tts-accent); text-decoration: underline; text-underline-offset: 3px; }
 .tts-settings .tts-controls { display: flex; gap: 6px; flex: 1; min-width: 0; justify-content: flex-end; }
+#tts-enable-group:not(:has(#enable-tts-switch:checked)) ~ .tts-settings,
 .tts-settings [hidden], #tts-provider-group[hidden], #tts-common-options[hidden] { display: none !important; }
 @media (max-width: 390px) {
   .tts-settings .settings-item { flex-wrap: wrap; gap: 8px; padding: 12px 14px !important; }

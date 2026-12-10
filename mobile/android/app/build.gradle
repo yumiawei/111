@@ -1,0 +1,64 @@
+apply plugin: 'com.android.application'
+
+def fullscreen = providers.gradleProperty('ephoneVariant').orElse('111').map { variant ->
+    if (!(variant in ['111', '2222'])) throw new GradleException("Unknown EPhone variant: " + variant)
+    variant == '2222'
+}.get()
+
+android {
+    namespace = "io.github.wq70.ephone"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId fullscreen ? "io.github.wq70.ephone.fullscreen" : "io.github.wq70.ephone"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode = providers.gradleProperty('ephoneAndroidVersionCode').get().toInteger()
+        versionName = providers.gradleProperty('ephoneAndroidVersionName').get()
+        resValue "string", "ephone_app_label", fullscreen ? "EPhone 全屏" : "EPhone"
+        buildConfigField "String", "UPDATE_CHANNEL", fullscreen ? '"2222"' : '"111"'
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

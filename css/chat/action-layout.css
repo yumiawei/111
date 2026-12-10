@@ -83,8 +83,8 @@
     grid-column: 1 / -1;
     min-height: 48px;
 }
-#phone-screen #message-actions-modal .custom-modal-footer button:is(#delete-message-btn, #erase-message-btn) { color: #d9342b !important; }
-#phone-screen.dark-mode #message-actions-modal .custom-modal-footer button:is(#delete-message-btn, #erase-message-btn) { color: #ff6961 !important; }
+#message-actions-modal .custom-modal-footer button.message-delete-action:is(#delete-message-btn, #erase-message-btn) { color: #d9342b !important; }
+body:has(#phone-screen.dark-mode) #message-actions-modal .custom-modal-footer button.message-delete-action:is(#delete-message-btn, #erase-message-btn) { color: #ff6961 !important; }
 
 .button-order-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 #button-order-editor, .button-order-editor {

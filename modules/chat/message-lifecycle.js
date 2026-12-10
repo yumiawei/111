@@ -27,7 +27,8 @@
     const renderVersion = chatRenderVersion;
 
     let lastMessage = null;
-    for (let index = chat.history.length - 1; index >= 0; index--) {
+    const messageIndex = isInitialLoad ? -1 : chat.history.lastIndexOf(msg);
+    for (let index = (messageIndex === -1 ? chat.history.length : messageIndex) - 1; index >= 0; index--) {
       if (!chat.history[index].isHidden) {
         lastMessage = chat.history[index];
         break;
@@ -124,6 +125,7 @@
 
 
   async function openChat(chatId) {
+    window.switchReadingChat?.(chatId);
     state.activeChatId = chatId;
     // 播放器已隔离：聊天TTS用tts-audio-player，通话TTS用call-tts-audio-player
     // 切聊天时只需停聊天语音条，通话TTS在独立播放器上不受影响
@@ -200,7 +202,7 @@
 
     if (!chat.isGroup && chat.relationship?.status === 'pending_ai_approval') {
       console.log(`检测到好友申请待处理状态，为角色 "${chat.name}" 自动触发AI响应...`);
-      triggerAiResponse();
+      triggerAiResponse({ chatId: chat.id, apiAction: '处理待同意的好友申请', apiTrigger: '打开待处理会话' });
     }
 
     document.getElementById('send-poll-btn').style.display = isGroup ? 'flex' : 'none';

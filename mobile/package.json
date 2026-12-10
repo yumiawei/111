@@ -1,0 +1,36 @@
+{
+  "name": "ephone-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "node build-web.mjs",
+    "test": "node --test test/*.test.cjs",
+    "sync:android": "npm run build && cap sync android",
+    "sync:ios": "npm run build && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/filesystem": "8.1.5",
+    "@capacitor/ios": "8.6.2",
+    "@capacitor/local-notifications": "8.3.1",
+    "@capacitor/share": "8.0.3",
+    "browser-image-compression": "2.0.2",
+    "chart.js": "4.4.0",
+    "crypto-js": "4.1.1",
+    "dexie": "4.0.11",
+    "hls.js": "1.7.4",
+    "html2canvas": "1.4.1",
+    "jszip": "3.10.1",
+    "mammoth": "1.6.0",
+    "pako": "2.1.0",
+    "tone": "14.8.49"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.2",
+    "esbuild": "0.27.7"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

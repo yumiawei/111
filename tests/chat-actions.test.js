@@ -92,6 +92,7 @@ test('旧排序补齐新增操作，过滤重复和失效按钮；讨论操作�
   assert.equal(order.includes('obsolete'), false);
   assert.equal(order.filter(id => id === 'voice-record-btn').length, 1);
   assert.ok(order.includes('generation-adjustments-btn'));
+  assert.equal(order.at(-1), 'open-image-reference-btn');
   const menu = vm.runInContext('getChatButtonOrder(CHAT_BUTTON_ORDER_GROUPS[3])', c);
   assert.ok(menu.indexOf('discuss-message-btn') > menu.indexOf('select-message-btn'));
   assert.ok(menu.includes('delete-message-btn') && menu.includes('erase-message-btn'));

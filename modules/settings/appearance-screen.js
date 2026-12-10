@@ -6,6 +6,7 @@
     loadCssPresetsDropdown();
     // 这里传入 forcePresetId
     loadAppearancePresetsDropdown(forcePresetId);
+    document.getElementById('memory-dialog-style-switch').checked = state.globalSettings.memoryDialogStyle === true;
 
     const ephonePreview = document.getElementById('wallpaper-preview');
 

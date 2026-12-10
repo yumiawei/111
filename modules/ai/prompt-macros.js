@@ -148,5 +148,12 @@
     }
     return { config, render, prompt };
   }
-  window.PromptMacros = { settings, validate, parse, session, runScript };
+  function autoGeminiHead(prompt, model, directGemini) {
+    if (window.state?.globalSettings?.geminiAutoRandomHead !== true) return prompt;
+    if (!directGemini && !/(?:^|[/:_-])gemini(?:$|[-/_.])/i.test(model || '')) return prompt;
+    const marker = crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
+    return '[本轮标记 ' + marker + ']\n' + prompt;
+  }
+
+  window.PromptMacros = { settings, validate, parse, session, runScript, autoGeminiHead };
 })();

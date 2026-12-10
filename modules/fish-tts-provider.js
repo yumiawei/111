@@ -160,7 +160,7 @@
       const headers = { Authorization: `Bearer ${api.fishApiKey}` };
       let body = options.body;
       if (body && !(body instanceof FormData)) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
-      const response = await fetch(metadataEndpoint(api, path), { method: options.method || 'GET', headers, body, signal: controller.signal, cache: 'no-store' });
+      const response = await fetch(metadataEndpoint(api, path), { method: options.method || 'GET', headers, body, apiTrace: options.apiTrace, signal: controller.signal, cache: 'no-store' });
       if (!response.ok) throw await error(response);
       if (response.status === 204) return null;
       const text = await response.text(); return text ? JSON.parse(text) : null;
@@ -197,14 +197,14 @@
     files.forEach((file, i) => { if (!file.size || file.size > 20 * 1024 * 1024) throw new Error('每段录音需非空且小于 20 MB'); form.append('voices', file, file.name); if (texts.length) form.append('texts', texts[i]); });
     return metadata(api, '/model', { method: 'POST', body: form, signal });
   }
-  async function transcribe(api, blob, signal) {
+  async function transcribe(api, blob, signal, apiTrace) {
     if (!blob?.size || blob.size > 100 * 1024 * 1024) throw new Error('Fish 转写音频需非空且不超过 100 MB');
     const form = new FormData(), type = blob.type || '';
     const extension = /wav/i.test(type) ? 'wav' : /mpeg|mp3/i.test(type) ? 'mp3' : /mp4|m4a/i.test(type) ? 'm4a' : /ogg/i.test(type) ? 'ogg' : 'webm';
     form.append('file', blob, 'recording.' + extension);
     form.append('model', api.fishTranscriptionModel || defaults.fishTranscriptionModel);
     form.append('response_format', 'json');
-    const data = await metadata(api, '/compat/v1/audio/transcriptions', { method: 'POST', body: form, signal });
+    const data = await metadata(api, '/compat/v1/audio/transcriptions', { method: 'POST', body: form, signal, apiTrace });
     if (!String(data?.text || '').trim()) throw new Error('Fish 转写未返回文字，原声仍然保留');
     return data.text.trim();
   }

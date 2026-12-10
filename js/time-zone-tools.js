@@ -42,7 +42,7 @@
   function searchOptions(select, query) {
     const term = normalize(query);
     return Array.from(select?.options || []).filter(option =>
-      normalize(`${option.textContent} ${option.value} ${aliases[option.value] || ''}`).includes(term));
+      !option.dataset.excludeFromTimeZoneSearch && normalize(`${option.textContent} ${option.value} ${aliases[option.value] || ''}`).includes(term));
   }
 
   function renderSearch(control) {
@@ -158,7 +158,7 @@
     const request = gemini ? toGeminiRequestData(config.model, config.apiKey, system, messages) : {
       url: `${config.proxyUrl.replace(/\/+$/, '')}/v1/chat/completions`,
       data: { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-        body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: system }, ...messages], stream: false, temperature: 0.2 }) }
+        body: JSON.stringify({ model: config.model, messages: [{ role: 'system', content: system }, ...messages], stream: false, temperature: window.state?.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.2 }) }
     };
     const response = await fetch(request.url, { ...request.data, signal });
     if (!response.ok) throw new Error(`推荐请求失败（${response.status}），请检查 API 设置后重试。`);

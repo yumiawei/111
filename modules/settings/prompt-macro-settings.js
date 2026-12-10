@@ -134,6 +134,8 @@
     if (!$('prompt-macro-panel')) return;
     bind(); draft = window.PromptMacros.settings(); renderDraft(); status('');
     $('model-route-enabled').checked = window.state?.globalSettings?.modelRouteObservation === true;
+    $('gemini-auto-random-head').checked = window.state?.globalSettings?.geminiAutoRandomHead === true;
+    $('model-prompt-cache').checked = window.state?.globalSettings?.modelPromptCache === true;
     syncVisibility();
     renderObservations();
   }

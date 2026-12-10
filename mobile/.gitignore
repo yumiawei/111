@@ -1,0 +1,8 @@
+/node_modules/
+/www/
+/.www-*/
+/.cache/
+*.jks
+*.keystore
+*.mobileprovision
+*.p12

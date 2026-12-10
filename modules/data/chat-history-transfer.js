@@ -184,8 +184,12 @@
     return { overlay, find, close, notice: text => find('[role=status]').textContent = text,
       busy(value) { overlay.querySelectorAll('button,input').forEach(el => el.disabled = value); } };
   }
-  function download(payload, filename) {
+  async function download(payload, filename) {
     const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    if (window.EPhoneMobileFiles) {
+      await window.EPhoneMobileFiles.saveBlob(blob, filename);
+      return;
+    }
     const url = URL.createObjectURL(blob), link = document.createElement('a');
     link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -212,9 +216,14 @@
           item.onclick = async () => {
             view.busy(true); view.notice(`正在生成第 ${index + 1} 份…`);
             try {
-              download(await makePart(plan, index), `EPhone-History-${safeName}-${plan.range.start || '全部'}-${plan.range.end || '全部'}-${plan.backupId.slice(0,8)}-part-${index + 1}-of-${plan.parts.length}.json`);
-              item.textContent = `已发起下载 · 第 ${index + 1} / ${plan.parts.length} 份（点此重新下载）`;
-              view.notice('已发起下载，请确认浏览器已保存文件。每份可单独导入，建议保存全部分段。');
+              await download(await makePart(plan, index), `EPhone-History-${safeName}-${plan.range.start || '全部'}-${plan.range.end || '全部'}-${plan.backupId.slice(0,8)}-part-${index + 1}-of-${plan.parts.length}.json`);
+              const native = !!window.EPhoneMobileFiles;
+              item.textContent = native
+                ? `保存或分享 · 第 ${index + 1} / ${plan.parts.length} 份`
+                : `已发起下载 · 第 ${index + 1} / ${plan.parts.length} 份（点此重新下载）`;
+              view.notice(native
+                ? '请确认已通过系统菜单保存文件。每份可单独导入，建议保存全部分段。'
+                : '已发起下载，请确认浏览器已保存文件。每份可单独导入，建议保存全部分段。');
             } catch (error) { view.notice(error.message); } finally { view.busy(false); }
           };
           list.appendChild(item);

@@ -11,7 +11,7 @@
     { "name": "READ_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }
   ],
   "vars": {
-    "ALLOWED_ORIGINS": "https://wq70.github.io",
+    "ALLOWED_ORIGINS": "https://wq70.github.io,https://localhost,capacitor://localhost",
     "TURNSTILE_HOSTNAMES": "wq70.github.io,localhost,127.0.0.1"
   }
 }

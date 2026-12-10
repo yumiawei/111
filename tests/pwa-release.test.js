@@ -94,3 +94,13 @@ test('构建的每个发布文件与校验值一致，入口和全部片段都�
   assert.ok(release.assets.some(asset => asset.path === 'modules/rendering-rule-worker.js'));
   assert.ok(release.assets.some(asset => asset.path === 'js/time-system.js'));
 });
+
+test('启动公告正文随网页入口发布，与完整日志共用同一份内容', () => {
+  const log = fs.readFileSync(path.join(root, 'update-log.html'), 'utf8').replace(/\r\n/g, '\n');
+  const current = log.match(/<article class="version-card" id="(release-\d{8})">([\s\S]*?)<\/article>/);
+  const embedded = { window: { __EPHONE_HTML_PARTS: [] } };
+  const fragment = fs.readFileSync(path.join(root, 'generated/html-fragments/intro-and-home.js'), 'utf8');
+  vm.runInNewContext(fragment, embedded);
+  assert.ok(embedded.window.__EPHONE_HTML_PARTS.some(html =>
+    html.includes(`<template id="current-update-announcement" data-release="${current[1]}">${current[2]}</template>`)));
+});

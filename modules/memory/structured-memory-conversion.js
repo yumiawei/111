@@ -90,15 +90,17 @@ async function convertLongTermMemoryToStructured(chatId) {
         let isGemini = proxyUrl.includes('generativelanguage');
         let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, [{ role: 'user', content: '请将以上长期记忆全部提取为结构化记忆条目。' }]);
 
+        const apiTrace = globalThis.ApiCallInspector?.step(null, "转换旧长期记忆", { path: "记忆 → 结构化记忆", chat });
         const response = isGemini
-          ? await fetch(geminiConfig.url, geminiConfig.data)
+          ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace })
           : await fetch(`${proxyUrl}/v1/chat/completions`, {
+              apiTrace,
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
               body: JSON.stringify({
                 model,
                 messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: '请将以上长期记忆全部提取为结构化记忆条目。' }],
-                temperature: 0.3
+                temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.3
               })
             });
 
@@ -226,15 +228,17 @@ async function triggerStructuredMemorySummary(chatId, forceUpdate = false) {
     let isGemini = proxyUrl.includes('generativelanguage');
     let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, [{ role: 'user', content: '请提取结构化记忆。' }]);
 
+    const apiTrace = globalThis.ApiCallInspector?.step(null, "总结会话新消息", { path: "记忆 → 结构化记忆", chat });
     const response = isGemini
-      ? await fetch(geminiConfig.url, geminiConfig.data)
+      ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace })
       : await fetch(`${proxyUrl}/v1/chat/completions`, {
+          apiTrace,
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
           body: JSON.stringify({
             model,
             messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: '请提取结构化记忆。' }],
-            temperature: 0.3
+            temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.3
           })
         });
 

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
@@ -12,21 +13,30 @@ function fixture(handler = () => ({ code: 801 })) {
   let now = 0, timerId = 0;
   function element() {
     const classes = new Set();
-    return { hidden: false, disabled: false, textContent: '', children: [], style: {}, dataset: {}, listeners: {},
-      classList: { add: x => classes.add(x), remove: x => classes.delete(x), contains: x => classes.has(x) },
+    return { hidden: false, disabled: false, textContent: '', children: [], style: { setProperty() {} }, dataset: {}, listeners: {},
+      classList: { add: x => classes.add(x), remove: x => classes.delete(x), contains: x => classes.has(x),
+        toggle: (x, value) => value ? classes.add(x) : classes.delete(x) },
       set innerHTML(value) { this.html = value; this.children = []; }, get innerHTML() { return this.html || ''; },
       append(...children) { this.children.push(...children); }, appendChild(child) { this.children.push(child); },
       addEventListener(event, fn) { this.listeners[event] = fn; }, querySelector() { return null; }, querySelectorAll() { return []; }
     };
   }
   const get = id => { if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id); };
-  const window = { state: { chats: {} }, musicState: { playlist: [], playlists: [], currentIndex: -1, totalElapsedTime: 0 } };
-  const context = vm.createContext({ window, URL, URLSearchParams, AbortController, console,
+  const audioPlayer = {
+    src: '', paused: true, error: null, plays: [],
+    pause() { this.paused = true; },
+    async play() { this.paused = false; this.plays.push(this.src); },
+    load() { this.error = null; },
+    removeAttribute(name) { if (name === 'src') this.src = ''; }
+  };
+  const window = { audioPlayer, state: { chats: {}, globalSettings: {} }, musicState: { playlist: [], playlists: [], currentIndex: -1, totalElapsedTime: 0 } };
+  const context = vm.createContext({ window, URL, URLSearchParams, AbortController, console, crypto: webcrypto,
     Date: class extends Date { static now() { return now; } }, navigator: {},
     localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
     setTimeout: (fn, ms) => { const id = ++timerId; timers.set(id, { fn, due: now + ms }); return id; },
     clearTimeout: id => timers.delete(id), setInterval: () => 10000, clearInterval() {}, addLongPressListener() {},
-    document: { hidden: false, getElementById: get, createElement: element, querySelector: () => get('icon'), querySelectorAll: () => [] },
+    document: { hidden: false, body: get('body'), getElementById: get, createElement: element, querySelector: () => get('icon'), querySelectorAll: () => [] },
+    phoneScreenForIsland: get('phone'), islandAlbumArt: get('island-art'),
     showCustomConfirm: async () => true, showCustomAlert: async (...args) => alerts.push(args),
     db: { musicLibrary: { put: async row => saved.push(JSON.parse(JSON.stringify(row))) } },
     fetch: async (url, options) => {
@@ -205,4 +215,113 @@ test('HTTP 成功但明确返回空登录账号时清除失效会话', async () 
   await f.window.refreshNeteaseAccountView();
   assert.equal(f.account.loadSession(), null);
   assert.match(f.get('netease-account-status').textContent, /登录已失效/);
+});
+
+const vipSong = { source: 'netease', id: '42', name: '会员歌曲', artist: '歌手', duration: 180000 };
+const vipUrl = 'https://m702.music.126.net/session-media.mp3';
+const playable = (overrides = {}) => ({ code: 200, data: [{ id: 42, code: 200, url: vipUrl, time: 180000, freeTrialInfo: null, ...overrides }] });
+
+test('旧歌单优先按网易云 ID 使用账号取址，重试仍使用原账号，退出释放音源', async () => {
+  const f = fixture(pathname => pathname === '/song/url' ? playable() : { data: { lrc: '[00:01.00]歌词' } });
+  loggedIn(f);
+  const oldUrl = 'https://example.test/old-public.mp3';
+  const track = f.window.MusicOnlineServices.toPlaylistTrack(vipSong, oldUrl);
+  f.window.musicState.playlist.push(track);
+  await f.window.playSong(0, true);
+  assert.equal(f.window.audioPlayer.src, vipUrl);
+  assert.equal(track.src, oldUrl);
+  assert.equal(f.saved.length, 1);
+  assert.ok(!JSON.stringify(f.saved).includes(vipUrl));
+  assert.equal(f.requests[1].params.has('cookie'), false, '公共歌词请求不携带账号凭证');
+
+  f.window.audioPlayer.pause();
+  await f.window.togglePlayPause();
+  assert.equal(f.window.audioPlayer.plays.length, 2);
+  assert.equal(f.requests.length, 2, '浏览器要求再次点播放时复用已加载的音源');
+  await f.window.retryOnlineTrackPlayback();
+  const accountRequests = f.requests.filter(r => r.pathname === '/song/url');
+  assert.equal(accountRequests.length, 2);
+  assert.notEqual(accountRequests[0].url, accountRequests[1].url, '同毫秒请求应使用不同缓存键');
+  for (const request of accountRequests) {
+    assert.equal(new URL(request.url).origin, f.account.node);
+    assert.equal(new URL(request.url).searchParams.has('cookie'), false);
+    assert.equal(request.params.get('id'), vipSong.id);
+    assert.equal(request.params.get('cookie'), 'MUSIC_U=synthetic');
+    assert.equal(request.options.method, 'POST');
+    assert.equal(request.options.redirect, 'error');
+  }
+  await f.window.logoutNeteaseMusic();
+  assert.equal(f.window.audioPlayer.src, '');
+  assert.equal(f.window.audioPlayer.paused, true);
+  await f.window.playSong(0, true);
+  assert.equal(f.window.audioPlayer.src, oldUrl);
+  assert.equal(f.requests.length, 3, '退出后按原方式播放公开链接');
+});
+
+test('已登录时从搜索添加网易云歌曲，保留 ID 并等到播放时再取址', async () => {
+  const f = fixture();
+  loggedIn(f);
+  const track = await f.window.getPlayableSongDetails({ ...vipSong, playUrl: 'https://example.test/public' }, { useNeteaseAccount: true });
+  assert.equal(track.onlineSource.id, vipSong.id);
+  assert.equal(track.src, '');
+  assert.equal(f.requests.length, 0);
+});
+
+test('试听、缺少版权与其他平台的替代链接不当作网易云完整版', async () => {
+  for (const [response, expectedCode] of [
+    [playable({ freeTrialInfo: { start: 0, end: 30 } }), 'song_unavailable'],
+    [playable({ time: 30000 }), 'song_unavailable'],
+    [playable({ code: 404, url: null }), 'song_unavailable'],
+    [playable({ url: 'https://other.example.test/track.mp3' }), 'invalid_song_url']
+  ]) {
+    const f = fixture(() => response);
+    loggedIn(f);
+    await assert.rejects(f.window.MusicOnlineServices.resolveSong(vipSong, { useNeteaseAccount: true }), { code: expectedCode });
+    assert.equal(f.requests.length, 1);
+    assert.ok(f.account.loadSession());
+  }
+});
+
+test('旧会话仅访问原节点，且明确过期时才清除登录', async () => {
+  let response = { httpStatus: 503 };
+  const f = fixture(() => response);
+  f.storage.set(f.account.sessionKey, JSON.stringify({ node: 'https://ncm-api.vercel.app', cookie: 'MUSIC_U=legacy' }));
+  const resolve = () => f.window.MusicOnlineServices.resolveSong(vipSong, { useNeteaseAccount: true });
+  await assert.rejects(resolve(), { code: 503 });
+  assert.ok(f.account.loadSession());
+  response = { httpStatus: 301 };
+  await assert.rejects(resolve(), { code: 'login_expired' });
+  assert.equal(f.account.loadSession(), null);
+  assert.ok(f.requests.every(request => new URL(request.url).origin === 'https://ncm-api.vercel.app'));
+});
+
+test('旧账号迟到的播放结果不会替换新账号音源或清除新登录', async () => {
+  const pending = deferred();
+  const f = fixture((pathname, params) => params.get('cookie') === 'MUSIC_U=synthetic' ? pending.promise : playable());
+  loggedIn(f);
+  const resolve = () => f.window.MusicOnlineServices.resolveSong(vipSong, { useNeteaseAccount: true });
+  const oldRequest = resolve();
+  f.account.acceptQrLogin({ code: 803, cookie: 'MUSIC_U=new-synthetic' });
+  const newResult = await resolve();
+  pending.resolve({ code: 301 });
+  await assert.rejects(oldRequest, { code: 'account_changed' });
+  assert.equal(newResult.isCurrent(), true);
+  assert.equal(f.account.loadSession().cookie, 'MUSIC_U=new-synthetic');
+});
+
+test('切歌时上一首迟到的会员音源不会覆盖当前播放', async () => {
+  const pending = deferred();
+  const f = fixture(() => pending.promise);
+  loggedIn(f);
+  const otherUrl = 'https://example.test/next.mp3';
+  f.window.musicState.playlist.push(
+    f.window.MusicOnlineServices.toPlaylistTrack(vipSong),
+    { name: '下一首', artist: '歌手', src: otherUrl }
+  );
+  const first = f.window.playSong(0, true);
+  await f.window.playSong(1, true);
+  pending.resolve(playable());
+  await first;
+  assert.deepEqual(f.window.audioPlayer.plays, [otherUrl]);
+  assert.equal(f.window.musicState.currentIndex, 1);
 });

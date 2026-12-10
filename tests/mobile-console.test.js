@@ -112,6 +112,25 @@ test('XHR 保持参数及发送行为，清空后不会回填未完成请求', a
   assert.equal(r.report().records.length, 0);
 });
 
+test('同一 API 失败补充解析详情时合并记录，详情和导出均隐藏凭据', () => {
+  const r = runtime();
+  const response = new Response(null, { status: 502 });
+  const endpoint = 'https://api.example.test/v1/chat/completions?key=example-key&payload=private';
+  r.c.EPhoneConsole.recordApiError({ stage: 'http', method: 'POST', endpoint, model: 'gemini-test',
+    status: 502, source: 'modules/ai/trigger-response.js:2840', durationMs: 264 }, response);
+  r.c.EPhoneConsole.recordApiError({ stage: 'http', feature: '聊天', status: 502,
+    contentType: 'text/html', detail: 'gateway rejected example-key' }, response, ['example-key']);
+  const records = r.report().records.filter(record => record.type === 'api-error');
+  assert.equal(records.length, 1);
+  assert.equal(records[0].source, 'modules/ai/trigger-response.js:2840');
+  assert.equal(records[0].args[0].contentType, 'text/html');
+  assert.match(records[0].message, /聊天.*gemini-test.*502.*264 ms.*gateway rejected/);
+  assert.doesNotMatch(JSON.stringify(records), /example-key|payload=private/);
+  r.c.EPhoneConsole.clear();
+  r.c.EPhoneConsole.recordApiError({ stage: 'http', detail: 'late enrichment' }, response);
+  assert.equal(r.report().records.length, 0);
+});
+
 test('最多保留 1000 条，超长对象和敏感值受限，导出包含环境且重复加载不重复包装', () => {
   const r = runtime();
   const wrapped = r.c.console.log; vm.runInContext(source, r.c); assert.equal(r.c.console.log, wrapped);

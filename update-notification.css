@@ -137,7 +137,7 @@
 
 .update-notification-body {
   padding: 10px 20px 5px; /* 减少内边距 */
-  max-height: 200px; /* 限制高度，防止太长 */
+  max-height: min(52dvh, 420px);
   overflow-y: auto;
 }
 
@@ -235,6 +235,42 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+#update-open-log {
+  display: block;
+  width: fit-content;
+  margin: 12px auto;
+  color: #985064;
+  font: inherit;
+  font-size: 13px;
+}
+
+body:has(#phone-screen.dark-mode) #update-notification-overlay {
+  background: rgb(0 0 0 / 50%);
+}
+
+body:has(#phone-screen.dark-mode) #update-notification-modal,
+body:has(#phone-screen.dark-mode) .app-update-log {
+  background: #202023;
+  border-color: #424247;
+  color: #f3f3f4;
+}
+
+body:has(#phone-screen.dark-mode) .update-content {
+  color: #e0e0e2;
+}
+
+body:has(#phone-screen.dark-mode) #update-release-content .update-item {
+  border-color: #424247;
+}
+
+body:has(#phone-screen.dark-mode) #update-open-log {
+  color: #ffb7c5;
+}
+
+body:has(#phone-screen.dark-mode) .app-update-log-header button {
+  background: #2c2c30;
 }
 
 .update-btn {

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const embedUpdateAnnouncement = require('./embed-update-announcement');
 
 const projectRoot = path.resolve(__dirname, '..');
 const fragmentDirectory = path.join(projectRoot, 'src', 'html');
@@ -36,13 +37,18 @@ const fragments = [
   'games-and-document-tail.html'
 ];
 
-const rawFragments = fragments.map(fragment => fs.readFileSync(path.join(fragmentDirectory, fragment), 'utf8').replace(/\r\n/g, '\n'));
-const embeddedAssets = ['update-log.html', 'modules/rendering-rule-worker.js', 'modules/rendering-rule-engine.js', 'archive/330--main/index.html', 'tutorial.html'];
+const rawFragments = fragments.map(fragment => {
+  const source = fs.readFileSync(path.join(fragmentDirectory, fragment), 'utf8').replace(/\r\n/g, '\n');
+  return embedUpdateAnnouncement(projectRoot, fragment, source);
+});
+const embeddedAssets = ['update-log.html', 'modules/rendering-rule-worker.js', 'modules/rendering-rule-engine.js', 'archive/330--main/index.html', 'tutorial.html',
+  // 魔改：woff2 字体与 icons 下两张 png 是二进制，GitHub 快照推送推不了，未登记进发布清单（字体回退系统字体、图标缺图不影响功能）。
+  // 魔改：PDF 抽字懒加载的 pdf.js 及其 worker，登记进发布清单走预缓存/网络优先。
+  'modules/vendor/pdf.min.js', 'modules/vendor/pdf.worker.min.js'];
 const localAssets = Array.from(rawFragments.join('').matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/gi), match => match[1])
   .filter(asset => !/^(?:https?:)?\/\//i.test(asset))
   .map(asset => asset.replace(/^\.\//, '').split(/[?#]/, 1)[0]).filter(Boolean);
-const resourcePaths = Array.from(new Set(['manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/messages.svg',
-  'modules/bootstrap/register-service-worker.js', 'modules/bootstrap/document-loader.js', ...embeddedAssets, ...localAssets]));
+const resourcePaths = Array.from(new Set(['manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/messages.svg', 'modules/bootstrap/register-service-worker.js', 'modules/bootstrap/document-loader.js', ...embeddedAssets, ...localAssets]));
 const resourceData = new Map(resourcePaths.map(asset => {
   const bytes = fs.readFileSync(path.join(projectRoot, asset));
   return [asset, /\.(?:js|css|html|json)$/.test(asset) ? Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n')) : bytes];

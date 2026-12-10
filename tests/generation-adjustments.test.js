@@ -15,6 +15,7 @@ function fixture(group = false) {
     members: group ? [{ originalName: '甲', groupNickname: '甲' }, { originalName: '乙', groupNickname: '乙' }] : [],
     history: [{ role: 'user', content: '我困了', timestamp: 1 }, { role: 'assistant', type: 'text', senderName: group ? '甲' : '角色', content: '原回复', timestamp: 2 }] };
   const context = vm.createContext({ console: { log() {}, warn() {}, error() {} }, window: {}, JSON, Set, Date, Math, AbortController,
+    TextEncoder, TextDecoder, DOMException, setTimeout, clearTimeout,
     state: { activeChatId: 'a', chats: { a: chat }, apiConfig: { proxyUrl: 'https://test.invalid', apiKey: 'test-key', model: 'mock' }, globalSettings: {} },
     db: { modelDiscussions: table(), generationPreferences: table(), chats: table() }, GEMINI_API_URL: 'https://gemini.invalid',
     currentApiController: null, renderChatInterface: async () => {}, renderChatList() {},
@@ -65,6 +66,51 @@ test('历史讨论可查看，新增消息或原回复编辑后候选不得覆�
   chat.history.push({ role: 'user', content: '新的话', timestamp: 3 });
   assert.equal(g.targetFor(chat, 2).canGenerate, false);
 });
+test('多选按聊天顺序保留轮次边界，兼容旧讨论并过滤隐藏和排除消息', () => {
+  const { g, chat } = fixture();
+  assert.equal(g.targetRounds({ history: chat.history, userIndex: 0, end: 2 }).length, 1);
+  chat.history.push(
+    { role: 'assistant', content: '排除内容', isExcluded: true, timestamp: 3 },
+    { role: 'user', content: '隐藏内容', isHidden: true, timestamp: 4 },
+    { role: 'user', content: '中间一轮', timestamp: 5 },
+    { role: 'assistant', content: '中间回复', timestamp: 6 },
+    { role: 'user', content: '后来一轮', timestamp: 7 },
+    { role: 'assistant', content: '后来回复', timestamp: 8 }
+  );
+  const [first, , last] = g.roundsFor(chat.history);
+  const target = g.targetForRounds(chat, new Set([last.key, first.key]));
+  const context = JSON.parse(g.discussionContext(chat, { target, contextLimit: 1 }));
+  assert.deepEqual(context.discussionTarget.map(round => round.messages.map(m => m.content)), [['我困了', '原回复'], ['后来一轮', '后来回复']]);
+  assert.deepEqual(context.referenceChat.map(m => m.content), ['后来回复']);
+  assert.equal(g.targetForRounds(chat, new Set([first.key])).canGenerate, false);
+  assert.throws(() => g.targetForRounds(chat, new Set([first.key, '已删除'])), /所选聊天轮次已变化/);
+});
+test('多选重生成引用早期轮次，采用与撤销只修改末轮并保留选中状态', async () => {
+  const { c, g, chat } = fixture();
+  chat.history.push({ role: 'user', content: '接着聊', timestamp: 3 }, { role: 'assistant', content: '另一个原回复', timestamp: 4 });
+  const original = copy(chat.history);
+  const session = g.newSession(chat);
+  const rounds = g.roundsFor(chat.history);
+  session.target = g.targetForRounds(chat, new Set(rounds.map(round => round.key)));
+  c.triggerAiResponse = async options => {
+    if (options.preview) {
+      assert.deepEqual(copy(options.previewChat.history), original.slice(0, 3));
+      assert.match(options.guidance, /较早对话轮次.*我困了.*原回复.*\n.*另一个原回复/);
+      return '[{"type":"text","content":"新回复"}]';
+    }
+    chat.history.push({ role: 'assistant', content: '新回复', timestamp: 5 });
+    options.onCommitted();
+  };
+  const item = await g.candidate(chat, session);
+  await assert.rejects(g.adopt(chat, g.newSession(chat), item), /属于其他讨论目标/);
+  await g.adopt(chat, session, item);
+  assert.deepEqual(copy(chat.history.slice(0, 3)), original.slice(0, 3));
+  assert.equal(chat.history.at(-1).content, '新回复');
+  assert.equal(g.targetRounds(session.target).length, 2);
+  await g.undo(chat, session);
+  assert.deepEqual(copy(chat.history), original);
+  assert.equal(g.targetRounds(session.target).length, 2);
+});
 test('候选使用聊天快照、原回复参考和临时指导，不写入角色历史', async () => {
   const { c, g, chat } = fixture();
   const original = copy(chat);
@@ -93,7 +139,7 @@ test('采用仅替换回复、保留已发生行动，撤销恢复原回复且�
   c.triggerAiResponse = async options => { chat.history.push({ role: 'assistant', type: 'text', content: '新回复', timestamp: 4 }); await c.db.chats.put(chat); options.onCommitted(); };
   await g.adopt(chat, session, item);
   assert.ok(chat.history.some(m => m.type === 'transfer')); assert.ok(!chat.history.some(m => m.content === '原回复'));
-  await g.undo(chat, session); assert.deepEqual(chat.history, original);
+  await g.undo(chat, session); assert.deepEqual(copy(chat.history), original);
   await g.adopt(chat, session, { ...item, signature: session.target.signature });
   chat.history.push({ role: 'user', content: '后续聊天', timestamp: 5 });
   await assert.rejects(g.undo(chat, session), /后续记录/);
@@ -126,6 +172,27 @@ test('模型沟通独立请求、继承角色配置，两类接口不污染角�
     assert.deepEqual(chat.history, original.history); assert.equal(c.db.chats.rows.size, 0);
   }
 });
+test('OpenAI 兼容接口和 Gemini 都会省略已关闭的温度，并保留显式的 0', async () => {
+  const { c, g, chat } = fixture();
+  c.getRandomValue = value => value;
+  vm.runInContext(fs.readFileSync(path.join(root, 'modules/ai/context-and-uploads.js'), 'utf8'), c);
+  const session = g.newSession(chat);
+  let body;
+  c.fetch = async (url, request) => {
+    body = JSON.parse(request.body);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: '可以调整表达' } }] }) };
+  };
+  for (const proxyUrl of ['https://test.invalid', c.GEMINI_API_URL]) {
+    c.state.apiConfig.proxyUrl = proxyUrl;
+    for (const enabled of [undefined, false, true]) {
+      c.state.globalSettings = { apiTemperatureEnabled: enabled, apiTemperature: 0 };
+      await g.talk(chat, session, '调整表达');
+      const parameters = body.generationConfig ?? body;
+      if (enabled === false) assert.ok(!Object.hasOwn(parameters, 'temperature'));
+      else assert.equal(parameters.temperature, 0);
+    }
+  }
+});
 test('直接重生成仍一键调用，失败恢复，重复点击不重复请求', async () => {
   const { c, chat } = fixture(); const original = copy(chat.history);
   let requests = 0;
@@ -136,4 +203,26 @@ test('直接重生成仍一键调用，失败恢复，重复点击不重复请�
   c.triggerAiResponse = async () => chat.history.push({ role: 'assistant', type: 'text', content: '新的直接回复', timestamp: 3 });
   await c.window.handleRegenerateResponse();
   assert.equal(chat.history.at(-1).content, '新的直接回复'); assert.equal(chat.history.length, 2);
+});
+
+test('多选长记录时限制讨论请求体，读取超大响应时中止', async () => {
+  const { c, g, chat } = fixture();
+  for (let i = 0; i < 40; i++) {
+    chat.history.push({ role: 'user', content: '长消息'.repeat(16000), timestamp: i + 3 });
+  }
+  const session = g.newSession(chat);
+  session.target = g.targetForRounds(chat, new Set(g.roundsFor(chat.history).map(round => round.key)));
+  session.messages.push({ role: 'user', content: '最新问题' });
+  let canceled = false;
+  c.fetch = async (_url, request) => {
+    assert.ok(Buffer.byteLength(request.body) < 512 * 1024);
+    assert.match(request.body, /最新问题/);
+    return { ok: true, body: new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array(1024 * 1024 + 1)); },
+      cancel() { canceled = true; }
+    }) };
+  };
+  await assert.rejects(g.talk(chat, session), /响应过大/);
+  assert.equal(canceled, true);
+  assert.equal(session.messages.at(-1).content, '最新问题');
 });

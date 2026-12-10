@@ -100,7 +100,7 @@ async function handleCoupleSpaceFinanceHeartRequest(data) {
   const chat = state.chats[data.charId];
   if (!chat) return;
   try {
-    const ctx = buildDiaryAiContext(chat);
+    const ctx = await buildDiaryAiContext(chat);
     const { proxyUrl, apiKey, model } = getCoupleSpaceApiConfig();
     if (!proxyUrl || !model) return;
     const typeLabel = data.itemType === 'income' ? '收入' : '支出';
@@ -109,14 +109,16 @@ async function handleCoupleSpaceFinanceHeartRequest(data) {
 请只回答 "yes" 或 "no"，不要其他内容。`;
     const isGemini = proxyUrl === GEMINI_API_URL;
     let response;
+    const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 记账", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "账目" } });
     if (isGemini) {
       const geminiConfig = toGeminiRequestData(model, apiKey, prompt, [{ role: 'user', content: '你要点爱心吗？' }]);
-      response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, geminiConfig.data);
+      response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, { ...geminiConfig.data, apiTrace });
     } else {
       response = await fetchCoupleSpaceWithTimeout(`${proxyUrl}/v1/chat/completions`, {
+        apiTrace,
         method: 'POST',
         headers: getCoupleSpaceRequestHeaders(apiKey),
-        body: JSON.stringify({ model, messages: [{ role: 'system', content: prompt }, { role: 'user', content: '你要点爱心吗？' }], temperature: 0.7 })
+        body: JSON.stringify({ model, messages: [{ role: 'system', content: prompt }, { role: 'user', content: '你要点爱心吗？' }], temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : 0.7 })
       });
     }
     if (!response.ok) return;
@@ -135,7 +137,7 @@ async function handleCoupleSpaceFinanceHeartRequest(data) {
 async function generateCoupleSpaceFinanceAi(chat, data) {
   const { proxyUrl, apiKey, model } = getCoupleSpaceApiConfig();
   if (!proxyUrl || !model) throw new Error('API未配置');
-  const ctx = buildDiaryAiContext(chat);
+  const ctx = await buildDiaryAiContext(chat);
   const finSettings = data.financeSettings || {};
   const maxCharVisible = finSettings.visibleCharItems ?? 10;
   const maxUserVisible = finSettings.visibleUserItems ?? 10;
@@ -234,19 +236,21 @@ ${ctx.currentTime}
 
   const isGemini = proxyUrl === GEMINI_API_URL;
   let response;
+  const apiTrace = globalThis.ApiCallInspector?.step(null, "生成账目", { path: "情侣空间 → 记账", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "账目" } });
   if (isGemini) {
     const geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messages);
-    response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, geminiConfig.data);
+    response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, { ...geminiConfig.data, apiTrace });
   } else {
     const requestBody = JSON.stringify({
       model,
       messages: [{ role: 'system', content: systemPrompt }, ...messages],
-      temperature: state.globalSettings.apiTemperature || 0.8,
+      temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
               top_p: state.globalSettings.apiTopP !== undefined ? state.globalSettings.apiTopP : 1.0,
               presence_penalty: state.globalSettings.apiPresencePenalty !== undefined ? state.globalSettings.apiPresencePenalty : 0.0,
               frequency_penalty: state.globalSettings.apiFrequencyPenalty !== undefined ? state.globalSettings.apiFrequencyPenalty : 0.0
     });
     response = await fetchCoupleSpaceWithTimeout(`${proxyUrl}/v1/chat/completions`, {
+      apiTrace,
       method: 'POST',
       headers: getCoupleSpaceRequestHeaders(apiKey),
       body: requestBody
@@ -262,7 +266,7 @@ ${ctx.currentTime}
 async function generateCoupleSpaceFinanceComment(chat, data) {
   const { proxyUrl, apiKey, model } = getCoupleSpaceApiConfig();
   if (!proxyUrl || !model) throw new Error('API未配置');
-  const ctx = buildDiaryAiContext(chat);
+  const ctx = await buildDiaryAiContext(chat);
   const typeLabel = data.itemType === 'income' ? '收入' : '支出';
   const catLabel = data.itemCategory || '未分类';
 
@@ -300,17 +304,19 @@ ${ctx.currentTime}
 
   const isGemini = proxyUrl === GEMINI_API_URL;
   let response;
+  const apiTrace = globalThis.ApiCallInspector?.step(null, "评论账目", { path: "情侣空间 → 记账", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "账目" } });
   if (isGemini) {
     const geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messages);
-    response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, geminiConfig.data);
+    response = await fetchCoupleSpaceWithTimeout(geminiConfig.url, { ...geminiConfig.data, apiTrace });
   } else {
     response = await fetchCoupleSpaceWithTimeout(`${proxyUrl}/v1/chat/completions`, {
+      apiTrace,
       method: 'POST',
       headers: getCoupleSpaceRequestHeaders(apiKey),
       body: JSON.stringify({
         model,
         messages: [{ role: 'system', content: systemPrompt }, ...messages],
-        temperature: state.globalSettings.apiTemperature || 0.8,
+        temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
                 top_p: state.globalSettings.apiTopP !== undefined ? state.globalSettings.apiTopP : 1.0,
                 presence_penalty: state.globalSettings.apiPresencePenalty !== undefined ? state.globalSettings.apiPresencePenalty : 0.0,
                 frequency_penalty: state.globalSettings.apiFrequencyPenalty !== undefined ? state.globalSettings.apiFrequencyPenalty : 0.0

@@ -37,6 +37,7 @@ function fixture() {
     setTimeout: fn => { fn(); return 1; }, addLongPressListener() {},
     showCustomConfirm: async () => { context.confirmations++; return false; } });
   context.confirmations = 0;
+  vm.runInContext(source('modules/chat/remark-names.js'), context);
   vm.runInContext(source('modules/music-player.js'), context);
   return { context, window, chats, musicState, get, writes };
 }
@@ -178,7 +179,7 @@ test('被选角色沿用切歌能力，其他聊天获得歌曲变化而不带�
   run('c'); assert.equal(calls.length, 1);
   await f.window.addMusicActionSystemMessage('歌曲已切换为《雨天》 - 歌手', false);
   assert.equal(f.chats.a.history[0].content, '[系统提示：歌曲已切换为《雨天》 - 歌手]');
-  assert.match(f.chats.b.history[0].content, /b 为你切歌/);
+  assert.match(f.chats.b.history[0].content, /b切歌.*《雨天》/);
 });
 
 test('结束保存参与角色时长，新会话重新默认关闭；群聊原会话可继续使用', async () => {

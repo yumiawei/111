@@ -35,8 +35,10 @@
       isStandalone,
       wakeLock: 'wakeLock' in navigator,
       serviceWorker: 'serviceWorker' in navigator,
-      notification: 'Notification' in window,
-      notificationPermission: 'Notification' in window ? Notification.permission : 'unsupported',
+      notification: !!window.EPhoneMobileNotifications || 'Notification' in window,
+      notificationPermission: window.EPhoneMobileNotifications
+        ? window.notificationManager?.getPermissionStatus().permission
+        : ('Notification' in window ? Notification.permission : 'unsupported'),
       mediaSession: 'mediaSession' in navigator,
       pip,
       backgroundSync: 'serviceWorker' in navigator && 'SyncManager' in window,
@@ -80,7 +82,7 @@
     if (!task || !settings().completionNotifications || document.visibilityState === 'visible') return;
     const globalSettings = window.state && window.state.globalSettings;
     if (!globalSettings || !globalSettings.systemNotification || !globalSettings.systemNotification.enabled) return;
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    if (!window.EPhoneMobileNotifications && (!('Notification' in window) || Notification.permission !== 'granted')) return;
     if (!window.notificationManager) return;
     if (typeof window.notificationManager.notifyReplyComplete === 'function') {
       await window.notificationManager.notifyReplyComplete(task.chatName, task.chatId);

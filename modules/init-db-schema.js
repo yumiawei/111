@@ -168,4 +168,13 @@ db.version(66).stores({
   smsJobs: '&id, contactId, status, dueAt'
 });
 
+// 讨论索引和每个讨论独立保存，旧表在打开对应聊天时迁移。
+db.version(67).stores({
+  modelDiscussionEntries: '[chatId+id], chatId'
+});
+
+db.version(68).stores({
+  imageReferences: '[chatId+role], chatId'
+});
+
 window.db = db;

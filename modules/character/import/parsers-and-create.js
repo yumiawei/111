@@ -122,8 +122,10 @@
         .filter(entry => entry.content);
 
       if (structuredEntries.length > 0) {
+        const createdAt = Date.now();
         const newWorldBook = {
-          id: 'wb_' + Date.now(),
+          id: 'wb_' + createdAt,
+          createdAt,
           name: `${effectiveCardData.name}的设定集`,
           content: structuredEntries,
           categoryId: null

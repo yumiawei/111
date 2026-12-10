@@ -1,0 +1,30 @@
+services:
+  backup:
+    build: .
+    restart: unless-stopped
+    environment:
+      EPHONE_BACKUP_HOST: 0.0.0.0
+      EPHONE_BACKUP_DIR: /backup-data
+      EPHONE_BACKUP_ORIGINS: ${EPHONE_BACKUP_ORIGINS:?填写 EPhone 网页地址}
+      EPHONE_BACKUP_TOKEN: ${EPHONE_BACKUP_TOKEN:?填写生成的访问密码}
+      EPHONE_BACKUP_MAX_BYTES: ${EPHONE_BACKUP_MAX_BYTES:-2147483648}
+    volumes:
+      - backup-data:/backup-data
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - backup
+    environment:
+      EPHONE_BACKUP_DOMAIN: ${EPHONE_BACKUP_DOMAIN:?填写备份服务域名}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - '80:80'
+      - '443:443'
+volumes:
+  backup-data:
+  caddy-data:
+  caddy-config:

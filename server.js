@@ -35,7 +35,7 @@ const server = http.createServer((req, res) => {
     // 不把服务端代码、仓库元数据或运行数据作为网页公开。
     if (segments.some(part => part.startsWith('.')) ||
         ['server.js', 'online-service.js', 'package.json', 'package-lock.json'].includes(relativePath) ||
-        ['node_modules', 'online-data', 'tests'].includes(segments[0])) {
+        ['node_modules', 'online-data', 'tests', 'wechat-connect'].includes(segments[0])) {
         res.writeHead(403); res.end('Forbidden'); return;
     }
     const filePath = path.resolve(STATIC_ROOT, relativePath);

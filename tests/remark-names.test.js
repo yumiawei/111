@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 function fixture() {
-  const chat = { id: 'a', name: '小白', originalName: '白', settings: {}, history: [] };
+  const chat = { id: 'a', name: '小白', originalName: '白', settings: { myRealName: '林晓' }, history: [] };
   const context = vm.createContext({ window: {}, chat, console, Date,
     document: { getElementById: () => ({ value: '用户备注' }) },
     state: { qzoneSettings: { nickname: '林晓' } },
@@ -115,6 +115,91 @@ test('历史收款和退款按实际动作和角色本名进入上下文', () =>
   assert.match(formatChatTransferEvent(chat, { role: 'assistant', isReceived: true, amount: 5 }), /白收下了林晓的转账/);
   assert.match(formatChatTransferEvent(chat, { role: 'assistant', isRefund: true, amount: 5 }), /白退还了林晓的转账/);
   assert.match(formatLegacyTransferNotice(chat, '[系统提示：你接受了"小白"的转账。]'), /林晓收下了白的转账/);
+  assert.match(formatLegacyTransferNotice(chat, '[系统提示：对方收下了白的转账。]'), /林晓收下了白的转账/);
+});
+
+test('转账缺少玩家本名时保留已知姓名和方向，不使用聊天称呼或代词', () => {
+  const { chat, context } = fixture();
+  chat.settings.myRealName = '';
+  chat.settings.myNickname = '宝宝';
+  vm.runInContext(source('modules/chat-input.js'), context);
+  const { formatChatTransferEvent } = context.window;
+  assert.match(formatChatTransferEvent(chat, { role: 'user', isReceived: true, amount: 5 }), /白的转账已收款/);
+  assert.match(formatChatTransferEvent(chat, { role: 'assistant', isReceived: true, amount: 5 }), /白收下了转账/);
+  assert.doesNotMatch(formatChatTransferEvent(chat, { role: 'assistant', isReceived: true, amount: 5 }), /对方|宝宝|小白/);
+});
+
+test('每个单聊单独取本名，旧拍一拍、领红包和明确指向用户的旁白补名', () => {
+  const { chat, context, names } = fixture();
+  context.state.qzoneSettings.nickname = '动态名字';
+  const otherChat = { ...chat, settings: { myNickname: '聊天昵称' } };
+  assert.equal(names.participantNames(otherChat).user, '');
+  assert.equal(names.participantNames(chat).user, '林晓');
+  assert.equal(names.participantNames({ ...otherChat, isGroup: true }).user, '动态名字');
+  assert.match(names.narrationGuidance(chat), /"林晓"是本聊天中玩家的本名/);
+
+  const oldNotice = content => ({ role: 'system', type: 'pat_message', content });
+  const pat = oldNotice('白拍了拍 的头');
+  const claim = oldNotice('领取了白的红包');
+  assert.equal(names.displayNotice(pat, chat), '白拍了拍林晓 的头');
+  assert.equal(names.displayNotice(pat, otherChat), pat.content);
+  assert.equal(names.displayNotice(claim, chat), '林晓领取了白的红包');
+  assert.equal(names.displayNotice(oldNotice('拍了拍自己'), chat), '林晓拍了拍自己');
+  assert.equal(names.displayNotice(oldNotice('白拍了拍第三个人'), chat), '白拍了拍第三个人');
+  assert.equal(names.displayNarration({ content: '{{user}}走到门边。' }, chat), '林晓走到门边。');
+  assert.equal(names.displayNarration({ content: '有人走到门边。' }, chat), '有人走到门边。');
+
+  const freshPat = { ...oldNotice(''), ...names.userNameNotice(chat, '白拍了拍', '') };
+  assert.equal(freshPat.content, '白拍了拍林晓');
+  chat.settings.myRealName = '  小安  ';
+  assert.equal(names.displayNotice(freshPat, chat), '白拍了拍小安');
+  assert.equal(names.displayNarration({ content: '白叫住了林晓。', narrationTemplate: '{{char}}叫住了{{user}}。' }, chat), '白叫住了小安。');
+  chat.settings.myRealName = '';
+  assert.equal(names.displayNotice(freshPat, chat), '白拍了拍');
+});
+
+test('群聊提示按成员身份取本名，旁白拒绝用别名和代称替代本名', () => {
+  const { chat, context, names } = fixture();
+  context.window.state = context.state;
+  vm.runInContext(source('modules/character/identity.js'), context);
+  vm.runInContext(source('modules/chat-input.js'), context);
+  const group = { ...chat, isGroup: true, members: [
+    { id: 'a', originalName: '白', groupNickname: '小白' },
+    { id: 'b', originalName: '陈川', groupNickname: '小陈' }
+  ] };
+  assert.match(names.narrationGuidance(group), /"林晓"、"白"、"陈川"/);
+  assert.match(context.window.formatChatTransferEvent(group, { role: 'assistant', senderId: 'b', senderName: '小白', receiverName: '我', isReceived: true, amount: 5 }), /陈川收下了林晓的转账/);
+  assert.equal(names.generatedNarration(group, '陈川拍了拍对方。'), '');
+  assert.equal(names.generatedNarration(group, '*陈川拍了拍对方。*'), '');
+  assert.equal(names.generatedNarration(group, 'Chen patted the other person.'), '');
+  assert.equal(names.generatedNarration(group, '小陈拍了拍林晓。'), '');
+  assert.equal(names.generatedNarration(group, '陈川拍了拍{{user}}。'), '陈川拍了拍林晓。');
+  assert.equal(names.offlineNarration(group, '陈川拍了拍对方。「我回来了。」'), '「我回来了。」');
+});
+
+test('角色只收取玩家发来的转账，实时卡片与存入历史的收款方向一致', async () => {
+  const { chat, context } = fixture();
+  vm.runInContext(source('modules/chat-input.js'), context);
+  const note = { textContent: '' };
+  context.document.querySelector = () => ({ querySelector: () => note });
+  const original = { timestamp: 1, type: 'transfer', role: 'user', amount: 8 };
+  const incoming = { timestamp: 2, type: 'transfer', role: 'assistant', amount: 9 };
+  chat.history.push(original, incoming);
+  const script = source('src/js-bundles/trigger-response/response-actions.jsfrag');
+  const accept = script.slice(script.indexOf("case 'accept_transfer':"), script.indexOf("case 'decline_transfer':"));
+  const result = await vm.runInContext(`(async () => {
+    let messageTimestamp = 3, aiMessage;
+    const isViewingThisChat = true;
+    for (const for_timestamp of [2, 1, 1]) {
+      const msgData = { type: 'accept_transfer', name: '白', actorId: 'a', for_timestamp };
+      switch (msgData.type) { ${accept} }
+    }
+    return aiMessage;
+  })()`, context);
+  assert.equal(incoming.status, undefined);
+  assert.equal(original.status, 'accepted');
+  assert.equal(note.textContent, '白收下了林晓的转账');
+  assert.match(context.window.formatChatTransferEvent(chat, result), /白收下了林晓的转账/);
 });
 
 test('实际线上与线下消息转换将备注事件移入系统上下文，保留普通用户发言', () => {

@@ -1,0 +1,69 @@
+workflows:
+  ephone-ios-check:
+    name: EPhone iOS personal test IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: "26.4"
+      node: "22"
+    scripts:
+      - &prepare_ios
+        name: Build and sync EPhone assets
+        working_directory: mobile
+        script: |
+          set -eu
+          npm ci
+          npm test
+          npm run sync:ios
+      - name: Build and package an unsigned iPhone IPA
+        script: |
+          set -eu
+          output="$CM_BUILD_DIR/build/ios"
+          stage="$output/personal-test"
+          mkdir -p "$stage/Payload"
+          xcodebuild \
+            -project "$CM_BUILD_DIR/mobile/ios/App/App.xcodeproj" \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$output/derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          ditto "$output/derived/Build/Products/Release-iphoneos/App.app" "$stage/Payload/App.app"
+          ditto -c -k --norsrc --keepParent "$stage/Payload" "$output/EPhone-ios-unsigned.ipa"
+          unzip -tq "$output/EPhone-ios-unsigned.ipa"
+    artifacts:
+      - build/ios/EPhone-ios-unsigned.ipa
+
+  ephone-ios-testflight:
+    name: EPhone iOS TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    integrations:
+      app_store_connect: EPhone App Store Connect
+    environment:
+      xcode: "26.4"
+      node: "22"
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: io.github.wq70.ephone
+    scripts:
+      - *prepare_ios
+      - name: Apply the distribution profile and build the IPA
+        script: |
+          set -eu
+          project="$CM_BUILD_DIR/mobile/ios/App/App.xcodeproj"
+          xcode-project use-profiles --project "$project" --archive-method app-store
+          xcode-project build-ipa \
+            --project "$project" \
+            --scheme App \
+            --config Release \
+            --archive-xcargs "COMPILER_INDEX_STORE_ENABLE=NO CURRENT_PROJECT_VERSION=$PROJECT_BUILD_NUMBER" \
+            --ipa-directory "$CM_BUILD_DIR/build/ios/ipa"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration

@@ -1,4 +1,7 @@
-window.openUpdateLog = function (section = '') {
+const currentUpdateAnnouncement = document.getElementById('current-update-announcement');
+const currentUpdateSection = currentUpdateAnnouncement ? '#' + currentUpdateAnnouncement.dataset.release : '';
+
+window.openUpdateLog = function (section = currentUpdateSection) {
   const dialog = document.createElement('dialog');
   dialog.className = 'app-update-log';
   dialog.setAttribute('aria-labelledby', 'app-update-log-title');
@@ -9,7 +12,9 @@ window.openUpdateLog = function (section = '') {
     </div>
     <iframe title="更新日志"></iframe>
   `;
-  dialog.querySelector('iframe').src = 'update-log.html' + section;
+  const logUrl = new URL('update-log.html', document.baseURI);
+  logUrl.hash = section;
+  dialog.querySelector('iframe').src = logUrl.href;
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
@@ -19,7 +24,7 @@ window.openUpdateLog = function (section = '') {
 class UpdateNotification {
   constructor() {
     this.storageKey = 'update_notification_dismissed';
-    this.currentVersion = '11.3-20261103-patch1'; // 当前更新版本号
+    this.currentVersion = currentUpdateSection.slice(1) + '-notice-2';
     this.countdownSeconds = 5;
     this.countdownInterval = null;
   }
@@ -34,37 +39,14 @@ class UpdateNotification {
   // 创建弹窗HTML
   createNotificationHTML() {
     const updateContent = `
-      <div class="update-divider">11.3 补更</div>
-      <div class="update-item"><strong>情侣空间记录支持编辑</strong>。你和角色留下的日记、留言、相册描述、睡眠记录等，都可以从详情页修改。修改睡眠时间时会保留原日期，并按修改后的入睡和起床时间重新计算时长。</div>
-      <div class="update-item"><strong>修复自定义单聊提示词可能漏带挂载记忆的问题</strong>。开启 API 历史记录后，可以在「发送消息内容」中展开「本次发送的挂载记忆」，查看这次实际发给 AI 的内容。</div>
-      <div class="update-item tips"><a id="update-open-log" href="update-log.html#release-20261103">查看完整更新日志</a></div>
       <div style="margin-bottom: 15px;"><button id="update-clear-global-css-btn" style="width: 100%; padding: 10px; background: #ff4d4f; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer;">清除全局自定义CSS (防错位)</button></div>
       <div class="update-item important-note">新手必看：DC解答区 <a href="https://discord.com/channels/1379304008157499423/1443544486796853248" target="_blank" style="color: #4A9EFF;">点击前往</a></div>
       <div class="update-item important-note">强烈建议：安装到主屏幕以获得最佳体验</div>
       <div class="update-item important-note">注意：首次打开最好使用魔法</div>
       <div class="update-item tips">有任何问题请通过DC私信联系 <a href="https://discord.com/users/1353222930875551804" target="_blank" style="color: #4A9EFF;">点击前往</a>，其他渠道可能无法及时回复</div>
       <div class="update-item important-note">使用提示：请留意 API 设置页面的小人菜单，新增功能入口都在这里哦。</div>
-      <div class="update-divider">11.3 更新日志</div>
-      <div class="update-item important-note">新增功能</div>
-      <div class="update-item">1. <strong>桌面新增「信息」App</strong>。可以和角色交换虚拟号码、发短信和照片，也可以遇见有独立人设的陌生人，熟悉后再交换 QQ 联系方式。支持为每个联系人设置独立提示词和 API，并选择短信与 QQ 的上下文互通方向及记忆方式。「信息」默认关闭，可在 App 内开启。</div>
-      <div class="update-item">2. <strong>聊天支持发送视频</strong>。可发送本地 MP4、WebM 或 HTTPS 视频直链。配置 Gemini 视频理解接口后，可让角色参考视频内容回复，也可以在卡片上单独解析整段或指定片段。支持「画面与声音」和「仅画面」两种模式。</div>
-      <div class="update-item">3. <strong>群聊新增独立记忆</strong>。每个群可单独选择共享或独立模式。独立模式按群和成员分别保存日记式、结构化和向量记忆。支持选择成员和历史消息范围补建旧记忆，也可以单独管理、导入或导出本群记忆。旧群默认沿用原设置。</div>
-      <div class="update-item">4. <strong>聊天记录支持按日期分段备份</strong>。单聊和群聊都可以选日期导出，消息中的本地照片、语音和视频会随备份保存。导入前可以预览新增和重复数量，分段可以乱序导入，重复消息会自动跳过。</div>
-      <div class="update-item">5. <strong>豆瓣支持独立备份和迁移</strong>。可按需选择帖子、评论、小组、设置和关联资料，导入时可选合并或覆盖恢复。</div>
-      <div class="update-item">6. <strong>绿江新增独立短篇模式</strong>。除了连载长篇，可以把独立短篇收在同一本书里，也可以每篇单独成书。延长短篇时只参考当前篇目，是否参考角色的聊天语气也可以单独设置。</div>
-      <div class="update-item">7. <strong>新增 Char 待办</strong>。可以按角色人设推断作息，也可以自己填写。支持手动生成，或在当天第一次聊天时生成。角色之后可以在聊天中自然参考当天的安排。</div>
-      <div class="update-item important-note">功能优化与修复</div>
-      <div class="update-item">8. <strong>同名角色可以单独区分</strong>。可为角色添加「校园线」「成年线」等区分标签。群聊发言、动态、评论、点赞和跨聊天投递按角色身份区分。旧评论归属不明确时，可以手动确认。</div>
-      <div class="update-item">9. <strong>聊天设置模板支持默认和批量套用</strong>。可按需保存旁白、语言与翻译、回复偏好等设置，分别指定新建单聊和群聊的默认模板，也可一次应用到多个已有聊天。</div>
-      <div class="update-item">10. <strong>完善向量模型切换和重建</strong>。更换接口或模型时，可选择沿用已有向量、为新模型单独建立一套，或恢复以前保存的向量。重建可以中途停止，已完成的进度会保存，下次可接着处理。</div>
-      <div class="update-item">11. <strong>向量记忆更方便整理</strong>。新增手动添加记忆、修改分类和指定时间线。AI 整合可按组重试或原样保留，新旧记忆可对照原文和日期后手动合并，也可撤销上次整合并保留之后的修改。</div>
-      <div class="update-item">12. <strong>快捷回复、表情和消息编辑更好用</strong>。快捷回复支持编辑、按分类全选和批量删除。匹配表情可以切换分页或横向滑动，浏览全部结果。长消息可以放大到全屏编辑。</div>
-      <div class="update-item">13. <strong>新增「限制线下见面」开关</strong>。可在全局设置中调整，也可为单个角色单独设置。默认开启，关闭后会移除线上聊天中关于见面和站外联系的内置限制。</div>
-      <div class="update-item">14. <strong>修复网易云音乐扫码和歌单读取问题</strong>。扫码成功后如果账号资料或歌单加载失败，可以单独重试。大型歌单支持分页读取。</div>
-      <div class="update-item">15. <strong>优化聊天中的人物和事件识别</strong>。模型能更清楚地区分角色本名、聊天备注和对玩家的称呼，以及是谁修改了备注。旁白和转账记录也会更明确地交代谁做了什么。</div>
-      <div class="update-divider">共同更新 · 反馈中心试用</div>
-      <div class="update-item">新增私密反馈和公开反馈入口，可提交建议、报错并附带截图；公开内容经审核后展示。作者回复后，可回到原浏览器查看并继续交流。</div>
-      <div class="update-item tips">反馈投稿需要联网完成安全验证。中国大陆网络下，验证可能无法加载，投稿暂不保证稳定可用；遇到问题可稍后重试，或继续使用原有反馈渠道。</div>
+      <a id="update-open-log" href="update-log.html${currentUpdateSection}">查看完整更新日志</a>
+      <div id="update-release-content"></div>
     `;
 
     return `
@@ -72,7 +54,7 @@ class UpdateNotification {
         <div id="update-notification-modal">
           <img src="https://img.baibai.cv/f/mwOEhK/retouch-2026013121094970.png" class="update-decoration-img">
           <div class="update-notification-header">
-            <div class="update-title">11.3 更新补充</div>
+            <div class="update-title"></div>
           </div>
           
           <div class="update-notification-body">
@@ -92,6 +74,26 @@ class UpdateNotification {
         </div>
       </div>
     `;
+  }
+
+  populateRelease() {
+    const modal = document.getElementById('update-notification-modal');
+    const release = currentUpdateAnnouncement.content;
+    modal.querySelector('.update-title').textContent = release.querySelector('.version-number').textContent;
+    const list = document.createDocumentFragment();
+    release.querySelectorAll('[data-update-section]').forEach(section => {
+      const heading = document.createElement('h3');
+      heading.className = 'update-divider';
+      heading.textContent = section.querySelector('.section-title').textContent;
+      list.append(heading);
+      section.querySelectorAll('li').forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'update-item';
+        row.replaceChildren(...item.cloneNode(true).childNodes);
+        list.append(row);
+      });
+    });
+    modal.querySelector('#update-release-content').append(list);
   }
 
   // 开始倒计时
@@ -304,7 +306,7 @@ class UpdateNotification {
 
   // 显示弹窗
   show() {
-    if (!this.shouldShow()) {
+    if (!currentUpdateAnnouncement || !this.shouldShow()) {
       return;
     }
 
@@ -314,6 +316,7 @@ class UpdateNotification {
 
     // 绑定事件
     this.bindEvents();
+    this.populateRelease();
 
     // 开始倒计时
     this.startCountdown();
