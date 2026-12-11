@@ -627,7 +627,8 @@
             <div class="settings-item"><label for="fish-model-select">模型</label><div class="settings-right tts-controls"><select id="fish-model-select" class="settings-select"><option value="fish-audio/s2.1-pro-free">S2.1 Pro Free · 免费资格以账户为准</option><option value="fish-audio/s2.1-pro">S2.1 Pro · 付费</option><option value="fish-audio/s2-pro">S2 Pro · 付费</option><option value="fish-audio/s1">S1 · 付费旧模型</option></select></div></div>
             <div class="settings-item"><label for="fish-model-input">模型 ID</label><div class="settings-right"><input type="text" id="fish-model-input" placeholder="fish-audio/s2.1-pro-free"></div></div>
             <div class="settings-item"><label for="fish-default-voice">默认音色</label><div class="settings-right"><input type="text" id="fish-default-voice" placeholder="Fish 音色 ID / 链接，留空用 Fish 默认声音"></div></div>
-            <p class="tts-usage">聊天里没有单独设置音色时，使用这里的默认音色。<a href="https://fish.audio/app/discovery/" target="_blank" rel="noopener noreferrer">去 Fish 音色库挑选音色</a>，把音色 ID 或音色页面链接粘贴回来即可。</p>
+            <div class="settings-item"><label for="fish-global-default-switch">设为全局默认语音服务</label><label class="toggle-switch"><input type="checkbox" id="fish-global-default-switch"><span class="slider"></span></label></div>
+            <p class="tts-usage">打开并保存后，聊天里没单独选语音服务（选「跟随全局默认」）时用 Fish；单独选了的聊天用单独的。聊天里没有单独设置音色时，使用这里的默认音色。<a href="https://fish.audio/app/discovery/" target="_blank" rel="noopener noreferrer">去 Fish 音色库挑选音色</a>，把音色 ID 或音色页面链接粘贴回来即可。</p>
             <div class="tts-actions"><button type="button" class="form-button" id="fish-model-fetch">获取模型</button><button type="button" class="form-button" id="fish-connect-test">检查账户连接</button></div>
             <details><summary>接口与通话设置</summary>
                 <div class="settings-item"><label for="fish-base-url">接口地址</label><div class="settings-right"><input type="url" id="fish-base-url" placeholder="https://api.fish.audio"></div></div>
@@ -659,14 +660,14 @@
             <div class="settings-item"><label for="groq-model-select">模型</label><div class="settings-right tts-controls"><select id="groq-model-select" class="settings-select"><option value="whisper-large-v3-turbo">Whisper Large V3 Turbo · 快</option><option value="whisper-large-v3">Whisper Large V3 · 更准</option></select></div></div>
             <div class="settings-item"><label for="groq-model-input">模型 ID</label><div class="settings-right"><input type="text" id="groq-model-input" placeholder="whisper-large-v3-turbo"></div></div>
             <div class="settings-item"><label for="groq-all-chats-switch">全部聊天默认用 Groq 转文字</label><label class="toggle-switch"><input type="checkbox" id="groq-all-chats-switch"><span class="slider"></span></label></div>
-            <p class="tts-usage">打开并保存后，所有聊天（含通话）的语音都用 Groq 转文字，不用逐个聊天改；会盖过各聊天单独选的理解方式，关掉后恢复各自设置。</p>
+            <p class="tts-usage">打开并保存后，聊天里没单独选理解方式（选「自动选择」）时用 Groq 转文字，不用逐个聊天改；单独选了理解方式的聊天用单独的。</p>
             <div class="tts-actions"><button type="button" class="form-button" id="groq-connect-test">检查连接</button></div>
             <details><summary>接口设置</summary>
                 <div class="settings-item"><label for="groq-base-url">接口地址</label><div class="settings-right"><input type="url" id="groq-base-url" placeholder="https://api.groq.com/openai/v1"></div></div>
                 <p class="tts-usage">默认 Groq 官方地址，请求会自动接 /audio/transcriptions；也可填写其他 OpenAI 兼容的转写服务地址，或直接粘贴完整的转写接口地址。</p>
                 <p class="tts-usage">保存 API 设置后，在聊天详情的「角色理解方式」中选择「Groq Whisper 转文字」，你发送的语音就会用这里的 Key 转成文字；转写失败时会提示原因并保留原声发送。</p>
             </details>
-            <p class="tts-status" id="groq-api-status" role="status" aria-live="polite">打开「全部聊天默认用 Groq 转文字」并保存，所有聊天都会用 Groq 转文字。免费额度以 Groq 为准。</p>
+            <p class="tts-status" id="groq-api-status" role="status" aria-live="polite">打开「全部聊天默认用 Groq 转文字」并保存，没单独设置的聊天都会用 Groq 转文字。免费额度以 Groq 为准。</p>
             <p class="tts-usage">Key 只在当前设备保存并发送给所填接口；导出含 API 配置的备份也会包含 Key，请妥善保管。<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">获取自己的 Key</a></p>
         </div>
 
@@ -678,7 +679,8 @@
             <div class="tts-actions"><button type="button" class="form-button" id="bailian-connect-test">检查连接</button></div>
             <div class="settings-item"><label for="bailian-tts-model">语音模型</label><div class="settings-right"><input type="text" id="bailian-tts-model" placeholder="qwen-audio-3.1-tts-flash"></div></div>
             <div class="settings-item"><label for="bailian-tts-voice">语音音色</label><div class="settings-right"><input type="text" id="bailian-tts-voice" placeholder="百炼克隆音色 ID"></div></div>
-            <p class="tts-usage">语音合成复用上面的百炼 Key，国内直连不用代理。聊天语音服务选 Fish 时，Fish 合成失败会自动切到这里的百炼模型和音色；也可以在聊天详情里直接选「百炼语音」。</p>
+            <div class="settings-item"><label for="bailian-global-default-switch">设为全局默认语音服务</label><label class="toggle-switch"><input type="checkbox" id="bailian-global-default-switch"><span class="slider"></span></label></div>
+            <p class="tts-usage">打开并保存后，聊天里没单独选语音服务（选「跟随全局默认」）时用百炼语音；单独选了的聊天用单独的。语音合成复用上面的百炼 Key，国内直连不用代理。聊天语音服务选 Fish 时，Fish 合成失败会自动切到这里的百炼模型和音色；也可以在聊天详情里直接选「百炼语音」。</p>
             <details><summary>接口设置</summary>
                 <div class="settings-item"><label for="bailian-base-url">接口地址</label><div class="settings-right"><input type="url" id="bailian-base-url" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"></div></div>
                 <p class="tts-usage">默认阿里云百炼官方地址，请求会自动接 /chat/completions；也可直接粘贴完整的对话接口地址。</p>

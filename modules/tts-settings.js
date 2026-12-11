@@ -19,7 +19,11 @@
       elevenlabsApiKey: get('elevenlabs-api-key')?.value.trim() ?? state.apiConfig.elevenlabsApiKey ?? '',
       elevenlabsBaseUrl: get('elevenlabs-base-url')?.value.trim() || window.ttsProvider.defaults.elevenlabsBaseUrl,
       elevenlabsModel: get('elevenlabs-model-input')?.value.trim() || get('elevenlabs-model-select')?.value || window.ttsProvider.defaults.elevenlabsModel,
-      elevenlabsCallModel: get('elevenlabs-call-model')?.value.trim() || ''
+      elevenlabsCallModel: get('elevenlabs-call-model')?.value.trim() || '',
+      ttsDefaultProvider: get('fish-global-default-switch')?.checked ? 'fish'
+        : get('bailian-global-default-switch')?.checked ? 'bailian'
+        : (get('fish-global-default-switch') || get('bailian-global-default-switch')) ? ''
+        : state.apiConfig.ttsDefaultProvider || ''
     };
   }
   function loadApi() {
@@ -33,14 +37,17 @@
     window.fishTtsSettings?.loadApi();
     window.groqSttSettings?.loadApi();
     window.bailianOmniSettings?.loadApi();
+    if (get('fish-global-default-switch')) get('fish-global-default-switch').checked = state.apiConfig.ttsDefaultProvider === 'fish';
+    if (get('bailian-global-default-switch')) get('bailian-global-default-switch').checked = state.apiConfig.ttsDefaultProvider === 'bailian';
     bind();
   }
   function snapshotDraft() {
     if (!draft) return;
     const name = get('tts-provider-select').value;
-    draft[name + 'VoiceId'] = get('ai-voice-id-input').value.trim();
+    const effective = name || window.ttsProvider.provider({ settings: {} });
+    draft[effective + 'VoiceId'] = get('ai-voice-id-input').value.trim();
     draft.ttsSpeed = Number(get('ai-voice-speed-input').value || 1);
-    draft[name + 'TtsSpeed'] = draft.ttsSpeed;
+    draft[effective + 'TtsSpeed'] = draft.ttsSpeed;
     draft.elevenlabsModel = get('elevenlabs-role-model').value.trim();
     draft.ttsSplitLongText = get('tts-split-long-switch').checked;
     draft.ttsStreaming = get('tts-stream-switch').checked;
@@ -56,23 +63,24 @@
   }
   function renderProvider(name) {
     if (!draft) return;
+    const effective = name || window.ttsProvider.provider({ settings: {} });
     get('tts-provider-select').value = name;
-    get('ai-voice-id-input').value = draft[name + 'VoiceId'] || '';
-    get('ai-voice-id-input').placeholder = name === 'fish' ? 'Fish 音色 ID / 链接，留空用全局默认音色' : name === 'elevenlabs' ? 'ElevenLabs voice_id' : name === 'bailian' ? '百炼音色 ID，留空用 API 设置里的默认音色' : 'minimax voice_id';
-    get('ai-voice-speed-input').value = draft[name + 'TtsSpeed'] ?? 1;
-    get('elevenlabs-role-options').hidden = name !== 'elevenlabs' || activeChat?.isGroup;
-    get('ai-voice-speed-input').min = name === 'elevenlabs' ? '0.7' : '0.5';
-    get('ai-voice-speed-input').max = name === 'elevenlabs' ? '1.2' : '2.0';
-    if (get('tts-extended-playback')) get('tts-extended-playback').hidden = name === 'minimax';
-    window.fishTtsSettings?.render(name, activeChat);
-    info('tts-role-status', name === 'fish' ? '使用 API 设置里保存的 Fish Key；本聊天音色 ID 留空时，使用 API 设置里的 Fish 默认音色。Fish 合成失败时会自动切百炼语音（需已填百炼 Key）。' : name === 'elevenlabs' ? '使用 API 设置里保存的 ElevenLabs Key。Fish 官方兼容地址会自动转为可跨域的合成请求，支持稳定度与语速，其余 ElevenLabs 声音参数不生效。' : name === 'bailian' ? '使用 API 设置里保存的百炼 Key（与百炼音频理解同一把），国内直连不用代理；音色 ID 留空时用 API 设置里的百炼默认音色。' : '使用原有 MiniMax 配置。');
+    get('ai-voice-id-input').value = draft[effective + 'VoiceId'] || '';
+    get('ai-voice-id-input').placeholder = effective === 'fish' ? 'Fish 音色 ID / 链接，留空用全局默认音色' : effective === 'elevenlabs' ? 'ElevenLabs voice_id' : effective === 'bailian' ? '百炼音色 ID，留空用 API 设置里的默认音色' : 'minimax voice_id';
+    get('ai-voice-speed-input').value = draft[effective + 'TtsSpeed'] ?? 1;
+    get('elevenlabs-role-options').hidden = effective !== 'elevenlabs' || activeChat?.isGroup;
+    get('ai-voice-speed-input').min = effective === 'elevenlabs' ? '0.7' : '0.5';
+    get('ai-voice-speed-input').max = effective === 'elevenlabs' ? '1.2' : '2.0';
+    if (get('tts-extended-playback')) get('tts-extended-playback').hidden = effective === 'minimax';
+    window.fishTtsSettings?.render(effective, activeChat);
+    info('tts-role-status', !name ? `跟随全局默认语音服务（当前：${{ fish: 'Fish Audio', bailian: '百炼语音', elevenlabs: 'ElevenLabs', minimax: 'MiniMax' }[effective]}，在 API 设置里改）；音色 ID 留空时用该服务的全局默认音色。` : name === 'fish' ? '使用 API 设置里保存的 Fish Key；本聊天音色 ID 留空时，使用 API 设置里的 Fish 默认音色。Fish 合成失败时会自动切百炼语音（需已填百炼 Key）。' : name === 'elevenlabs' ? '使用 API 设置里保存的 ElevenLabs Key。Fish 官方兼容地址会自动转为可跨域的合成请求，支持稳定度与语速，其余 ElevenLabs 声音参数不生效。' : name === 'bailian' ? '使用 API 设置里保存的百炼 Key（与百炼音频理解同一把），国内直连不用代理；音色 ID 留空时用 API 设置里的百炼默认音色。' : '使用原有 MiniMax 配置。');
   }
   function loadChat(chat) {
     stopPreview();
     voiceController?.abort(); voiceGeneration++;
     activeChat = chat;
     draft = { ...chat.settings, elevenlabsVoiceSettings: { ...(chat.settings.elevenlabsVoiceSettings || {}) } };
-    draft.ttsProvider = window.ttsProvider.provider(chat);
+    draft.ttsProvider = ['minimax', 'elevenlabs', 'fish', 'bailian'].includes(chat.settings.ttsProvider) ? chat.settings.ttsProvider : '';
     draft.minimaxTtsSpeed = chat.settings.minimaxTtsSpeed ?? (draft.ttsProvider === 'minimax' ? chat.settings.ttsSpeed ?? 1 : 1);
     draft.elevenlabsTtsSpeed = chat.settings.elevenlabsTtsSpeed ?? (draft.ttsProvider === 'elevenlabs' ? chat.settings.ttsSpeed ?? 1 : 1);
     draft.fishTtsSpeed = chat.settings.fishTtsSpeed ?? (draft.ttsProvider === 'fish' ? chat.settings.ttsSpeed ?? 1 : 1);
@@ -90,7 +98,7 @@
     get('elevenlabs-speaker-boost').value = draft.elevenlabsVoiceSettings.use_speaker_boost == null ? '' : String(draft.elevenlabsVoiceSettings.use_speaker_boost);
     get('elevenlabs-voice-search').value = '';
     voiceRows = []; nextPage = ''; renderVoices(); renderLibrary();
-    renderProvider(window.ttsProvider.provider(chat));
+    renderProvider(draft.ttsProvider);
     bind();
   }
   function saveChat(chat) {
@@ -203,12 +211,19 @@
     await db.apiConfig.put(next); state.apiConfig = next; renderLibrary();
   }
   function bind() {
+    for (const [id, other] of [['fish-global-default-switch', 'bailian-global-default-switch'], ['bailian-global-default-switch', 'fish-global-default-switch']]) {
+      const node = get(id);
+      if (node && !node.dataset.ttsBound) {
+        node.dataset.ttsBound = '1';
+        node.addEventListener('change', () => { if (node.checked && get(other)) get(other).checked = false; });
+      }
+    }
     const select = get('tts-provider-select');
     if (select && !select.dataset.ttsBound) {
       select.dataset.ttsBound = '1';
       select.addEventListener('change', () => {
         const next = select.value;
-        select.value = draft?.ttsProvider || 'minimax';
+        select.value = draft?.ttsProvider || '';
         try { snapshotDraft(); }
         catch (error) { info('tts-role-status', error.message); return; }
         if (draft) draft.ttsProvider = next; stopPreview(); renderProvider(next);

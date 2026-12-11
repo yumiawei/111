@@ -60,7 +60,7 @@
       // ===== 高级功能 =====
       enableTts: chat.settings.enableTts !== false,
       minimaxVoiceId: chat.settings.minimaxVoiceId || '',
-      ttsProvider: chat.settings.ttsProvider || 'minimax',
+      ttsProvider: chat.settings.ttsProvider || '',
       elevenlabsVoiceId: chat.settings.elevenlabsVoiceId || '',
       elevenlabsModel: chat.settings.elevenlabsModel || '',
       elevenlabsVoiceSettings: { ...(chat.settings.elevenlabsVoiceSettings || {}) },

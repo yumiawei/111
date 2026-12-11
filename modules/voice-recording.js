@@ -22,14 +22,18 @@
   }
 
   function getUnderstandingMode(chat, forCall) {
-    // 全局开关打开时所有聊天（含通话）都用 Groq 转文字，盖过各聊天单独设置；关掉恢复各自设置。
+    // 全局默认 + 个人优先：聊天单独选了理解方式就用单独的；
+    // 没选（自动选择/未设置）时，全局开关打开则用 Groq 转文字。
+    const explicit = mode => mode && mode !== 'auto' && mode !== 'same' ? mode : '';
+    if (forCall) {
+      const callMode = explicit(chat?.settings?.voiceCallUnderstandingMode);
+      if (callMode) return callMode;
+    }
+    const chatMode = explicit(chat?.settings?.voiceUnderstandingMode);
+    if (chatMode) return chatMode;
     if (window.state?.apiConfig?.groqSttAllChats === true) return 'groq';
     if (!chat?.settings) return 'none';
-    if (forCall) {
-      const callMode = chat.settings.voiceCallUnderstandingMode || 'same';
-      if (callMode !== 'same') return callMode;
-    }
-    return chat.settings.voiceUnderstandingMode || 'auto';
+    return 'auto';
   }
 
   function resolveAutomaticMode(chat) {

@@ -5,7 +5,7 @@
     ...window.fishTts?.defaults,
     elevenlabsApiKey: '', elevenlabsBaseUrl: 'https://api.elevenlabs.io',
     elevenlabsModel: 'eleven_multilingual_v2', elevenlabsCallModel: '',
-    elevenlabsVoiceLibrary: [], elevenlabsSoundPresets: []
+    elevenlabsVoiceLibrary: [], elevenlabsSoundPresets: [], ttsDefaultProvider: ''
   };
   const jobs = new Map();
   const models = new Map();
@@ -29,11 +29,18 @@
     'es-MX': 'es-ES', 'pt-PT': 'pt-BR'
   };
   const abortError = () => new DOMException('语音请求已取消', 'AbortError');
-  function provider(chat) { return ['elevenlabs', 'fish', 'bailian'].includes(chat?.settings?.ttsProvider) ? chat.settings.ttsProvider : 'minimax'; }
-  function voiceId(chat, fallback = '') {
-    if (provider(chat) === 'fish') return window.fishTts.voiceId(chat?.settings?.fishVoiceId || state.apiConfig?.fishDefaultVoiceId);
-    if (provider(chat) === 'bailian') return chat?.settings?.bailianVoiceId || fallback || state.apiConfig?.bailianTtsVoice || window.bailianOmni?.defaults.bailianTtsVoice || '';
-    return provider(chat) === 'elevenlabs' ? (chat?.settings?.elevenlabsVoiceId || '')
+  const providerNames = ['minimax', 'elevenlabs', 'fish', 'bailian'];
+  // 全局默认 + 个人优先：聊天单独选了语音服务用单独的，没选（跟随全局/未设置）用 API 设置的全局默认。
+  function provider(chat, api) {
+    if (providerNames.includes(chat?.settings?.ttsProvider)) return chat.settings.ttsProvider;
+    const globalDefault = (api || state.apiConfig)?.ttsDefaultProvider;
+    return providerNames.includes(globalDefault) ? globalDefault : 'minimax';
+  }
+  function voiceId(chat, fallback = '', api) {
+    const name = provider(chat, api);
+    if (name === 'fish') return window.fishTts.voiceId(chat?.settings?.fishVoiceId || (api || state.apiConfig)?.fishDefaultVoiceId);
+    if (name === 'bailian') return chat?.settings?.bailianVoiceId || fallback || (api || state.apiConfig)?.bailianTtsVoice || window.bailianOmni?.defaults.bailianTtsVoice || '';
+    return name === 'elevenlabs' ? (chat?.settings?.elevenlabsVoiceId || '')
       : (fallback || chat?.settings?.minimaxVoiceId || '');
   }
   function apiFields(config = {}) {
@@ -72,9 +79,9 @@
   }
   function resolve(chat, options = {}) {
     const settings = chat?.settings || {}, api = options.apiConfig || state.apiConfig;
-    const name = provider(chat);
+    const name = provider(chat, api);
     const config = {
-      provider: name, voiceId: voiceId(chat, options.voiceId), language: options.language ?? language(chat),
+      provider: name, voiceId: voiceId(chat, options.voiceId, api), language: options.language ?? language(chat),
       context: options.context || 'chat', splitLongText: settings.ttsSplitLongText === true,
       streaming: settings.ttsStreaming === true,
       speed: Number(settings[name + 'TtsSpeed'] ?? settings.ttsSpeed ?? 1)

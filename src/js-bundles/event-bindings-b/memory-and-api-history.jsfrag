@@ -223,7 +223,7 @@ window.initEventBindingsB = function(state, db) {
               // 语音通话
               enableTts: chat.settings.enableTts,
               minimaxVoiceId: chat.settings.minimaxVoiceId,
-               ttsProvider: chat.settings.ttsProvider || 'minimax',
+               ttsProvider: chat.settings.ttsProvider || '',
                elevenlabsVoiceId: chat.settings.elevenlabsVoiceId || '',
                elevenlabsModel: chat.settings.elevenlabsModel || '',
                elevenlabsVoiceSettings: { ...(chat.settings.elevenlabsVoiceSettings || {}) },
@@ -348,8 +348,8 @@ window.initEventBindingsB = function(state, db) {
       const presetName = state.presets?.find(preset => preset.id === presetId)?.name;
       const worldBooks = Array.isArray(settings.linkedWorldBookIds) ? settings.linkedWorldBookIds.map(id =>
         state.worldBooks?.find(book => book.id === id)?.name || id).join('、') : '';
-      const voiceProvider = { minimax: 'MiniMax', elevenlabs: 'ElevenLabs', fish: 'Fish Audio', bailian: '百炼语音' }[settings.ttsProvider] || settings.ttsProvider;
-      const voiceId = { minimax: settings.minimaxVoiceId, elevenlabs: settings.elevenlabsVoiceId, fish: settings.fishVoiceId, bailian: settings.bailianVoiceId }[settings.ttsProvider || 'minimax'];
+      const voiceProvider = { minimax: 'MiniMax', elevenlabs: 'ElevenLabs', fish: 'Fish Audio', bailian: '百炼语音' }[settings.ttsProvider] || (settings.ttsProvider ? settings.ttsProvider : '跟随全局默认');
+      const voiceId = { minimax: settings.minimaxVoiceId, elevenlabs: settings.elevenlabsVoiceId, fish: settings.fishVoiceId, bailian: settings.bailianVoiceId }[window.ttsProvider?.provider({ settings }) || 'minimax'];
       renderArchiveFields(archivePreviewSettings, [
         ['我的昵称', settings.myNickname],
         ['我的人设', settings.myPersona],
