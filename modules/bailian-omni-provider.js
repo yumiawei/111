@@ -4,7 +4,9 @@
   'use strict';
   const defaults = {
     bailianApiKey: '', bailianBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    bailianOmniModel: 'qwen3.8-omni-flash'
+    bailianOmniModel: 'qwen3.8-omni-flash',
+    bailianTtsModel: 'qwen-audio-3.1-tts-flash',
+    bailianTtsVoice: 'qwen-audio-3.1-tts-flash-muanold-9a7e18fcdb7f48b6a0a4d8b05a5e65a9'
   };
   const PROMPT = '请直接理解这段用户语音。先忠实转写用户说出的内容；然后仅在能判断时，用简短括号补充说明语气、情绪或状态（例如开心、撒娇、疲惫、哽咽，或者是在唱歌而不是说话）。不要回答用户，不要添加多余解释。';
   function endpoint(value, path) {
@@ -116,5 +118,50 @@
     if (!response.ok) throw new Error(`连接失败：${await errorDetail(response)}`);
     return true;
   }
-  window.bailianOmni = { defaults, endpoint, understand, check };
+  // Bailian TTS (Qwen-Audio-TTS HTTP API). Domestic endpoint, no proxy needed;
+  // also serves as the automatic fallback when Fish synthesis fails.
+  async function synthesize(api, text, signal, options = {}) {
+    const config = api || {};
+    const apiKey = resolveKey(config);
+    if (!apiKey) throw new Error('尚未填写百炼 API Key，请到 设置 → API 设置 →「百炼音频理解」里填写');
+    const body = {
+      model: options.model || config.bailianTtsModel || defaults.bailianTtsModel,
+      input: {
+        text,
+        voice: options.voice || config.bailianTtsVoice || defaults.bailianTtsVoice,
+        format: 'mp3',
+        sample_rate: 24000
+      }
+    };
+    if (Number.isFinite(options.speed) && options.speed !== 1) body.input.rate = options.speed;
+    let response;
+    try {
+      response = await fetch('https://dashscope.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal
+      });
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      throw new Error(`百炼语音连接失败：${error.message || '网络不可用'}`);
+    }
+    if (!response.ok) throw new Error(`百炼语音失败：${await errorDetail(response)}`);
+    const data = await response.json().catch(() => null);
+    const audio = data?.output?.audio;
+    if (audio?.data) {
+      const binary = atob(audio.data);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return new Blob([bytes], { type: 'audio/mpeg' });
+    }
+    if (!audio?.url) throw new Error('百炼语音未返回音频');
+    // Result URLs come back as http://; upgrade to avoid mixed-content blocking.
+    const audioResponse = await fetch(String(audio.url).replace(/^http:\/\//, 'https://'), { signal });
+    if (!audioResponse.ok) throw new Error(`百炼语音音频下载失败（${audioResponse.status}）`);
+    const blob = await audioResponse.blob();
+    if (!blob.size) throw new Error('百炼语音返回了空音频');
+    return blob.type ? blob : new Blob([blob], { type: 'audio/mpeg' });
+  }
+  window.bailianOmni = { defaults, endpoint, understand, check, synthesize };
 })();

@@ -668,12 +668,15 @@
             <p class="tts-usage">Key 只在当前设备保存并发送给所填接口；导出含 API 配置的备份也会包含 Key，请妥善保管。<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">获取自己的 Key</a></p>
         </div>
 
-        <div class="settings-header" data-api-category="service">百炼音频理解</div>
+        <div class="settings-header" data-api-category="service">百炼音频理解 / 语音合成</div>
         <div class="settings-section tts-settings" id="bailian-api-settings">
             <div class="settings-item"><label for="bailian-api-key">API Key</label><div class="settings-right"><input type="password" id="bailian-api-key" placeholder="你自己的百炼 Key" autocomplete="off"></div></div>
             <div class="tts-actions tts-key-actions"><button type="button" class="form-button" id="bailian-key-show">显示</button><button type="button" class="form-button" id="bailian-key-clear">清空</button></div>
             <div class="settings-item"><label for="bailian-model-input">模型 ID</label><div class="settings-right"><input type="text" id="bailian-model-input" placeholder="qwen3.8-omni-flash"></div></div>
             <div class="tts-actions"><button type="button" class="form-button" id="bailian-connect-test">检查连接</button></div>
+            <div class="settings-item"><label for="bailian-tts-model">语音模型</label><div class="settings-right"><input type="text" id="bailian-tts-model" placeholder="qwen-audio-3.1-tts-flash"></div></div>
+            <div class="settings-item"><label for="bailian-tts-voice">语音音色</label><div class="settings-right"><input type="text" id="bailian-tts-voice" placeholder="百炼克隆音色 ID"></div></div>
+            <p class="tts-usage">语音合成复用上面的百炼 Key，国内直连不用代理。聊天语音服务选 Fish 时，Fish 合成失败会自动切到这里的百炼模型和音色；也可以在聊天详情里直接选「百炼语音」。</p>
             <details><summary>接口设置</summary>
                 <div class="settings-item"><label for="bailian-base-url">接口地址</label><div class="settings-right"><input type="url" id="bailian-base-url" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"></div></div>
                 <p class="tts-usage">默认阿里云百炼官方地址，请求会自动接 /chat/completions；也可直接粘贴完整的对话接口地址。</p>

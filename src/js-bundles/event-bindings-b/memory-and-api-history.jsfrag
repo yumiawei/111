@@ -228,6 +228,7 @@ window.initEventBindingsB = function(state, db) {
                elevenlabsModel: chat.settings.elevenlabsModel || '',
                elevenlabsVoiceSettings: { ...(chat.settings.elevenlabsVoiceSettings || {}) },
                fishVoiceId: chat.settings.fishVoiceId || '',
+      bailianVoiceId: chat.settings.bailianVoiceId || '',
                fishModel: chat.settings.fishModel || '',
                fishVoiceSettings: JSON.parse(JSON.stringify(chat.settings.fishVoiceSettings || {})),
                fishTtsSpeed: chat.settings.fishTtsSpeed ?? (window.ttsProvider.provider(chat) === 'fish' ? chat.settings.ttsSpeed ?? 1 : 1),
@@ -236,6 +237,7 @@ window.initEventBindingsB = function(state, db) {
                ttsSpeed: chat.settings.ttsSpeed ?? 1,
                minimaxTtsSpeed: chat.settings.minimaxTtsSpeed ?? (window.ttsProvider.provider(chat) === 'minimax' ? chat.settings.ttsSpeed ?? 1 : 1),
                elevenlabsTtsSpeed: chat.settings.elevenlabsTtsSpeed ?? (window.ttsProvider.provider(chat) === 'elevenlabs' ? chat.settings.ttsSpeed ?? 1 : 1),
+               bailianTtsSpeed: chat.settings.bailianTtsSpeed ?? (window.ttsProvider.provider(chat) === 'bailian' ? chat.settings.ttsSpeed ?? 1 : 1),
                ttsStreaming: chat.settings.ttsStreaming === true,
                ttsSplitLongText: chat.settings.ttsSplitLongText === true,
                ttsSaveAudio: chat.settings.ttsSaveAudio === true,
@@ -346,8 +348,8 @@ window.initEventBindingsB = function(state, db) {
       const presetName = state.presets?.find(preset => preset.id === presetId)?.name;
       const worldBooks = Array.isArray(settings.linkedWorldBookIds) ? settings.linkedWorldBookIds.map(id =>
         state.worldBooks?.find(book => book.id === id)?.name || id).join('、') : '';
-      const voiceProvider = { minimax: 'MiniMax', elevenlabs: 'ElevenLabs', fish: 'Fish Audio' }[settings.ttsProvider] || settings.ttsProvider;
-      const voiceId = { minimax: settings.minimaxVoiceId, elevenlabs: settings.elevenlabsVoiceId, fish: settings.fishVoiceId }[settings.ttsProvider || 'minimax'];
+      const voiceProvider = { minimax: 'MiniMax', elevenlabs: 'ElevenLabs', fish: 'Fish Audio', bailian: '百炼语音' }[settings.ttsProvider] || settings.ttsProvider;
+      const voiceId = { minimax: settings.minimaxVoiceId, elevenlabs: settings.elevenlabsVoiceId, fish: settings.fishVoiceId, bailian: settings.bailianVoiceId }[settings.ttsProvider || 'minimax'];
       renderArchiveFields(archivePreviewSettings, [
         ['我的昵称', settings.myNickname],
         ['我的人设', settings.myPersona],
@@ -568,7 +570,7 @@ window.initEventBindingsB = function(state, db) {
         if (savedSettings.longTermMemoryLimit !== undefined) chat.settings.longTermMemoryLimit = savedSettings.longTermMemoryLimit;
         chat.settings.enableTts = savedSettings.enableTts;
         chat.settings.minimaxVoiceId = savedSettings.minimaxVoiceId;
-        for (const key of ['fishVoiceId', 'fishModel', 'fishVoiceSettings', 'fishTtsSpeed', 'voiceUnderstandingMode', 'voiceCallUnderstandingMode', 'ttsProvider', 'elevenlabsVoiceId', 'elevenlabsModel', 'elevenlabsVoiceSettings', 'ttsSpeed', 'minimaxTtsSpeed', 'elevenlabsTtsSpeed', 'ttsSplitLongText', 'ttsStreaming', 'ttsSaveAudio']) {
+        for (const key of ['fishVoiceId', 'fishModel', 'fishVoiceSettings', 'fishTtsSpeed', 'voiceUnderstandingMode', 'voiceCallUnderstandingMode', 'ttsProvider', 'elevenlabsVoiceId', 'elevenlabsModel', 'elevenlabsVoiceSettings', 'ttsSpeed', 'minimaxTtsSpeed', 'elevenlabsTtsSpeed', 'bailianVoiceId', 'bailianTtsSpeed', 'ttsSplitLongText', 'ttsStreaming', 'ttsSaveAudio']) {
           if (Object.prototype.hasOwnProperty.call(savedSettings, key)) chat.settings[key] = savedSettings[key] && typeof savedSettings[key] === 'object' ? JSON.parse(JSON.stringify(savedSettings[key])) : savedSettings[key];
         }
 

@@ -736,7 +736,7 @@
       minimaxModel: preset.minimaxModel,
       // 预设里存了 Groq/百炼配置就用预设的；旧预设没有这些字段时保留当前值。
       ...Object.fromEntries(['groqApiKey', 'groqBaseUrl', 'groqTranscriptionModel',
-        'bailianApiKey', 'bailianBaseUrl', 'bailianOmniModel']
+        'bailianApiKey', 'bailianBaseUrl', 'bailianOmniModel', 'bailianTtsModel', 'bailianTtsVoice']
         .filter(key => preset[key] !== undefined).map(key => [key, preset[key]]))
     };
     
@@ -781,6 +781,8 @@
       bailianApiKey: state.apiConfig.bailianApiKey || '',
       bailianBaseUrl: state.apiConfig.bailianBaseUrl || '',
       bailianOmniModel: state.apiConfig.bailianOmniModel || '',
+      bailianTtsModel: state.apiConfig.bailianTtsModel || '',
+      bailianTtsVoice: state.apiConfig.bailianTtsVoice || '',
       minimaxGroupId: state.apiConfig.minimaxGroupId || '',
       minimaxApiKey: state.apiConfig.minimaxApiKey || '',
       minimaxModel: state.apiConfig.minimaxModel || 'speech-01'

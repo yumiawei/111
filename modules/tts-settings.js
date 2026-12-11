@@ -58,14 +58,14 @@
     if (!draft) return;
     get('tts-provider-select').value = name;
     get('ai-voice-id-input').value = draft[name + 'VoiceId'] || '';
-    get('ai-voice-id-input').placeholder = name === 'fish' ? 'Fish 音色 ID / 链接，留空用全局默认音色' : name === 'elevenlabs' ? 'ElevenLabs voice_id' : 'minimax voice_id';
+    get('ai-voice-id-input').placeholder = name === 'fish' ? 'Fish 音色 ID / 链接，留空用全局默认音色' : name === 'elevenlabs' ? 'ElevenLabs voice_id' : name === 'bailian' ? '百炼音色 ID，留空用 API 设置里的默认音色' : 'minimax voice_id';
     get('ai-voice-speed-input').value = draft[name + 'TtsSpeed'] ?? 1;
     get('elevenlabs-role-options').hidden = name !== 'elevenlabs' || activeChat?.isGroup;
     get('ai-voice-speed-input').min = name === 'elevenlabs' ? '0.7' : '0.5';
     get('ai-voice-speed-input').max = name === 'elevenlabs' ? '1.2' : '2.0';
     if (get('tts-extended-playback')) get('tts-extended-playback').hidden = name === 'minimax';
     window.fishTtsSettings?.render(name, activeChat);
-    info('tts-role-status', name === 'fish' ? '使用 API 设置里保存的 Fish Key；本聊天音色 ID 留空时，使用 API 设置里的 Fish 默认音色。' : name === 'elevenlabs' ? '使用 API 设置里保存的 ElevenLabs Key。Fish 官方兼容地址会自动转为可跨域的合成请求，支持稳定度与语速，其余 ElevenLabs 声音参数不生效。' : '使用原有 MiniMax 配置。');
+    info('tts-role-status', name === 'fish' ? '使用 API 设置里保存的 Fish Key；本聊天音色 ID 留空时，使用 API 设置里的 Fish 默认音色。Fish 合成失败时会自动切百炼语音（需已填百炼 Key）。' : name === 'elevenlabs' ? '使用 API 设置里保存的 ElevenLabs Key。Fish 官方兼容地址会自动转为可跨域的合成请求，支持稳定度与语速，其余 ElevenLabs 声音参数不生效。' : name === 'bailian' ? '使用 API 设置里保存的百炼 Key（与百炼音频理解同一把），国内直连不用代理；音色 ID 留空时用 API 设置里的百炼默认音色。' : '使用原有 MiniMax 配置。');
   }
   function loadChat(chat) {
     stopPreview();
@@ -76,6 +76,7 @@
     draft.minimaxTtsSpeed = chat.settings.minimaxTtsSpeed ?? (draft.ttsProvider === 'minimax' ? chat.settings.ttsSpeed ?? 1 : 1);
     draft.elevenlabsTtsSpeed = chat.settings.elevenlabsTtsSpeed ?? (draft.ttsProvider === 'elevenlabs' ? chat.settings.ttsSpeed ?? 1 : 1);
     draft.fishTtsSpeed = chat.settings.fishTtsSpeed ?? (draft.ttsProvider === 'fish' ? chat.settings.ttsSpeed ?? 1 : 1);
+    draft.bailianTtsSpeed = chat.settings.bailianTtsSpeed ?? (draft.ttsProvider === 'bailian' ? chat.settings.ttsSpeed ?? 1 : 1);
     draft.fishVoiceSettings = JSON.parse(JSON.stringify(chat.settings.fishVoiceSettings || {}));
     window.fishTtsSettings?.loadChat(draft);
     get('tts-provider-group').hidden = chat.isGroup;
@@ -103,6 +104,7 @@
       ttsSpeed: draft.ttsSpeed, ttsSplitLongText: draft.ttsSplitLongText, ttsStreaming: draft.ttsStreaming, ttsSaveAudio: draft.ttsSaveAudio,
       minimaxTtsSpeed: draft.minimaxTtsSpeed, elevenlabsTtsSpeed: draft.elevenlabsTtsSpeed,
       fishVoiceId: draft.fishVoiceId || '', fishModel: draft.fishModel || '', fishTtsSpeed: draft.fishTtsSpeed,
+      bailianVoiceId: draft.bailianVoiceId || '', bailianTtsSpeed: draft.bailianTtsSpeed,
       fishVoiceSettings: JSON.parse(JSON.stringify(draft.fishVoiceSettings || {}))
     });
     stopPreview();

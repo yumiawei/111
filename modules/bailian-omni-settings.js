@@ -3,7 +3,7 @@
   'use strict';
   const get = id => document.getElementById(id);
   const say = (id, value) => { if (get(id)) get(id).textContent = value; };
-  const apiKeys = { 'bailian-api-key': 'bailianApiKey', 'bailian-base-url': 'bailianBaseUrl', 'bailian-model-input': 'bailianOmniModel' };
+  const apiKeys = { 'bailian-api-key': 'bailianApiKey', 'bailian-base-url': 'bailianBaseUrl', 'bailian-model-input': 'bailianOmniModel', 'bailian-tts-model': 'bailianTtsModel', 'bailian-tts-voice': 'bailianTtsVoice' };
   function readApi() {
     return Object.fromEntries(Object.entries(apiKeys)
       .map(([id, key]) => [key, get(id)?.value.trim() ?? state.apiConfig[key] ?? window.bailianOmni.defaults[key]])

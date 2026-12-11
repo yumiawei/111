@@ -29,9 +29,10 @@
     'es-MX': 'es-ES', 'pt-PT': 'pt-BR'
   };
   const abortError = () => new DOMException('语音请求已取消', 'AbortError');
-  function provider(chat) { return ['elevenlabs', 'fish'].includes(chat?.settings?.ttsProvider) ? chat.settings.ttsProvider : 'minimax'; }
+  function provider(chat) { return ['elevenlabs', 'fish', 'bailian'].includes(chat?.settings?.ttsProvider) ? chat.settings.ttsProvider : 'minimax'; }
   function voiceId(chat, fallback = '') {
     if (provider(chat) === 'fish') return window.fishTts.voiceId(chat?.settings?.fishVoiceId || state.apiConfig?.fishDefaultVoiceId);
+    if (provider(chat) === 'bailian') return chat?.settings?.bailianVoiceId || fallback || state.apiConfig?.bailianTtsVoice || window.bailianOmni?.defaults.bailianTtsVoice || '';
     return provider(chat) === 'elevenlabs' ? (chat?.settings?.elevenlabsVoiceId || '')
       : (fallback || chat?.settings?.minimaxVoiceId || '');
   }
@@ -80,6 +81,12 @@
     };
     if (name === 'fish' || (name === 'elevenlabs' && window.fishTts?.isElevenCompatibility(api.elevenlabsBaseUrl))) {
       Object.assign(config, window.fishTts.resolve(settings, api, config.context, name === 'elevenlabs'), { provider: 'fish' });
+    } else if (name === 'bailian') {
+      Object.assign(config, {
+        baseUrl: 'https://dashscope.aliyuncs.com', apiKey: api.bailianApiKey || '',
+        model: api.bailianTtsModel || window.bailianOmni?.defaults.bailianTtsModel || 'qwen-audio-3.1-tts-flash',
+        voiceId: settings.bailianVoiceId || api.bailianTtsVoice || window.bailianOmni?.defaults.bailianTtsVoice || ''
+      });
     } else if (name === 'elevenlabs') {
       Object.assign(config, {
         baseUrl: api.elevenlabsBaseUrl || defaults.elevenlabsBaseUrl, apiKey: api.elevenlabsApiKey || '',
@@ -93,11 +100,22 @@
       });
     }
     config.accountId = account(config);
+    // Fish failures automatically fall back to Bailian TTS (domestic, no proxy)
+    // when a Bailian Key is configured; same key as Bailian audio understanding.
+    if (config.provider === 'fish' && api.bailianApiKey) {
+      config.bailianFallback = {
+        provider: 'bailian', baseUrl: 'https://dashscope.aliyuncs.com', apiKey: api.bailianApiKey,
+        model: api.bailianTtsModel || window.bailianOmni?.defaults.bailianTtsModel || 'qwen-audio-3.1-tts-flash',
+        voiceId: settings.bailianVoiceId || api.bailianTtsVoice || window.bailianOmni?.defaults.bailianTtsVoice || '',
+        language: config.language, context: config.context, speed: config.speed
+      };
+      config.bailianFallback.accountId = account(config.bailianFallback);
+    }
     return config;
   }
   function validate(config) {
     if (!config.apiKey || (config.provider === 'minimax' && !config.groupId)) {
-      throw new Error(`请先在 API 设置中配置 ${config.provider === 'fish' ? 'Fish' : config.provider === 'elevenlabs' ? 'ElevenLabs' : 'MiniMax'} 语音服务`);
+      throw new Error(`请先在 API 设置中配置 ${config.provider === 'fish' ? 'Fish' : config.provider === 'elevenlabs' ? 'ElevenLabs' : config.provider === 'bailian' ? '百炼' : 'MiniMax'} 语音服务`);
     }
     if (!config.voiceId && config.provider !== 'fish') throw new Error('请先在角色设置中填写或选择语音 ID');
     baseUrl(config.baseUrl);
@@ -211,6 +229,16 @@
         audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 } };
       if (config.context !== 'call') body.language_boost = boosts[config.language] || 'auto';
     }
+    if (config.provider === 'bailian') {
+      usage.requests++; usage.characters += Array.from(text).length; notifyUsage();
+      if (!window.bailianOmni?.synthesize) throw new Error('百炼语音模块尚未加载，请刷新页面');
+      const blob = await window.bailianOmni.synthesize(
+        { bailianApiKey: config.apiKey, bailianTtsModel: config.model, bailianTtsVoice: config.voiceId },
+        text, signal, { speed: config.speed });
+      if (!blob.size) throw new Error('百炼语音返回了空音频');
+      if (signal?.aborted) throw abortError();
+      return blob;
+    }
     usage.requests++; usage.characters += Array.from(text).length; notifyUsage();
     let response;
     try { response = await fetch(url.href, { method: 'POST', headers, body: JSON.stringify(body), signal,
@@ -276,10 +304,17 @@
         let timedOut = false;
         const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 60000);
         try {
-          const blob = await requestAudio(config, text, controller.signal, chunk => {
-            job.chunks.push(chunk);
-            for (const listener of job.listeners) { try { listener(chunk); } catch (_) { } }
-          });
+          let blob;
+          try {
+            blob = await requestAudio(config, text, controller.signal, chunk => {
+              job.chunks.push(chunk);
+              for (const listener of job.listeners) { try { listener(chunk); } catch (_) { } }
+            });
+          } catch (error) {
+            if (!config.bailianFallback || error.name === 'AbortError' || controller.signal.aborted) throw error;
+            // Fish failed (network/HTTP): retry once with Bailian TTS.
+            blob = await requestAudio(config.bailianFallback, text, controller.signal);
+          }
           state.ttsCache.set(key, { blob, type: blob.type }); trimCache();
           return blob;
         } catch (error) {
