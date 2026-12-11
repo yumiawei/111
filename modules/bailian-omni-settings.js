@@ -10,7 +10,7 @@
       .map(([key, value]) => [key, value || (key === 'bailianApiKey' ? '' : window.bailianOmni.defaults[key])]));
   }
   const currentApi = () => ({ ...state.apiConfig, ...readApi() });
-  const storedApi = () => ({ ...window.bailianOmni.defaults, ...state.apiConfig });
+  const storedApi = () => { const api = { ...window.bailianOmni.defaults, ...state.apiConfig }; if (api.bailianOmniModel === 'qwen3.5-omni-flash') api.bailianOmniModel = window.bailianOmni.defaults.bailianOmniModel; return api; };
   function loadApi() {
     const api = storedApi();
     for (const [id, key] of Object.entries(apiKeys)) if (get(id)) get(id).value = api[key];

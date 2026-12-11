@@ -4,7 +4,7 @@
   'use strict';
   const defaults = {
     bailianApiKey: '', bailianBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    bailianOmniModel: 'qwen3.5-omni-flash'
+    bailianOmniModel: 'qwen3.8-omni-flash'
   };
   const PROMPT = '请直接理解这段用户语音。先忠实转写用户说出的内容；然后仅在能判断时，用简短括号补充说明语气、情绪或状态（例如开心、撒娇、疲惫、哽咽，或者是在唱歌而不是说话）。不要回答用户，不要添加多余解释。';
   function endpoint(value, path) {
@@ -73,7 +73,8 @@
       throw new Error(`${error.message || '录音读取失败'}，原声仍然保留`);
     }
     const body = {
-      model: config.bailianOmniModel || defaults.bailianOmniModel,
+      // qwen3.5-omni-flash was the old default and has no free quota; migrate saved configs to the free model.
+      model: (!config.bailianOmniModel || config.bailianOmniModel === 'qwen3.5-omni-flash') ? defaults.bailianOmniModel : config.bailianOmniModel,
       modalities: ['text'],
       stream: false,
       messages: [{
