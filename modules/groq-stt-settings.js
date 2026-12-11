@@ -5,9 +5,10 @@
   const say = (id, value) => { if (get(id)) get(id).textContent = value; };
   const apiKeys = { 'groq-api-key': 'groqApiKey', 'groq-base-url': 'groqBaseUrl', 'groq-model-input': 'groqTranscriptionModel' };
   function readApi() {
-    return Object.fromEntries(Object.entries(apiKeys)
+    return { groqSttAllChats: get('groq-all-chats-switch')?.checked ?? (state.apiConfig.groqSttAllChats === true),
+      ...Object.fromEntries(Object.entries(apiKeys)
       .map(([id, key]) => [key, get(id)?.value.trim() ?? state.apiConfig[key] ?? window.groqStt.defaults[key]])
-      .map(([key, value]) => [key, value || (key === 'groqApiKey' ? '' : window.groqStt.defaults[key])]));
+      .map(([key, value]) => [key, value || (key === 'groqApiKey' ? '' : window.groqStt.defaults[key])])) };
   }
   const currentApi = () => ({ ...state.apiConfig, ...readApi() });
   const storedApi = () => ({ ...window.groqStt.defaults, ...state.apiConfig });
@@ -15,6 +16,7 @@
     const api = storedApi();
     for (const [id, key] of Object.entries(apiKeys)) if (get(id)) get(id).value = api[key];
     if (get('groq-model-select')) get('groq-model-select').value = api.groqTranscriptionModel;
+    if (get('groq-all-chats-switch')) get('groq-all-chats-switch').checked = api.groqSttAllChats === true;
     bind();
   }
   function action(id, status, run) {
@@ -35,7 +37,7 @@
     change('groq-model-select', () => { get('groq-model-input').value = get('groq-model-select').value; });
     action('groq-connect-test', 'groq-api-status', async () => {
       await window.groqStt.check(currentApi());
-      say('groq-api-status', '连接成功，Groq Key 可用。保存 API 设置后，在聊天详情的「角色理解方式」里选择「Groq Whisper 转文字」即可使用。');
+      say('groq-api-status', '连接成功，Groq Key 可用。打开「全部聊天默认用 Groq 转文字」并保存 API 设置，所有聊天都会用 Groq 转文字。');
     });
   }
   window.groqSttSettings = { readApi, loadApi };

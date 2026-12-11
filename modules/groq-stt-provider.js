@@ -3,7 +3,7 @@
   'use strict';
   const defaults = {
     groqApiKey: '', groqBaseUrl: 'https://api.groq.com/openai/v1',
-    groqTranscriptionModel: 'whisper-large-v3-turbo'
+    groqTranscriptionModel: 'whisper-large-v3-turbo', groqSttAllChats: false
   };
   function endpoint(value, path) {
     const raw = String(value || defaults.groqBaseUrl).trim().replace(/\/+$/, '');

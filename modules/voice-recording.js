@@ -22,6 +22,8 @@
   }
 
   function getUnderstandingMode(chat, forCall) {
+    // 全局开关打开时所有聊天（含通话）都用 Groq 转文字，盖过各聊天单独设置；关掉恢复各自设置。
+    if (window.state?.apiConfig?.groqSttAllChats === true) return 'groq';
     if (!chat?.settings) return 'none';
     if (forCall) {
       const callMode = chat.settings.voiceCallUnderstandingMode || 'same';
@@ -394,7 +396,7 @@
 
   async function processClip(recording, chat, forCall) {
     let mode = recording.requestedMode || getUnderstandingMode(chat, forCall);
-    if (mode === 'same') mode = chat.settings?.voiceUnderstandingMode || 'auto';
+    if (mode === 'same') mode = getUnderstandingMode(chat, false);
     if (mode === 'auto') mode = resolveAutomaticMode(chat);
     const trace = action => globalThis.ApiCallInspector?.step(null, action, {
       path: forCall ? '聊天 → 通话录音' : '聊天 → 语音消息', chat,
