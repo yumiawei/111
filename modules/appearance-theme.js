@@ -4,7 +4,7 @@
 // 包含：applyCPhoneWallpaper, applyMyPhoneWallpaper, applyCPhoneAppIcons, applyMyPhoneAppIconsGlobal,
 //       renderCPhoneIconSettings, renderMyPhoneIconSettings, applyAppIcons, renderIconSettings,
 //       applyPhoneFrame, applyDetachStatusBarMode, applyMinimalChatUI, applyTrueFullscreen,
-//       applyTheme, toggleTheme, applyScopedCss, applyGlobalCss, applyWidgetData,
+//       applyTheme, applyScopedCss, applyGlobalCss, applyWidgetData,
 //       applyStatusBarVisibility, importAppearanceSettings, exportAppearanceSettings
 
   function applyCPhoneWallpaper() {
@@ -105,12 +105,9 @@
       item.dataset.iconId = iconId;
 
       item.innerHTML = `
-                    <img class="icon-preview" alt="${labelText}">
-                    <span class="icon-setting-label">${labelText}</span>
+                    <img class="icon-preview" src="${iconUrl}" alt="${labelText}">
                     <button class="change-icon-btn">更换</button>
                 `;
-      const previewImg = item.querySelector('.icon-preview');
-      if (previewImg) { previewImg.src = iconUrl; previewImg.dataset.defaultSrc = DEFAULT_CPHONE_ICONS[iconId] || ''; }
       grid.appendChild(item);
     }
   }
@@ -148,12 +145,9 @@
       item.dataset.iconId = iconId;
 
       item.innerHTML = `
-        <img class="icon-preview" alt="${labelText}">
-        <span class="icon-setting-label">${labelText}</span>
+        <img class="icon-preview" src="${iconUrl}" alt="${labelText}">
         <button class="change-icon-btn">更换</button>
       `;
-      const previewImg = item.querySelector('.icon-preview');
-      if (previewImg) { previewImg.src = iconUrl; previewImg.dataset.defaultSrc = DEFAULT_MYPHONE_ICONS[iconId] || ''; }
       grid.appendChild(item);
     }
   }
@@ -232,8 +226,6 @@
     };
 
 
-    // 按名称表顺序列出全部主屏图标（含未自定义、只有默认图的新图标），
-    // 已保存但不在名称表里的旧 key 追加在最后，不丢入口。
     const savedIcons = state.globalSettings.appIcons || {};
     const orderedIds = Object.keys(appLabels)
       .concat(Object.keys(savedIcons).filter(id => !(id in appLabels)));
@@ -248,12 +240,9 @@
       item.dataset.iconId = iconId;
 
       item.innerHTML = `
-                    <img class="icon-preview" alt="${labelText}">
-                    <span class="icon-setting-label">${labelText}</span>
+                    <img class="icon-preview" src="${iconUrl}" alt="${labelText}">
                     <button class="change-icon-btn">更换</button>
                 `;
-      const previewImg = item.querySelector('.icon-preview');
-      if (previewImg) { previewImg.src = iconUrl; previewImg.dataset.defaultSrc = DEFAULT_APP_ICONS[iconId] || ''; }
       grid.appendChild(item);
     }
   }
@@ -306,31 +295,9 @@
   }
 
 
-  function applyTheme(theme) {
-    const phoneScreen = document.getElementById('phone-screen');
-    const toggleSwitch = document.getElementById('theme-toggle-switch');
-
-    const isDark = theme === 'dark';
-
-    phoneScreen.classList.toggle('dark-mode', isDark);
-
-
-    if (toggleSwitch) {
-      toggleSwitch.checked = isDark;
-    }
-
-    localStorage.setItem('ephone-theme', theme);
+  function applyTheme(theme, options) {
+    window.EPhoneNight.apply(theme, options);
   }
-
-
-  function toggleTheme() {
-    const toggleSwitch = document.getElementById('theme-toggle-switch');
-
-    const newTheme = toggleSwitch.checked ? 'dark' : 'light';
-    applyTheme(newTheme);
-  }
-
-
 
   function getAppearanceVariables(chat = state.chats?.[state.activeChatId]) {
     const settings = chat?.settings || {};
@@ -529,6 +496,7 @@
           await db.globalSettings.put(state.globalSettings);
 
           // 应用设置
+          if (data.theme) applyTheme(data.theme, data.nightOptions || {});
           applyGlobalWallpaper();
           applyCPhoneWallpaper();
           applyMyPhoneWallpaper();
@@ -655,7 +623,7 @@
           note: "此文件包含外观设置、CSS样式、壁纸和图标数据。"
         },
         // 核心设置
-        theme: localStorage.getItem('ephone-theme') || 'light',
+        ...window.EPhoneNight.settings(),
         showStatusBar: state.globalSettings.showStatusBar,
         enableMinimalChatUI: state.globalSettings.enableMinimalChatUI,
         detachStatusBar: state.globalSettings.detachStatusBar,
@@ -714,105 +682,6 @@
     } catch (error) {
       console.error("导出外观配置失败:", error);
       await showCustomAlert('导出失败', `发生错误: ${error.message}`);
-    }
-  }
-
-  // 【默认外观】载入随应用发布的 default-appearance.json（即一份导出的外观配置），
-  // 作为全新浏览器/设备首次运行时的初始外观。仅供 loadAllDataFromDB 在数据库里
-  // 还没有任何 globalSettings 记录时调用：返回可与内置默认值合并的外观数据对象，
-  // 之后走与手动导入完全相同的合并与保存路径；任何失败都返回 null，绝不阻断启动。
-  async function loadDefaultAppearanceSeed() {
-    try {
-      const response = await fetch('./default-appearance.json');
-      if (!response.ok) return null;
-      const data = await response.json();
-
-      // 与手动导入相同的有效性检查
-      if (!data || !(data.wallpaper || data.globalCss || data.appIcons || data.theme)) return null;
-
-      // 与手动导入相同的旧外观文件字体兼容处理（手动导入作用于 Object.assign
-      // 后的 globalSettings，这里作用于种子数据本身，合并后效果一致）
-      const seed = { ...data };
-      if (!Object.prototype.hasOwnProperty.call(seed, 'fontSourceMode') &&
-          ('fontUrl' in seed || 'fontLocalData' in seed)) {
-        seed.fontSourceMode = seed.fontLocalData ? 'local'
-          : seed.fontUrl ? 'url' : 'default';
-      }
-      if ('fontLocalData' in seed) {
-        seed.fontLocalName = seed.fontLocalName || '';
-        seed.fontLocalSize = seed.fontLocalSize || 0;
-      }
-      return seed;
-    } catch (error) {
-      console.warn('[默认外观] 载入 default-appearance.json 失败，使用内置默认外观:', error);
-      return null;
-    }
-  }
-
-  // 【魔改·美化图片迁移】默认美化的 10 张图片原先挂在 postimage（i.postimg.cc），
-  // 该图床不稳定、常返回 503 占位图。图片已迁到用户自己的图床；这里在启动时把
-  // 已保存外观（globalSettings，含 globalCss 等字符串字段）与外观预设中这 10 个
-  // 旧链接替换为新图床链接并写回数据库。幂等：旧链接替换完后再次运行无任何改动。
-  // 任何异常都静默跳过，绝不阻断启动。
-  const APPEARANCE_IMAGE_URL_MIGRATION = {
-    'https://i.postimg.cc/W1tf4yGd/img-1787367063881.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902649585_img-1787367063881.jpg',
-    'https://i.postimg.cc/qR1hRsCC/IMG-20260711-142244.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902647924_IMG-20260711-142244.jpg',
-    'https://i.postimg.cc/DwY5HGzb/retouch-2026071113024515.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902655172_retouch-2026071113024515.png',
-    'https://i.postimg.cc/VN2wf5Kb/Camera-XHS-1783745921857.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902656799_Camera-XHS-1783745921857.jpg',
-    'https://i.postimg.cc/VN82sTMF/IMG-20260711-153632.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902655888_IMG-20260711-153632.jpg',
-    'https://i.postimg.cc/pd3CX53q/retouch-2026071115440767.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902660532_retouch-2026071115440767.png',
-    'https://i.postimg.cc/cLydYFwy/retouch-2026071115532586.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902659524_retouch-2026071115532586.png',
-    'https://i.postimg.cc/BbF7TBfn/retouch-2026071116021046.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902668528_retouch-2026071116021046.png',
-    'https://i.postimg.cc/sDFpQR6D/retouch-2026071116105885.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902670793_retouch-2026071116105885.png',
-    'https://i.postimg.cc/MTC3Tkw8/IMG-6436.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902648643_IMG-6436.jpg'
-  };
-
-  function replaceAppearanceImageUrls(value, seen) {
-    if (typeof value === 'string') {
-      let replaced = value;
-      for (const [oldUrl, newUrl] of Object.entries(APPEARANCE_IMAGE_URL_MIGRATION)) {
-        if (replaced.includes(oldUrl)) replaced = replaced.split(oldUrl).join(newUrl);
-      }
-      return replaced;
-    }
-    if (!value || typeof value !== 'object') return value;
-    if (seen.has(value)) return value;
-    seen.add(value);
-    if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) value[i] = replaceAppearanceImageUrls(value[i], seen);
-    } else {
-      for (const key of Object.keys(value)) value[key] = replaceAppearanceImageUrls(value[key], seen);
-    }
-    return value;
-  }
-
-  async function migrateAppearanceImageUrls() {
-    try {
-      let changed = false;
-      if (state && state.globalSettings) {
-        const before = JSON.stringify(state.globalSettings);
-        replaceAppearanceImageUrls(state.globalSettings, new WeakSet());
-        if (JSON.stringify(state.globalSettings) !== before) {
-          changed = true;
-          await db.globalSettings.put(state.globalSettings);
-        }
-      }
-      if (db && db.appearancePresets) {
-        const presets = await db.appearancePresets.toArray();
-        for (const preset of presets) {
-          const before = JSON.stringify(preset);
-          replaceAppearanceImageUrls(preset, new WeakSet());
-          if (JSON.stringify(preset) !== before) {
-            changed = true;
-            await db.appearancePresets.put(preset);
-          }
-        }
-      }
-      if (changed) console.log('[美化图片迁移] 已把旧 postimage 链接替换为自有图床链接');
-      return changed;
-    } catch (error) {
-      console.warn('[美化图片迁移] 替换失败，跳过:', error);
-      return false;
     }
   }
 
@@ -1097,6 +966,106 @@
   // ========== 全局暴露 ==========
   window.applyTheme = applyTheme;
   window.applyScopedCss = applyScopedCss;
+  // 【默认外观】载入随应用发布的 default-appearance.json（即一份导出的外观配置），
+  // 作为全新浏览器/设备首次运行时的初始外观。仅供 loadAllDataFromDB 在数据库里
+  // 还没有任何 globalSettings 记录时调用：返回可与内置默认值合并的外观数据对象，
+  // 之后走与手动导入完全相同的合并与保存路径；任何失败都返回 null，绝不阻断启动。
+  async function loadDefaultAppearanceSeed() {
+    try {
+      const response = await fetch('./default-appearance.json');
+      if (!response.ok) return null;
+      const data = await response.json();
+
+      // 与手动导入相同的有效性检查
+      if (!data || !(data.wallpaper || data.globalCss || data.appIcons || data.theme)) return null;
+
+      // 与手动导入相同的旧外观文件字体兼容处理（手动导入作用于 Object.assign
+      // 后的 globalSettings，这里作用于种子数据本身，合并后效果一致）
+      const seed = { ...data };
+      if (!Object.prototype.hasOwnProperty.call(seed, 'fontSourceMode') &&
+          ('fontUrl' in seed || 'fontLocalData' in seed)) {
+        seed.fontSourceMode = seed.fontLocalData ? 'local'
+          : seed.fontUrl ? 'url' : 'default';
+      }
+      if ('fontLocalData' in seed) {
+        seed.fontLocalName = seed.fontLocalName || '';
+        seed.fontLocalSize = seed.fontLocalSize || 0;
+      }
+      return seed;
+    } catch (error) {
+      console.warn('[默认外观] 载入 default-appearance.json 失败，使用内置默认外观:', error);
+      return null;
+    }
+  }
+
+  // 【魔改·美化图片迁移】默认美化的 10 张图片原先挂在 postimage（i.postimg.cc），
+  // 该图床不稳定、常返回 503 占位图。图片已迁到用户自己的图床；这里在启动时把
+  // 已保存外观（globalSettings，含 globalCss 等字符串字段）与外观预设中这 10 个
+  // 旧链接替换为新图床链接并写回数据库。幂等：旧链接替换完后再次运行无任何改动。
+  // 任何异常都静默跳过，绝不阻断启动。
+  const APPEARANCE_IMAGE_URL_MIGRATION = {
+    'https://i.postimg.cc/W1tf4yGd/img-1787367063881.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902649585_img-1787367063881.jpg',
+    'https://i.postimg.cc/qR1hRsCC/IMG-20260711-142244.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902647924_IMG-20260711-142244.jpg',
+    'https://i.postimg.cc/DwY5HGzb/retouch-2026071113024515.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902655172_retouch-2026071113024515.png',
+    'https://i.postimg.cc/VN2wf5Kb/Camera-XHS-1783745921857.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902656799_Camera-XHS-1783745921857.jpg',
+    'https://i.postimg.cc/VN82sTMF/IMG-20260711-153632.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902655888_IMG-20260711-153632.jpg',
+    'https://i.postimg.cc/pd3CX53q/retouch-2026071115440767.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902660532_retouch-2026071115440767.png',
+    'https://i.postimg.cc/cLydYFwy/retouch-2026071115532586.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902659524_retouch-2026071115532586.png',
+    'https://i.postimg.cc/BbF7TBfn/retouch-2026071116021046.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902668528_retouch-2026071116021046.png',
+    'https://i.postimg.cc/sDFpQR6D/retouch-2026071116105885.png': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902670793_retouch-2026071116105885.png',
+    'https://i.postimg.cc/MTC3Tkw8/IMG-6436.jpg': 'https://cloudflare-imgbed-43k.pages.dev/file/1796902648643_IMG-6436.jpg'
+  };
+
+  function replaceAppearanceImageUrls(value, seen) {
+    if (typeof value === 'string') {
+      let replaced = value;
+      for (const [oldUrl, newUrl] of Object.entries(APPEARANCE_IMAGE_URL_MIGRATION)) {
+        if (replaced.includes(oldUrl)) replaced = replaced.split(oldUrl).join(newUrl);
+      }
+      return replaced;
+    }
+    if (!value || typeof value !== 'object') return value;
+    if (seen.has(value)) return value;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) value[i] = replaceAppearanceImageUrls(value[i], seen);
+    } else {
+      for (const key of Object.keys(value)) value[key] = replaceAppearanceImageUrls(value[key], seen);
+    }
+    return value;
+  }
+
+  async function migrateAppearanceImageUrls() {
+    try {
+      let changed = false;
+      if (state && state.globalSettings) {
+        const before = JSON.stringify(state.globalSettings);
+        replaceAppearanceImageUrls(state.globalSettings, new WeakSet());
+        if (JSON.stringify(state.globalSettings) !== before) {
+          changed = true;
+          await db.globalSettings.put(state.globalSettings);
+        }
+      }
+      if (db && db.appearancePresets) {
+        const presets = await db.appearancePresets.toArray();
+        for (const preset of presets) {
+          const before = JSON.stringify(preset);
+          replaceAppearanceImageUrls(preset, new WeakSet());
+          if (JSON.stringify(preset) !== before) {
+            changed = true;
+            await db.appearancePresets.put(preset);
+          }
+        }
+      }
+      if (changed) console.log('[美化图片迁移] 已把旧 postimage 链接替换为自有图床链接');
+      return changed;
+    } catch (error) {
+      console.warn('[美化图片迁移] 替换失败，跳过:', error);
+      return false;
+    }
+  }
+
+
   window.applyGlobalCss = applyGlobalCss;
   window.replaceAppearanceVariables = replaceAppearanceVariables;
   window.getAppearanceVariables = getAppearanceVariables;
@@ -1114,7 +1083,6 @@
   window.applyTrueFullscreen = applyTrueFullscreen;
   window.applyWidgetData = applyWidgetData;
   window.initLockScreen = initLockScreen;
-  window.toggleTheme = toggleTheme;
   window.importAppearanceSettings = importAppearanceSettings;
   window.exportAppearanceSettings = exportAppearanceSettings;
   window.loadDefaultAppearanceSeed = loadDefaultAppearanceSeed;
@@ -1146,7 +1114,7 @@
       state.globalSettings.fontLocalName = '';
       state.globalSettings.fontLocalSize = 0;
       state.globalSettings.fontSourceMode = 'default';
-      state.globalSettings.theme = 'light';
+      state.globalSettings.theme = 'system';
       state.globalSettings.appIcons = defaultAppIcons;
       state.globalSettings.cphoneAppIcons = defaultCPhoneIcons;
       state.globalSettings.myphoneAppIcons = defaultMyPhoneIcons;
@@ -1166,8 +1134,7 @@
 
       await db.globalSettings.put(state.globalSettings);
 
-      localStorage.setItem('ephone-theme', 'light');
-      applyTheme('light');
+      applyTheme('system', {});
 
       applyGlobalWallpaper();
       applyCPhoneWallpaper();

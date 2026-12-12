@@ -204,7 +204,7 @@
         item.className = 'batch-exclude-item' + (msg.isExcluded ? ' is-excluded' : '');
         item.dataset.timestamp = msg.timestamp;
         const sender = msg.role === 'user' ? (chat.settings.myNickname || '我') : (msg.senderName || chat.name);
-        const time = new Date(msg.timestamp);
+        const time = new Date(window.StoryTime?.message(msg) ?? msg.timestamp);
         const timeStr = `${time.getMonth()+1}/${time.getDate()} ${String(time.getHours()).padStart(2,'0')}:${String(time.getMinutes()).padStart(2,'0')}`;
         let preview = '';
         if (typeof msg.content === 'string') {
@@ -1234,6 +1234,10 @@
       if (newMessage.type === 'narration') {
         newMessage.content = window.RemarkNames.generatedNarration(chat, newMessage.content);
         if (!newMessage.content) {
+          await showCustomAlert('请检查旁白内容', '请输入旁白内容。');
+          return;
+        }
+        if (!newMessage.content) {
           await showCustomAlert('请检查旁白里的姓名', '请用本名写明参与者，缺少本名时可只写能确认的事件。');
           return;
         }
@@ -1440,6 +1444,10 @@
       if (action?.type === 'narration') {
         action.content = window.RemarkNames.generatedNarration(chat, action.content);
         if (!action.content) {
+          await showCustomAlert('请检查旁白内容', '请输入旁白内容。');
+          return;
+        }
+        if (!action.content) {
           await showCustomAlert('请检查旁白里的姓名', '请用本名写明参与者，缺少本名时可只写能确认的事件。');
           return;
         }
@@ -1549,6 +1557,7 @@
 
               // 3. 记录账单
               await db.userTransactions.add({
+                ...window.StoryTime?.transaction(chat.id),
                 timestamp: Date.now(),
                 type: 'expense',
                 amount: price,
@@ -2038,8 +2047,7 @@
             }
 
             quoteContext = {
-              timestamp: originalMessage.timestamp,
-              senderName: quotedSenderDisplayName, // 使用修复后的昵称
+              timestamp: originalMessage.timestamp,              senderName: quotedSenderDisplayName, // 使用修复后的昵称
               senderId: originalMessage.role === 'user' ? 'user' : originalMessage.senderId,
               content: String(originalMessage.content || '') // 确保内容是字符串
             };
