@@ -64,7 +64,44 @@
 
     const preset = await db.appearancePresets.get(selectedId);
     if (preset && preset.value) {
-      const data = preset.value;
+      const data = { ...preset.value };
+
+      // 【魔改·Hello Kitty 全套】切换前自动把当前外观存成备份预设，
+      // 想换回来时在预设列表选「切换 Hello Kitty 前的外观」即可。
+      const isKittyAllIcons = !!data.__kittyAllIcons;
+      if (isKittyAllIcons) {
+        delete data.__kittyAllIcons;
+        try {
+          const backupData = {
+            wallpaper: state.globalSettings.wallpaper,
+            cphoneWallpaper: state.globalSettings.cphoneWallpaper,
+            globalChatBackground: state.globalSettings.globalChatBackground,
+            appIcons: state.globalSettings.appIcons,
+            cphoneAppIcons: state.globalSettings.cphoneAppIcons,
+            myphoneAppIcons: state.globalSettings.myphoneAppIcons,
+            chatActionButtonsOrder: state.globalSettings.chatActionButtonsOrder,
+            chatHeaderButtonsOrder: state.globalSettings.chatHeaderButtonsOrder,
+            chatSelectionButtonsOrder: state.globalSettings.chatSelectionButtonsOrder,
+            messageActionsOrder: state.globalSettings.messageActionsOrder,
+            ...window.EPhoneNight.settings(),
+            showStatusBar: state.globalSettings.showStatusBar,
+            notificationSoundUrl: state.globalSettings.notificationSoundUrl,
+            widgetData: state.globalSettings.widgetData
+          };
+          const backupName = typeof KITTY_BACKUP_PRESET_NAME !== 'undefined'
+            ? KITTY_BACKUP_PRESET_NAME : '切换 Hello Kitty 前的外观';
+          const existingBackup = await db.appearancePresets.where({
+            name: backupName, type: 'appearance'
+          }).first();
+          if (existingBackup) {
+            await db.appearancePresets.update(existingBackup.id, { value: backupData });
+          } else {
+            await db.appearancePresets.add({ name: backupName, type: 'appearance', value: backupData });
+          }
+        } catch (backupError) {
+          console.warn('[Hello Kitty 全套] 切换前备份失败:', backupError);
+        }
+      }
 
       // 1. 智能合并图标（保留上一轮的修复）
       const mergedAppIcons = {
@@ -85,7 +122,13 @@
       state.globalSettings.cphoneAppIcons = mergedCPhoneIcons;
       state.globalSettings.myphoneAppIcons = mergedMyPhoneIcons;
 
-      applyTheme(data.theme || 'system', data.nightOptions || {});
+      if (isKittyAllIcons) {
+        // 全套预设只换图标，不动她现在的明暗主题。
+        const night = window.EPhoneNight.settings();
+        applyTheme(night.theme || 'system', night.nightOptions || {});
+      } else {
+        applyTheme(data.theme || 'system', data.nightOptions || {});
+      }
       await db.globalSettings.put(state.globalSettings);
 
       applyGlobalWallpaper();

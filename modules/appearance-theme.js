@@ -1073,6 +1073,9 @@
   window.refreshAppearanceVariables = refreshAppearanceVariables;
   window.applyPhoneFrame = applyPhoneFrame;
   window.applyAppIcons = applyAppIcons;
+  window.renderIconSettings = renderIconSettings;
+  window.renderCPhoneIconSettings = renderCPhoneIconSettings;
+  window.renderMyPhoneIconSettings = renderMyPhoneIconSettings;
   window.applyCPhoneAppIcons = applyCPhoneAppIcons;
   window.applyCPhoneWallpaper = applyCPhoneWallpaper;
   window.applyMyPhoneWallpaper = applyMyPhoneWallpaper;

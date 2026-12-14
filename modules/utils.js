@@ -590,6 +590,54 @@ function getGeminiResponseText(data) {
 
 // ========== 共享变量定义（原 script.js DOMContentLoaded 闭包内，拆分后需全局可访问） ==========
 
+// 【魔改·Hello Kitty 图标】41 张贴纸图床链接（切好的单个贴纸），
+// 用于一键把没图案/失效图标换成贴纸，以及可选的「Hello Kitty 全套」外观预设。
+const KITTY_ICON_STICKERS = [
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909579389_贴纸01-1.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909581446_贴纸01-2.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909581764_贴纸01-3.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909591414_贴纸01-4.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909591887_贴纸01-5.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909594498_贴纸01-6.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909596902_贴纸01-7.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909592501_贴纸01-8.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909602718_贴纸01-9.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909597675_贴纸02-1.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909604241_贴纸02-2.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909604285_贴纸02-3.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909603275_贴纸02-4.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909603879_贴纸02-5.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909605707_贴纸02-6.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909614435_贴纸03-1.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909611695_贴纸03-2.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909613999_贴纸03-3.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909618672_贴纸03-4.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909622016_贴纸03-5.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909619856_贴纸03-6.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909626530_贴纸04-1.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909621322_贴纸04-2.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909623329_贴纸04-3.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909625191_贴纸04-4.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909626419_贴纸04-5.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909638104_贴纸04-6.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909632139_贴纸05-1.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909634010_贴纸05-2.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909636545_贴纸05-3.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909644691_贴纸05-4.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909641030_贴纸06.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909640272_贴纸07.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909647921_贴纸08.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909644771_贴纸09.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909657189_贴纸10.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909655254_贴纸11.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909654724_贴纸12.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909658132_贴纸13.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909656679_贴纸14.png',
+    'https://cloudflare-imgbed-43k.pages.dev/file/1796909665503_贴纸15.png'
+];
+const KITTY_ALL_ICONS_PRESET_NAME = 'Hello Kitty 全套（全部图标）';
+const KITTY_BACKUP_PRESET_NAME = '切换 Hello Kitty 前的外观';
+
 const DEFAULT_APP_ICONS = {
     'qq': 'https://i.postimg.cc/MTC3Tkw8/IMG-6436.jpg',
     'world-book': 'https://i.postimg.cc/HWf1JKzn/IMG-6435.jpg',
@@ -619,17 +667,17 @@ const DEFAULT_APP_ICONS = {
     'myphone': 'https://i.postimg.cc/MTC3Tkw8/IMG-6436.jpg',
     'draw-guess': 'https://i.postimg.cc/k5dG3B4p/draw-guess-icon.png',
     'char-generator': 'https://i.postimg.cc/nzGYM8qb/character-gen.jpg',
-    'online-app': 'https://i.postimg.cc/MTC3Tkw8/IMG-6436.jpg',
-    'forum': 'https://i.postimg.cc/MTC3Tkw8/IMG-6436.jpg',
-    'new-world': 'https://i.postimg.cc/MTC3Tkw8/IMG-6436.jpg',
+    'online-app': KITTY_ICON_STICKERS[0],
+    'forum': KITTY_ICON_STICKERS[1],
+    'new-world': KITTY_ICON_STICKERS[2],
     'mcp': "data:image/svg+xml,%3Csvg xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox%3D'0 0 60 60'%3E%3Crect width%3D'60' height%3D'60' rx%3D'13' fill%3D'%23454b68'%2F%3E%3Cg fill%3D'none' stroke%3D'%23fff' stroke-width%3D'2.5' stroke-linecap%3D'round' stroke-linejoin%3D'round'%3E%3Cpath d%3D'M24 15v9m12-9v9M18 24h24m-3 0v6a9 9 0 0 1-18 0v-6m9 15v3a4 4 0 0 1-4 4h-3'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E",
-    'widget-market': 'https://i.postimg.cc/MTC3Tkw8/IMG-6436.jpg',
+    'widget-market': KITTY_ICON_STICKERS[7],
     // 第四页的APP（此前不在默认图标表里，美化界面没有换图入口）
-    'thought-chain': "data:image/svg+xml,%3Csvg xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox%3D'0 0 60 60'%3E%3Cstyle%3E%3Aroot%7B--tile%3A%23454b68%3B--glyph%3A%23fff%7D%40media(prefers-color-scheme%3Alight)%7B%3Aroot%7B--tile%3A%23fff%3B--glyph%3A%23454b68%7D%7D%3C%2Fstyle%3E%3Crect width%3D'60' height%3D'60' rx%3D'13' fill%3D'var(--tile)'%2F%3E%3Cg fill%3D'none' stroke%3D'var(--glyph)' stroke-width%3D'2.5' stroke-linecap%3D'round' stroke-linejoin%3D'round'%3E%3Cpath d%3D'M24 15v9m12-9v9M18 24h24m-3 0v6a9 9 0 0 1-18 0v-6m9 15v3a4 4 0 0 1-4 4h-3'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E",
-    'api-call-inspector': "data:image/svg+xml,%3Csvg xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox%3D'0 0 60 60'%3E%3Cstyle%3E%3Aroot%7B--tile%3A%2337495d%3B--glyph%3A%23fff%7D%40media(prefers-color-scheme%3Alight)%7B%3Aroot%7B--tile%3A%23fff%3B--glyph%3A%2337495d%7D%7D%3C%2Fstyle%3E%3Crect width%3D'60' height%3D'60' rx%3D'13' fill%3D'var(--tile)'%2F%3E%3Cg fill%3D'none' stroke%3D'var(--glyph)' stroke-width%3D'2.5' stroke-linecap%3D'round' stroke-linejoin%3D'round'%3E%3Crect x%3D'14' y%3D'17' width%3D'32' height%3D'11' rx%3D'3'%2F%3E%3Crect x%3D'14' y%3D'32' width%3D'32' height%3D'11' rx%3D'3'%2F%3E%3C%2Fg%3E%3Cg fill%3D'var(--glyph)'%3E%3Ccircle cx%3D'21' cy%3D'22.5' r%3D'1.5'%2F%3E%3Ccircle cx%3D'21' cy%3D'37.5' r%3D'1.5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E",
-    'service-center': "data:image/svg+xml,%3Csvg xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox%3D'0 0 60 60'%3E%3Cstyle%3E%3Aroot%7B--tile%3A%2337495d%3B--glyph%3A%23fff%7D%40media(prefers-color-scheme%3Alight)%7B%3Aroot%7B--tile%3A%23fff%3B--glyph%3A%2337495d%7D%7D%3C%2Fstyle%3E%3Crect width%3D'60' height%3D'60' rx%3D'13' fill%3D'var(--tile)'%2F%3E%3Cg fill%3D'none' stroke%3D'var(--glyph)' stroke-width%3D'2.5' stroke-linecap%3D'round' stroke-linejoin%3D'round'%3E%3Crect x%3D'14' y%3D'17' width%3D'32' height%3D'11' rx%3D'3'%2F%3E%3Crect x%3D'14' y%3D'32' width%3D'32' height%3D'11' rx%3D'3'%2F%3E%3C%2Fg%3E%3Cg fill%3D'var(--glyph)'%3E%3Ccircle cx%3D'21' cy%3D'22.5' r%3D'1.5'%2F%3E%3Ccircle cx%3D'21' cy%3D'37.5' r%3D'1.5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E",
+    'thought-chain': KITTY_ICON_STICKERS[3],
+    'api-call-inspector': KITTY_ICON_STICKERS[4],
+    'service-center': KITTY_ICON_STICKERS[5],
     'desktop-pet': "data:image/svg+xml,%3Csvg xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox%3D'0 0 60 60'%3E%3Cstyle%3E%3Aroot%7B--tile%3A%23755045%3B--glyph%3A%23fff%7D%40media(prefers-color-scheme%3Alight)%7B%3Aroot%7B--tile%3A%23fff%3B--glyph%3A%23755045%7D%7D%3C%2Fstyle%3E%3Crect width%3D'60' height%3D'60' rx%3D'13' fill%3D'var(--tile)'%2F%3E%3Cg fill%3D'none' stroke%3D'var(--glyph)' stroke-width%3D'2.5' stroke-linecap%3D'round' stroke-linejoin%3D'round'%3E%3Cpath d%3D'M16 29V18q0-3 2.5-1.5l8 5.5a20 20 0 0 1 7 0l8-5.5Q44 15 44 18v11a11 11 0 0 1 2 6c0 7-7 11-16 11s-16-4-16-11a11 11 0 0 1 2-6Z'%2F%3E%3C%2Fg%3E%3Cg fill%3D'var(--glyph)'%3E%3Ccircle cx%3D'23' cy%3D'31' r%3D'1.65'%2F%3E%3Ccircle cx%3D'37' cy%3D'31' r%3D'1.65'%2F%3E%3Cpath d%3D'M27 35h6l-3 3Z'%2F%3E%3C%2Fg%3E%3Cpath d%3D'm13 35 6 1m-6 4 6-1m22-3 6-1m-6 4 6 1' fill%3D'none' stroke%3D'var(--glyph)' stroke-width%3D'1.7' stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E",
-    'script': "data:image/svg+xml,%3Csvg xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox%3D'0 0 60 60'%3E%3Cstyle%3E%3Aroot%7B--tile%3A%2351416b%3B--glyph%3A%23fff%7D%40media(prefers-color-scheme%3Alight)%7B%3Aroot%7B--tile%3A%23fff%3B--glyph%3A%2351416b%7D%7D%3C%2Fstyle%3E%3Crect width%3D'60' height%3D'60' rx%3D'13' fill%3D'var(--tile)'%2F%3E%3Cpath d%3D'M21 12h13l9 9v23a3 3 0 0 1-3 3H21a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3Z' fill%3D'var(--glyph)'%2F%3E%3Cpath d%3D'M34 12v9h9Z' fill%3D'%23dbd5e8'%2F%3E%3Cpath d%3D'M24 29h13m-13 7h10' fill%3D'none' stroke%3D'var(--tile)' stroke-width%3D'2.3' stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E"  };
+    'script': KITTY_ICON_STICKERS[6]  };
 
 
   const DEFAULT_CPHONE_ICONS = {
