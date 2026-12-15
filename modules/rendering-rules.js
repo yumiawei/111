@@ -606,11 +606,12 @@
     const allRules = await db.renderingRules.toArray();
     if (window.RenderingRuleRuntime) {
       const output = [];
-      for (const msg of history) {
+      for (let historyIndex = 0; historyIndex < history.length; historyIndex++) {
+        const msg = history[historyIndex];
         if (typeof msg.content !== 'string' || !msg.content) { output.push(msg); continue; }
         const result = await window.RenderingRuleRuntime.run(msg.content, allRules, chatId, {
           role: msg.role, type: msg.type, timestamp: msg.timestamp, messageId: msg.id ?? msg.timestamp,
-          isGroup: !!state.chats[chatId]?.isGroup, field: 'content'
+          isGroup: !!state.chats[chatId]?.isGroup, field: 'content', depth: history.length - 1 - historyIndex
         }, 'context');
         if (!result.excluded) output.push({ ...msg, content: result.content });
       }

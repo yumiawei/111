@@ -40,7 +40,14 @@
         after: chat.settings.shortTermMemorySwitch?.after || 100
       },
       linkedMemoryCount: chat.settings.linkedMemoryCount || 5,
-      autoMemory: chat.settings.autoMemory || false,
+      autoMemory: chat.settings.enableAutoMemory === true,
+      enableAutoMemory: chat.settings.enableAutoMemory === true,
+      enableStickerVision: chat.settings.enableStickerVision === true,
+      enableStickerSmartMatch: chat.settings.enableStickerSmartMatch === true,
+      enableTimePerception: chat.settings.enableTimePerception === true,
+      enableChatFiles: chat.settings.enableChatFiles === true,
+      enableMusicTimeAwareness: chat.settings.enableMusicTimeAwareness === true,
+      enableSynthMusic: chat.settings.enableSynthMusic === true,
       autoMemoryInterval: chat.settings.autoMemoryInterval || 20,
       memoryMode: chat.settings.memoryMode || 'diary',
       diaryMode: chat.settings.diaryMode || false,
@@ -50,8 +57,10 @@
       linkedChatIds: chat.settings.linkedChatIds || [],
       showHiddenMessages: chat.settings.showHiddenMessages || false,
       phoneViewingAwareness: chat.settings.phoneViewingAwareness || false,
-      coupleSpacePrompt: chat.settings.coupleSpacePrompt || false,
-      coupleSpaceContent: chat.settings.coupleSpaceContent || false,
+      coupleSpacePrompt: chat.settings.enableCoupleSpacePrompt === true,
+      coupleSpaceContent: chat.settings.enableCoupleSpaceContent === true,
+      enableCoupleSpacePrompt: chat.settings.enableCoupleSpacePrompt === true,
+      enableCoupleSpaceContent: chat.settings.enableCoupleSpaceContent === true,
       
       // ===== AI行为控制 =====
       enableThoughts: chat.settings.enableThoughts ?? null,
@@ -288,7 +297,19 @@
     await db.globalSettings.put(next);
     state.globalSettings.chatSettingsDefaults = next.chatSettingsDefaults;
   }
+  // 她定的默认开十项（乐谱+旁白算一项）：未设置时默认打开，
+  // 已有显式 true/false 不覆盖；用户默认模板仍可覆盖新聊天。
+  const DEFAULT_ON_CHAT_SETTINGS = ['enableAutoMemory', 'enableStickerVision', 'enableStickerSmartMatch', 'enableTimePerception', 'enableChatFiles', 'enableMusicTimeAwareness', 'enableSynthMusic', 'enableNarratorMode', 'phoneViewingAwareness', 'enableCoupleSpacePrompt', 'enableCoupleSpaceContent'];
+  function applyDefaultOnChatSettings(chat) {
+    if (!chat) return chat;
+    chat.settings = chat.settings || {};
+    for (const key of DEFAULT_ON_CHAT_SETTINGS) {
+      if (typeof chat.settings[key] === 'undefined') chat.settings[key] = true;
+    }
+    return chat;
+  }
   function applyDefaultChatSettings(chat) {
+    applyDefaultOnChatSettings(chat);
     const row = state.globalSettings.chatSettingsDefaults?.[chat.isGroup ? 'group' : 'single'];
     if (!row) return chat;
     const settings = sanitizeSettings(row.settings);
@@ -314,6 +335,8 @@
     return rows.length;
   }
   window.applyDefaultChatSettings = applyDefaultChatSettings;
+  window.applyDefaultOnChatSettings = applyDefaultOnChatSettings;
+  window.DEFAULT_ON_CHAT_SETTINGS = DEFAULT_ON_CHAT_SETTINGS;
   window.ChatSettingsTemplates = { sanitizeSettings, applyPresetToChats, settingGroup };
 
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

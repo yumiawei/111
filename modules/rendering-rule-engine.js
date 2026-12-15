@@ -310,6 +310,11 @@
     if (options.fields?.length && !options.fields.includes(meta.field || 'content')) return '文本字段不符';
     if (options.chatKind && (meta.isGroup ? 'group' : 'single') !== options.chatKind) return '聊天类型不符';
     if (options.after && (!meta.timestamp || Number(meta.timestamp) < Number(options.after))) return '消息时间不符';
+    // 酒馆正则深度：最后一条消息 depth=0，越旧越大。未知深度时不拦截。
+    if (Number.isFinite(meta.depth)) {
+      if (Number.isFinite(options.minDepth) && meta.depth < options.minDepth) return '消息深度不符';
+      if (Number.isFinite(options.maxDepth) && meta.depth > options.maxDepth) return '消息深度不符';
+    }
     return '';
   }
 

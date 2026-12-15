@@ -116,7 +116,7 @@ test('默认模板区分单聊群聊，不改变其他聊天、不复制跨聊�
   api.applyDefaultChatSettings(single); api.applyDefaultChatSettings(group);
   assert.equal(single.settings.enableNarratorMode, true); assert.equal(single.settings.aiPersona, '新人设');
   assert.equal(single.settings.linkedChatIds, undefined); assert.equal(group.settings.enableBilingualMode, true);
-  assert.equal(group.settings.enableNarratorMode, undefined); assert.deepEqual(c.state.chats, before);
+  assert.equal(group.settings.enableNarratorMode, true); // 旁白属默认开十项，未设置时默认打开 assert.deepEqual(c.state.chats, before);
   single.settings.languagePolicy.outputLanguage = 'changed';
   assert.equal(c.state.globalSettings.chatSettingsDefaults.single.settings.languagePolicy.outputLanguage, 'ja-JP');
 });

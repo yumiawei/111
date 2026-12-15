@@ -92,6 +92,42 @@
     return template.innerHTML;
   }
 
+
+  // 酒馆卡状态栏专用净化：保留 <style> 与 style 属性（卡片靠它排版），
+  // 仍剥脚本/框架/表单、on* 事件属性与 javascript: 链接，卡内 JS 永不执行。
+  function sanitizeCardHtml(content) {
+    const template = document.createElement('template');
+    template.innerHTML = content;
+    const allowed = new Set(['DIV', 'SPAN', 'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'MARK', 'SMALL', 'BLOCKQUOTE', 'ASIDE', 'DETAILS', 'SUMMARY', 'DL', 'DT', 'DD', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TH', 'TD', 'UL', 'OL', 'LI', 'PRE', 'CODE', 'A', 'IMG', 'HR', 'STYLE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'FIGURE', 'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BUTTON', 'LABEL', 'PROGRESS', 'METER']);
+    for (const element of [...template.content.querySelectorAll('*')]) {
+      if (!allowed.has(element.tagName)) {
+        if (['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'LINK', 'META', 'TITLE', 'BASE', 'INPUT', 'TEXTAREA', 'SELECT', 'VIDEO', 'AUDIO', 'SOURCE', 'CANVAS', 'SVG', 'MATH'].includes(element.tagName)) element.remove();
+        else element.replaceWith(...element.childNodes);
+        continue;
+      }
+      if (element.tagName === 'STYLE') {
+        element.textContent = element.textContent
+          .replace(/@import[^;]+;/gi, '')
+          .replace(/expression\s*\([^)]*\)/gi, '')
+          .replace(/url\s*\(\s*['"]?\s*javascript:[^)]*\)/gi, 'none');
+      }
+      for (const attribute of [...element.attributes]) {
+        const name = attribute.name.toLowerCase();
+        const value = attribute.value;
+        if (name.startsWith('on') || name === 'srcdoc' || name === 'formaction' || name === 'xlink:href') { element.removeAttribute(name); continue; }
+        if (name === 'style') {
+          if (/expression|javascript:|[<>]/i.test(value)) element.removeAttribute(name);
+          continue;
+        }
+        if ((name === 'href' || name === 'src') && !/^(https?:\/\/|data:image\/|\/[^/]|#)/i.test(value.trim())) { element.removeAttribute(name); continue; }
+        if (!['class', 'id', 'title', 'open', 'alt', 'colspan', 'rowspan', 'href', 'src', 'style', 'type', 'value', 'max', 'min'].includes(name) && !name.startsWith('data-')) element.removeAttribute(name);
+      }
+      if (element.tagName === 'A') element.setAttribute('rel', 'noopener noreferrer');
+      if (element.tagName === 'BUTTON') element.setAttribute('type', 'button');
+    }
+    return template.innerHTML;
+  }
+
   async function run(input, rules, chatId, meta = {}, stage = 'display', preview = false) {
     if (window.areRenderingRulesPaused?.() && !preview) return { content: input, isHtml: false, trace: [], warnings: [], excluded: false };
     // 普通聊天恢复直接返回；不把无关规则、空规则送进 Worker 队列。
@@ -126,7 +162,9 @@
       }
       result.warnings.push(...warnings);
       const hasLegacyHtml = rules.some(rule => !rule.options && /<\/?[a-z][^>]*>/i.test(rule.template ?? rule.replaceString ?? ''));
-      if (stage === 'display' && result.isHtml && !hasLegacyHtml) result.content = sanitizeNewHtml(result.content);
+      if (stage === 'display' && result.isHtml && !hasLegacyHtml) {
+        result.content = rules.some(rule => rule.options?.allowStyleHtml) ? sanitizeCardHtml(result.content) : sanitizeNewHtml(result.content);
+      }
       if (stage === 'copy' || stage === 'export') {
         const template = document.createElement('template');
         template.innerHTML = sanitizeNewHtml(result.content);
@@ -157,7 +195,7 @@
     return pending;
   }
 
-  window.RenderingRuleRuntime = { run, sanitizeNewHtml, clear() { results.clear(); resultBytes = 0; reported.clear(); } };
+  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, clear() { results.clear(); resultBytes = 0; reported.clear(); } };
   window.applyRenderingRulesForStage = async (content, chatId, meta = {}, stage = 'copy') => {
     const rules = await db.renderingRules.toArray();
     return run(content, rules, chatId, meta, stage);

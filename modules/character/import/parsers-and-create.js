@@ -96,6 +96,80 @@
     return null;
   }
 
+
+  // 酒馆卡正则（extensions.regex_scripts）→ EPhone 渲染规则。
+  // 只做正则替换；tavern_helper 等卡内 JS 一律不导入、不执行。
+  function findTavernRegexScripts(cardData) {
+    const candidates = [
+      cardData.data?.extensions?.regex_scripts,
+      cardData.extensions?.regex_scripts,
+      cardData.data?.regex_scripts,
+      cardData.regex_scripts
+    ];
+    for (const list of candidates) {
+      if (Array.isArray(list) && list.length > 0) return list;
+    }
+    return [];
+  }
+
+  function mapTavernRegexScripts(scripts, chatId) {
+    const seen = new Set();
+    const rules = [];
+    (Array.isArray(scripts) ? scripts : []).forEach((script, index) => {
+      if (!script || typeof script.findRegex !== 'string' || !script.findRegex) return;
+      const sourceId = script.id ? String(script.id) : '';
+      if (sourceId && seen.has(sourceId)) return;
+      if (sourceId) seen.add(sourceId);
+      const placement = Array.isArray(script.placement) ? script.placement : [];
+      const roles = [];
+      if (placement.includes(1)) roles.push('user');
+      if (placement.includes(2)) roles.push('assistant');
+      const stages = [];
+      if (script.markdownOnly || !script.promptOnly) stages.push('display');
+      if (script.promptOnly || !script.markdownOnly) stages.push('context');
+      let template = typeof script.replaceString === 'string' ? script.replaceString : '';
+      // 状态卡常把整页 HTML 包在 ```html 代码围栏里，去掉围栏才能渲染。
+      template = template.replace(/^\s*```(?:html)?\s*\n?/i, '').replace(/\n?\s*```\s*$/, '');
+      // 酒馆头像宏 → EPhone 外观变量。
+      template = template.replace(/\{\{\s*charAvatarPath\s*\}\}/g, '{{char_avatar}}')
+                         .replace(/\{\{\s*userAvatarPath\s*\}\}/g, '{{user_avatar}}');
+      const options = { stages, allowStyleHtml: true, order: 10000 + index };
+      if (roles.length) options.roles = roles;
+      if (Number.isFinite(script.minDepth)) options.minDepth = script.minDepth;
+      if (Number.isFinite(script.maxDepth)) options.maxDepth = script.maxDepth;
+      rules.push({
+        name: script.scriptName || `酒馆正则 ${index + 1}`,
+        chatId: [chatId],
+        regex: script.findRegex,
+        template,
+        isEnabled: script.disabled !== true,
+        doNotSend: false,
+        executionOrder: 10000 + index,
+        options,
+        sourceScriptId: sourceId || null,
+        sourceKind: 'tavern-card-regex',
+        trimStrings: Array.isArray(script.trimStrings) ? script.trimStrings : []
+      });
+    });
+    return rules;
+  }
+
+  async function importTavernRegexScripts(cardData, chatId) {
+    const rules = mapTavernRegexScripts(findTavernRegexScripts(cardData), chatId);
+    if (!rules.length || !db.renderingRules) return 0;
+    const existing = await db.renderingRules.toArray();
+    const existingKeys = new Set(existing
+      .filter(rule => (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).includes(chatId))
+      .map(rule => rule.sourceScriptId)
+      .filter(Boolean));
+    const fresh = rules.filter(rule => !rule.sourceScriptId || !existingKeys.has(rule.sourceScriptId));
+    if (fresh.length) {
+      await db.renderingRules.bulkAdd(fresh);
+      window.invalidateRenderingRuleCache?.();
+    }
+    return fresh.length;
+  }
+
   async function createChatFromCardData(cardData, avatarBase64 = null) {
     const effectiveCardData = cardData.data || cardData;
     if (!effectiveCardData.name) {
@@ -250,11 +324,20 @@
     window.applyDefaultChatSettings?.(newChat);
     state.chats[newChatId] = newChat;
     await db.chats.put(newChat);
+    let importedRegexCount = 0;
+    try {
+      importedRegexCount = await importTavernRegexScripts(cardData, newChatId);
+    } catch (e) {
+      console.warn('[酒馆卡正则导入] 失败，角色本身已导入:', e);
+    }
     renderChatList();
 
     let successMessage = `角色 "${newChat.name}" 已成功导入！`;
     if (worldBookIdToLink) {
       successMessage += `\n\n其专属的"世界书"也已自动创建并关联。`;
+    }
+    if (importedRegexCount > 0) {
+      successMessage += `\n\n卡内 ${importedRegexCount} 条正则也已导入并绑定本角色（状态栏等将自动渲染）。`;
     }
     if (alternateGreetings.length > 1) {
       successMessage += `\n\n检测到 ${alternateGreetings.length} 条开场白，可在"聊天设置"中切换。`;
@@ -327,6 +410,8 @@
   }
 
   // ========== 全局暴露 ==========
+  window.mapTavernRegexScripts = mapTavernRegexScripts;
+  window.findTavernRegexScripts = findTavernRegexScripts;
   window.handleCardImport = handleCardImport;
   window.handleCharacterFileImport = handleCharacterFileImport;
   window.handleSwitchGreeting = handleSwitchGreeting;

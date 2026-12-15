@@ -112,6 +112,11 @@
   }
 
   async function createMessageElement(msg, chat) {
+    // 酒馆正则深度：最后一条为 0，越旧越大（供 minDepth/maxDepth 判断）。
+    const historyList = Array.isArray(chat?.history) ? chat.history : [];
+    let historyIndex = historyList.indexOf(msg);
+    if (historyIndex < 0) historyIndex = historyList.findIndex(item => item && item.timestamp === msg.timestamp && item.role === msg.role);
+    const messageDepth = historyIndex >= 0 ? historyList.length - 1 - historyIndex : undefined;
 
     // 【主屏幕QQ undefined过滤】如果是AI消息且内容为空或undefined，直接返回null不显示
     if (msg.role === 'assistant' && msg.type !== 'recalled_message' && msg.type !== 'post_deleted_notice' &&
@@ -320,7 +325,7 @@
       if (msg.type === 'offline_text') {
 
         const originalText = msg.content || `${msg.dialogue || ''} ${msg.description || ''}`.trim();
-        const renderedOfflineText = await applyRenderingRulesDetailed(originalText, chat.id, { messageId: msg.id ?? msg.timestamp, timestamp: msg.timestamp, role: msg.role, type: msg.type, field: 'content', isGroup: !!chat.isGroup });
+        const renderedOfflineText = await applyRenderingRulesDetailed(originalText, chat.id, { messageId: msg.id ?? msg.timestamp, timestamp: msg.timestamp, role: msg.role, type: msg.type, field: 'content', isGroup: !!chat.isGroup, depth: messageDepth });
         const combinedText = renderedOfflineText.content;
         if (renderedOfflineText.excluded) wrapper.hidden = true;
 
@@ -995,7 +1000,7 @@
       return wrapper;
     } else {
       const processedContent = String(rawContent);
-      const renderedText = await applyRenderingRulesDetailed(processedContent, chat.id, { messageId: msg.id ?? msg.timestamp, timestamp: msg.timestamp, role: msg.role, type: msg.type, field: 'content', isGroup: !!chat.isGroup });
+      const renderedText = await applyRenderingRulesDetailed(processedContent, chat.id, { messageId: msg.id ?? msg.timestamp, timestamp: msg.timestamp, role: msg.role, type: msg.type, field: 'content', isGroup: !!chat.isGroup, depth: messageDepth });
       const processedByRule = renderedText.content;
       if (renderedText.excluded) wrapper.hidden = true;
       if (renderedText.isHtml && processedByRule !== processedContent) {

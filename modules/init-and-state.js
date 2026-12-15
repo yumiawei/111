@@ -453,7 +453,9 @@ if (!window.__appBootstrapStarted) {
         if (typeof chat.settings.enableCharacterSpark !== 'boolean') chat.settings.enableCharacterSpark = false;
         if (typeof chat.settings.enableSharedPet !== 'boolean') chat.settings.enableSharedPet = false;
       }
-      if (typeof chat.settings.enableTimePerception === 'undefined') {
+      // 默认开十项：仅未设置时打开，已有显式开关不覆盖。
+      if (window.applyDefaultOnChatSettings) window.applyDefaultOnChatSettings(chat);
+      else if (typeof chat.settings.enableTimePerception === 'undefined') {
         chat.settings.enableTimePerception = true;
       }
       if (!chat.settings.lyricsPosition) {
