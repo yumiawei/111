@@ -84,28 +84,6 @@ if (!window.__appBootstrapStarted) {
   window.audioPlayer = audioPlayer;
 
   async function loadAllDataFromDB() {
-    // 【默认API骨架】数据库里尚无任何 API/MCP 配置（全新浏览器/设备）时，
-    // 先写入随应用发布的骨架配置（密钥为空），紧接着的读取便能直接读到它；
-    // 已配置过的浏览器完全不介入，任何异常都静默跳过，绝不阻断启动。
-    if (typeof window.seedDefaultApiConfigIfUnconfigured === 'function') {
-      try {
-        await window.seedDefaultApiConfigIfUnconfigured();
-      } catch (seedError) {
-        console.warn('[默认API骨架] 种子写入异常，跳过:', seedError);
-      }
-    }
-
-    // 【内置表情包】表情表与分类表都为空（全新浏览器/设备）时，先种入随应用
-    // 发布的 default-stickers.json，紧接着的读取便能直接读到；已有任何表情
-    // 或分类的浏览器完全不介入，任何异常都静默跳过，绝不阻断启动。
-    if (typeof window.seedDefaultStickersIfEmpty === 'function') {
-      try {
-        await window.seedDefaultStickersIfEmpty();
-      } catch (seedError) {
-        console.warn('[内置表情包] 种子写入异常，跳过:', seedError);
-      }
-    }
-
     const [
       chatsArr, apiConfig, loadedGlobalSettings, userStickers, worldBooks,
       musicLib, personaPresets, qzoneSettings, initialFavorites,
@@ -122,25 +100,6 @@ if (!window.__appBootstrapStarted) {
       db.presets.toArray(),
       db.quickReplies.toArray()
     ]);
-
-
-    // 【默认外观】数据库中尚无 globalSettings 记录（全新浏览器/设备）时，
-    // 载入随应用发布的默认外观配置作为初始值；已有记录则完全不介入，
-    // 用户在当前浏览器中的外观调整永远优先。种子数据随后走与手动导入
-    // 外观配置相同的合并路径（默认值打底 + 配置覆盖）。
-    let effectiveLoadedGlobalSettings = loadedGlobalSettings;
-    let usedDefaultAppearanceSeed = false;
-    if (!effectiveLoadedGlobalSettings && typeof window.loadDefaultAppearanceSeed === 'function') {
-      try {
-        const seedSettings = await window.loadDefaultAppearanceSeed();
-        if (seedSettings) {
-          effectiveLoadedGlobalSettings = seedSettings;
-          usedDefaultAppearanceSeed = true;
-        }
-      } catch (seedError) {
-        console.warn('[默认外观] 种子载入异常，使用内置默认外观:', seedError);
-      }
-    }
 
 
     state.presets = allPresets || [];
@@ -254,7 +213,7 @@ if (!window.__appBootstrapStarted) {
     };
     state.globalSettings = {
       ...defaultGlobalSettings,
-      ...(effectiveLoadedGlobalSettings || {})
+      ...(loadedGlobalSettings || {})
     };
     if (!Number.isFinite(state.globalSettings.apiTemperature)) {
       state.globalSettings.apiTemperature = defaultGlobalSettings.apiTemperature;
@@ -296,27 +255,6 @@ if (!window.__appBootstrapStarted) {
       ...(state.globalSettings.myphoneAppIcons || {})
     };
 
-    // 【默认外观】首次载入种子外观后立即落盘，保证种子只生效一次：
-    // 之后每次启动都能在数据库里读到这条记录，不会重复套用默认外观。
-    if (usedDefaultAppearanceSeed) {
-      try {
-        await db.globalSettings.put(state.globalSettings);
-      } catch (seedSaveError) {
-        console.warn('[默认外观] 种子外观保存失败:', seedSaveError);
-      }
-    }
-
-    // 【魔改·美化图片迁移】把已保存外观中旧 postimage 美化图片链接替换为
-    // 自有图床链接（见 appearance-theme.js），在外观应用前完成并写回数据库；
-    // 幂等，异常静默跳过，绝不阻断启动。
-    if (typeof window.migrateAppearanceImageUrls === 'function') {
-      try {
-        await window.migrateAppearanceImageUrls();
-      } catch (migrationError) {
-        console.warn('[美化图片迁移] 异常，跳过:', migrationError);
-      }
-    }
-
     // 仅迁移明确的官方旧默认图标。其他 URL/Base64 均属于用户自定义内容，必须保留。
     const appIconDefaultsMigrationVersion = 2;
     const savedAppIconDefaultsMigrationVersion = Number(state.globalSettings.appIconDefaultsMigrationVersion) || 0;
@@ -340,104 +278,6 @@ if (!window.__appBootstrapStarted) {
       db.globalSettings.put(state.globalSettings).catch(console.error);
     }
 
-    // 【魔改·Hello Kitty 图标一键更换】只跑一次（版本号控制）：
-    // 没图案的图标（缺失/通用占位图 IMG-6436/纯色 SVG 字形默认图）以及
-    // 在本机加载失败的外链图标，换成 Hello Kitty 贴纸；有图案且能加载的
-    // 自定义图标一律不动。MCP/信息/桌宠已有图案，明确排除。
-    // 同时种入可选外观预设「Hello Kitty 全套（全部图标）」：只进预设列表，
-    // 不覆盖当前外观，她想换时在外观设置里选它即可（切换前自动备份当前外观）。
-    if ((Number(state.globalSettings.kittyIconMigrationVersion) || 0) < 1
-        && typeof KITTY_ICON_STICKERS !== 'undefined') {
-      const kittyPriorityIcons = ['online-app', 'forum', 'new-world', 'thought-chain',
-        'api-call-inspector', 'service-center', 'script', 'widget-market'];
-      const kittyExcludedIcons = new Set(['mcp', 'messages', 'desktop-pet']);
-      const kittySections = [
-        ['appIcons', Object.keys(DEFAULT_APP_ICONS).concat(['wechat-connect'])],
-        ['cphoneAppIcons', Object.keys(DEFAULT_CPHONE_ICONS)],
-        ['myphoneAppIcons', Object.keys(DEFAULT_MYPHONE_ICONS)]
-      ];
-      const isKittySticker = v => typeof v === 'string' && KITTY_ICON_STICKERS.includes(v);
-      const isNoPatternIcon = v => !v || typeof v !== 'string' || !v.trim()
-        || v.includes('IMG-6436') || v.startsWith('data:image/svg+xml');
-      let kittyChanged = false;
-      const kittyProbeList = [];
-      let kittyOrder = 0;
-      kittySections.forEach(([section, ids]) => {
-        if (!state.globalSettings[section]) state.globalSettings[section] = {};
-        const allIds = ids.concat(Object.keys(state.globalSettings[section]).filter(id => !ids.includes(id)));
-        allIds.forEach(iconId => {
-          const order = kittyOrder++;
-          if (section === 'appIcons' && kittyExcludedIcons.has(iconId)) return;
-          const savedIcon = state.globalSettings[section][iconId];
-          if (isKittySticker(savedIcon)) return;
-          const priorityIndex = section === 'appIcons' ? kittyPriorityIcons.indexOf(iconId) : -1;
-          const sticker = priorityIndex >= 0
-            ? KITTY_ICON_STICKERS[priorityIndex]
-            : KITTY_ICON_STICKERS[(8 + order) % KITTY_ICON_STICKERS.length];
-          if (isNoPatternIcon(savedIcon)) {
-            state.globalSettings[section][iconId] = sticker;
-            kittyChanged = true;
-          } else if (/^https?:\/\//.test(savedIcon)) {
-            kittyProbeList.push({ section, iconId, url: savedIcon, sticker });
-          }
-          // data:image  base64 等本地图案图标：能显示，不动。
-        });
-      });
-      if (kittyChanged) db.globalSettings.put(state.globalSettings).catch(console.error);
-
-      // 外链图标在本机探测：加载成功=有图案不动；失败/超时=没图案，换贴纸。
-      // 异步进行不阻塞启动，全部探完才落版本号，中途关掉下次会重跑（幂等）。
-      Promise.all(kittyProbeList.map(item => new Promise(resolve => {
-        const img = new Image();
-        const timer = setTimeout(() => resolve(false), 8000);
-        img.onload = () => { clearTimeout(timer); resolve(true); };
-        img.onerror = () => { clearTimeout(timer); resolve(false); };
-        img.src = item.url;
-      }).then(ok => {
-        if (!ok && state.globalSettings[item.section][item.iconId] === item.url) {
-          state.globalSettings[item.section][item.iconId] = item.sticker;
-          kittyChanged = true;
-        }
-      }))).then(async () => {
-        state.globalSettings.kittyIconMigrationVersion = 1;
-        try { await db.globalSettings.put(state.globalSettings); } catch (e) { console.error(e); }
-        if (kittyChanged) {
-          window.applyAppIcons?.();
-          window.applyCPhoneAppIcons?.();
-          window.applyMyPhoneAppIconsGlobal?.();
-          window.renderIconSettings?.();
-          window.renderCPhoneIconSettings?.();
-          window.renderMyPhoneIconSettings?.();
-        }
-      }).catch(console.error);
-
-      // 种入可选的「Hello Kitty 全套」预设（全部图标换贴纸），不覆盖当前外观。
-      (async () => {
-        try {
-          if (state.globalSettings.kittyAllPresetSeeded) return;
-          const existing = await db.appearancePresets
-            .where({ name: KITTY_ALL_ICONS_PRESET_NAME, type: 'appearance' }).first();
-          if (!existing) {
-            let n = 0;
-            const allKitty = ids => Object.fromEntries(ids.map(id =>
-              [id, KITTY_ICON_STICKERS[(n++) % KITTY_ICON_STICKERS.length]]));
-            await db.appearancePresets.add({
-              name: KITTY_ALL_ICONS_PRESET_NAME,
-              type: 'appearance',
-              value: {
-                __kittyAllIcons: true,
-                appIcons: allKitty(Object.keys(DEFAULT_APP_ICONS).concat(['wechat-connect'])),
-                cphoneAppIcons: allKitty(Object.keys(DEFAULT_CPHONE_ICONS)),
-                myphoneAppIcons: allKitty(Object.keys(DEFAULT_MYPHONE_ICONS))
-              }
-            });
-          }
-          state.globalSettings.kittyAllPresetSeeded = true;
-          await db.globalSettings.put(state.globalSettings);
-        } catch (e) { console.warn('[Hello Kitty 预设] 种入失败:', e); }
-      })();
-    }
-
     // 启动阶段会多次按 id 关联群成员；建立只读索引，避免角色较多时反复全表扫描。
     const startupChatById = new Map();
     chatsArr.forEach(chat => {
@@ -453,9 +293,7 @@ if (!window.__appBootstrapStarted) {
         if (typeof chat.settings.enableCharacterSpark !== 'boolean') chat.settings.enableCharacterSpark = false;
         if (typeof chat.settings.enableSharedPet !== 'boolean') chat.settings.enableSharedPet = false;
       }
-      // 默认开十项：仅未设置时打开，已有显式开关不覆盖。
-      if (window.applyDefaultOnChatSettings) window.applyDefaultOnChatSettings(chat);
-      else if (typeof chat.settings.enableTimePerception === 'undefined') {
+      if (typeof chat.settings.enableTimePerception === 'undefined') {
         chat.settings.enableTimePerception = true;
       }
       if (!chat.settings.lyricsPosition) {
@@ -711,8 +549,7 @@ if (!window.__appBootstrapStarted) {
       githubUsername: '',
       githubRepo: '',
       githubToken: '',
-      githubFilename: 'ephone_backup.json',
-      imageContextLimit: 3
+      githubFilename: 'ephone_backup.json'
     };
     
     // 合并默认配置和数据库配置，确保新增字段不会丢失
@@ -816,6 +653,7 @@ if (!window.__appBootstrapStarted) {
     
     showScreen('home-screen');
     window.__appInitCompleted = true;
+    window.dispatchEvent(new Event('ephone-video-ready'));
     } finally {
       window.__appInitInProgress = false;
     }
