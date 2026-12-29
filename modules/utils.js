@@ -445,9 +445,15 @@ const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
 // 请求发到全局端点 aiplatform.googleapis.com，Key 放 x-goog-api-key 头。
 // 快速模式端点不带项目/地区（官方口径），项目ID只存设置里对照，地区固定 global。
 const VERTEX_EXPRESS_API_URL = 'https://aiplatform.googleapis.com'
+const VERTEX_RELAY_API_URL = 'https://vertex.ffgghh.ccwu.cc'
 function isVertexExpressUrl(url) {
   const value = String(url || '').trim().replace(/\/+$/, '');
-  return /^(https?:)?\/\/([a-z0-9-]+-)?aiplatform\.googleapis\.com(\/.*)?$/i.test(value);
+  return /^(https?:)?\/\/([a-z0-9-]+-)?aiplatform\.googleapis\.com(\/.*)?$/i.test(value)
+    || /^https?:\/\/vertex\.ffgghh\.ccwu\.cc(\/.*)?$/i.test(value);
+}
+function vertexBaseUrl(url) {
+  const value = String(url || '').trim().replace(/\/+$/, '');
+  return /vertex\.ffgghh\.ccwu\.cc/i.test(value) ? VERTEX_RELAY_API_URL : VERTEX_EXPRESS_API_URL;
 }
 function isGeminiNativeUrl(url) {
   const value = String(url || '').trim().replace(/\/+$/, '');

@@ -927,7 +927,7 @@
     syncRoleVertex();
     document.getElementById('role-api-proxy').addEventListener('input', syncRoleVertex);
     document.getElementById('role-api-use-vertex').addEventListener('click', () => {
-      document.getElementById('role-api-proxy').value = 'https://aiplatform.googleapis.com';
+      document.getElementById('role-api-proxy').value = 'https://vertex.ffgghh.ccwu.cc';
       if (!document.getElementById('role-api-key').value && state.apiConfig.apiKey && typeof isVertexExpressUrl === 'function' && isVertexExpressUrl(state.apiConfig.proxyUrl)) {
         document.getElementById('role-api-key').value = state.apiConfig.apiKey;
       }

@@ -286,7 +286,7 @@
     syncVertexFields();
     bindApiSettingsListener(document.getElementById('proxy-url'), 'input', syncVertexFields);
     bindApiSettingsListener(document.getElementById('use-vertex-express-btn'), 'click', () => {
-      document.getElementById('proxy-url').value = VERTEX_EXPRESS_API_URL;
+      document.getElementById('proxy-url').value = VERTEX_RELAY_API_URL;
       syncVertexFields();
       document.getElementById('api-key').focus();
       showToast('已切 Vertex 快速模式：填 Key 和项目ID，再选模型，最后点右上完成保存');

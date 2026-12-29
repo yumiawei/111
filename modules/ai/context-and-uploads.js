@@ -214,6 +214,7 @@
     // AI Studio Key 不通用，按 Key 对照不会误判到 Gemini 原生）。
     const vertexByUrl = options.proxyUrl ? isVertexExpressUrl(options.proxyUrl) : null;
     let useVertex = vertexByUrl;
+    let matchedVertexUrl = options.proxyUrl || '';
     if (useVertex === null) {
       const keyList = String(apiKey || '').split(',').map(item => item.trim()).filter(Boolean);
       const configPairs = [
@@ -224,8 +225,10 @@
         [state.apiConfig?.couplespaceProxyUrl, state.apiConfig?.couplespaceApiKey],
         ...Object.values(state.chats || {}).map(chat => [chat?.apiOverride?.proxyUrl, chat?.apiOverride?.apiKey])
       ];
-      useVertex = configPairs.some(([url, key]) => isVertexExpressUrl(url)
+      const matchedPair = configPairs.find(([url, key]) => isVertexExpressUrl(url)
         && String(key || '').split(',').map(item => item.trim()).some(item => item && keyList.includes(item)));
+      useVertex = !!matchedPair;
+      if (matchedPair) matchedVertexUrl = matchedPair[0];
       if (!useVertex && isVertexExpressUrl(state.apiConfig?.proxyUrl)
         && !configPairs.some(([url, key]) => url && !isVertexExpressUrl(url)
           && String(key || '').split(',').map(item => item.trim()).some(item => item && keyList.includes(item)))) {
@@ -243,7 +246,7 @@
 
     return {
       url: useVertex
-        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(cleanModel)}:generateContent`
+        ? `${vertexBaseUrl(matchedVertexUrl || state.apiConfig?.proxyUrl)}/v1/publishers/google/models/${encodeURIComponent(cleanModel)}:generateContent`
         : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${getRandomValue(apiKey)}`,
       data: {
         method: 'POST',
