@@ -872,6 +872,9 @@
           <div id="role-api-details" style="display: none;">
             <div class="role-api-section">
               <div class="role-api-field">
+                <button type="button" id="role-api-use-vertex" class="role-api-fetch-btn" style="width:100%;padding:10px;">Vertex 快速模式（快速V）</button>
+              </div>
+              <div class="role-api-field">
                 <label class="role-api-label">反代地址</label>
                 <input type="text" id="role-api-proxy" class="role-api-input" placeholder="https://api.openai.com/v1">
               </div>
@@ -881,6 +884,10 @@
                 <input type="password" id="role-api-key" class="role-api-input" placeholder="sk-...">
               </div>
               
+              <div class="role-api-field" id="role-api-vertex-fields" style="display:none;">
+                <label class="role-api-label">Vertex 项目ID（地区 global）</label>
+                <input type="text" id="role-api-vertex-project" class="role-api-input" placeholder="horizontal-...">
+              </div>
               <div class="role-api-field">
                 <label class="role-api-label">模型</label>
                 <div class="role-api-model-row">
@@ -911,7 +918,29 @@
     document.getElementById('role-api-proxy').value = apiOverride.proxyUrl || '';
     document.getElementById('role-api-key').value = apiOverride.apiKey || '';
     document.getElementById('role-api-model-input').value = apiOverride.model || '';
-    
+    document.getElementById('role-api-vertex-project').value = apiOverride.vertexProjectId || state.apiConfig.vertexProjectId || '';
+    const syncRoleVertex = () => {
+      const isV = typeof isVertexExpressUrl === 'function' && isVertexExpressUrl(document.getElementById('role-api-proxy').value);
+      document.getElementById('role-api-vertex-fields').style.display = isV ? '' : 'none';
+      return isV;
+    };
+    syncRoleVertex();
+    document.getElementById('role-api-proxy').addEventListener('input', syncRoleVertex);
+    document.getElementById('role-api-use-vertex').addEventListener('click', () => {
+      document.getElementById('role-api-proxy').value = 'https://aiplatform.googleapis.com';
+      if (!document.getElementById('role-api-key').value && state.apiConfig.apiKey && typeof isVertexExpressUrl === 'function' && isVertexExpressUrl(state.apiConfig.proxyUrl)) {
+        document.getElementById('role-api-key').value = state.apiConfig.apiKey;
+      }
+      const preset = ['gemini-4-carbon','gemini-4-neon','gemini-4-argon','gemini-4-hydrogen','gemini-3.8-flash'];
+      const select = document.getElementById('role-api-model-select');
+      select.innerHTML = '<option value="">选择模型</option>' + preset.map(m => `<option value="${m}">${m}（快速V）</option>`).join('');
+      if (!preset.includes(document.getElementById('role-api-model-input').value.trim())) {
+        document.getElementById('role-api-model-input').value = 'gemini-4-carbon';
+      }
+      syncRoleVertex();
+      if (typeof showToast === 'function') showToast('已切快速V：填Key，选模型，点右上保存');
+    });
+
     const detailsDiv = document.getElementById('role-api-details');
     detailsDiv.style.display = apiOverride.enabled ? 'block' : 'none';
     
@@ -943,6 +972,13 @@
       `;
       
       try {
+        if (typeof isVertexExpressUrl === 'function' && isVertexExpressUrl(proxyUrl)) {
+          const preset = ['gemini-4-carbon','gemini-4-neon','gemini-4-argon','gemini-4-hydrogen','gemini-3.8-flash'];
+          const select = document.getElementById('role-api-model-select');
+          select.innerHTML = '<option value="">选择模型</option>' + preset.map(m => `<option value="${m}">${m}（快速V）</option>`).join('');
+          if (typeof showToast === 'function') showToast('快速V模型已列出，选一个保存');
+          return;
+        }
         const response = await fetch(`${proxyUrl}/v1/models`, {
           apiTrace: globalThis.ApiCallInspector?.step(null, '获取角色专用模型列表', { path: '模型设置 → 角色独立设置', chat, trigger: '点获取模型' }),
           method: 'GET',
@@ -1030,7 +1066,9 @@
     chat.apiOverride.enabled = enabled;
     chat.apiOverride.proxyUrl = document.getElementById('role-api-proxy').value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
     chat.apiOverride.apiKey = document.getElementById('role-api-key').value.trim();
-    
+    chat.apiOverride.vertexProjectId = document.getElementById('role-api-vertex-project')?.value.trim() || '';
+    chat.apiOverride.vertexRegion = 'global';
+
     // 优先使用手动输入的模型名称
     const modelInput = document.getElementById('role-api-model-input').value.trim();
     const modelSelect = document.getElementById('role-api-model-select').value;
