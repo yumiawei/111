@@ -117,6 +117,7 @@ if (!window.__appBootstrapStarted) {
       globalFontSize: 16,
       enableThoughts: false,              // 新增：全局心声开关，默认关闭
       enableOnlineOnlyRestriction: true,   // 全局线下关系与见面限制，角色默认跟随
+      enableAdultRoleplay: true,          // 成人向破限预设，默认开启（设置-AI行为控制可关）
       customThoughtsPromptEnabled: false,  // 自定义心声提示词开关，默认关闭
       customThoughtsPrompt: '',            // 自定义心声提示词内容，空字符串表示使用默认
       customThoughtsUIEnabled: false,      // 自定义心声外观开关，默认关闭
