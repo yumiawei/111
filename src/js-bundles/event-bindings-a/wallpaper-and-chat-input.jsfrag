@@ -682,15 +682,29 @@
           }) }
         );
 
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw new Error(`无法获取模型列表 (${response.status}): ${errorText}`);
-        }
+        // Vertex 快速模式的模型列表接口不一定返回 Gemini 4 系列，
+        // 拉取失败/没返回时也把官方模型名预置进列表，能不能调以账号权限为准。
+        const vertexPresetModels = isVertex ? [
+          'gemini-4-neon', 'gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-3.8-flash'
+        ].map(id => ({ id, label: `${id}（快速V）` })) : [];
 
-        const data = await response.json();
+        let data;
+        if (!response.ok) {
+          if (!isVertex) {
+            const errorText = await response.text();
+            throw new Error(`无法获取模型列表 (${response.status}): ${errorText}`);
+          }
+          data = { models: [] };
+        } else {
+          data = await response.json();
+        }
         let models = isGemini ? (data.models || []).map(model => ({
           id: String(model.name || '').split('/').pop()
         })).filter(model => model.id && (!isVertex || model.id.startsWith('gemini'))) : data.data;
+        if (isVertex) {
+          const seen = new Set(vertexPresetModels.map(model => model.id));
+          models = [...vertexPresetModels, ...(models || []).filter(model => !seen.has(model.id))];
+        }
 
         if (!models || models.length === 0) {
           throw new Error('返回的模型列表为空');
@@ -712,7 +726,7 @@
         models.forEach(model => {
           const option = document.createElement('option');
           option.value = model.id;
-          option.textContent = model.id;
+          option.textContent = model.label || model.id;
           if (model.id === savedModel) option.selected = true;
           modelSelect.appendChild(option);
         });

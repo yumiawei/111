@@ -55,4 +55,17 @@ test('设置页有 Vertex 快速模式入口与项目ID/地区字段', () => {
   assert.match(html, /id="use-vertex-express-btn"/);
   assert.match(html, /id="vertex-project-id"/);
   assert.match(html, /id="vertex-region" value="global"/);
+  assert.match(html, /gemini-4-neon \/ gemini-4-argon/);
+});
+
+test('Gemini 4 模型名手写直通请求，拉取列表预置 4 系列', () => {
+  const context = runtime({ proxyUrl: 'https://aiplatform.googleapis.com', apiKey: 'vertex-key' });
+  for (const model of ['gemini-4-neon', 'gemini-4-argon']) {
+    const request = context.toGeminiRequestData(model, 'vertex-key', '系统', [{ role: 'user', content: '你好' }]);
+    assert.equal(request.url, `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`);
+  }
+  const frag = read('src/js-bundles/event-bindings-a/wallpaper-and-chat-input.jsfrag');
+  for (const model of ['gemini-4-neon', 'gemini-4-argon', 'gemini-4-carbon', 'gemini-4-hydrogen']) {
+    assert.match(frag, new RegExp(model));
+  }
 });
