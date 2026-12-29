@@ -284,6 +284,41 @@
     const vertexRegionInput = document.getElementById('vertex-region');
     if (vertexRegionInput) vertexRegionInput.value = state.apiConfig.vertexRegion || 'global';
     syncVertexFields();
+    // 快速V双槽位：当前槽位/槽位表暂存在 window，保存时由保存流程落盘；
+    // 切到已有槽位时立即落盘，真正一键切换。
+    window.__vertexSlots = normalizeVertexSlots(state.apiConfig.vertexSlots);
+    window.__vertexActiveSlot = state.apiConfig.vertexActiveSlot === 1 ? 1 : 0;
+    const switchVertexBtn = document.getElementById('switch-vertex-slot-btn');
+    const syncSwitchVertexBtn = () => {
+      if (switchVertexBtn) switchVertexBtn.textContent = `切换快速V（当前槽位${(window.__vertexActiveSlot === 1 ? 1 : 0) + 1}）`;
+    };
+    syncSwitchVertexBtn();
+    bindApiSettingsListener(switchVertexBtn, 'click', async () => {
+      const prepared = prepareVertexSlots(window.__vertexSlots, window.__vertexActiveSlot,
+        document.getElementById('api-key').value, vertexProjectInput?.value);
+      const target = 1 - prepared.activeSlot;
+      window.__vertexSlots = prepared.slots;
+      window.__vertexActiveSlot = target;
+      document.getElementById('proxy-url').value = VERTEX_RELAY_API_URL;
+      syncVertexFields();
+      syncSwitchVertexBtn();
+      const slot = prepared.slots[target];
+      if (!slot.apiKey) {
+        document.getElementById('api-key').value = '';
+        if (vertexProjectInput) vertexProjectInput.value = '';
+        document.getElementById('api-key').focus();
+        showToast(`槽位${target + 1}还是空的：填第二个快速V的Key和项目ID，再点右上完成保存`);
+        return;
+      }
+      document.getElementById('api-key').value = slot.apiKey;
+      if (vertexProjectInput) vertexProjectInput.value = slot.projectId;
+      const nextApiConfig = { ...state.apiConfig, proxyUrl: VERTEX_RELAY_API_URL,
+        apiKey: slot.apiKey, vertexProjectId: slot.projectId, vertexRegion: 'global',
+        vertexSlots: prepared.slots, vertexActiveSlot: target };
+      await (window.saveSettingsRecord ? window.saveSettingsRecord(db.apiConfig, nextApiConfig) : db.apiConfig.put(nextApiConfig));
+      Object.assign(state.apiConfig, nextApiConfig);
+      showToast(`已切换到快速V槽位${target + 1}并保存`);
+    });
     bindApiSettingsListener(document.getElementById('proxy-url'), 'input', syncVertexFields);
     bindApiSettingsListener(document.getElementById('use-vertex-express-btn'), 'click', () => {
       document.getElementById('proxy-url').value = VERTEX_RELAY_API_URL;

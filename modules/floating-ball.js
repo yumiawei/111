@@ -873,6 +873,7 @@
             <div class="role-api-section">
               <div class="role-api-field">
                 <button type="button" id="role-api-use-vertex" class="role-api-fetch-btn" style="width:100%;padding:10px;">Vertex 快速模式（快速V）</button>
+                <button type="button" id="role-api-switch-vertex" class="role-api-fetch-btn" style="width:100%;padding:10px;margin-top:8px;">切换快速V（当前槽位1）</button>
               </div>
               <div class="role-api-field">
                 <label class="role-api-label">反代地址</label>
@@ -925,6 +926,46 @@
       return isV;
     };
     syncRoleVertex();
+    // 快速V双槽位（与主API共用槽位表，本角色单独记当前槽位）
+    const roleVertexSlots0 = typeof normalizeVertexSlots === 'function'
+      ? normalizeVertexSlots(state.apiConfig.vertexSlots) : [{apiKey:'',projectId:''},{apiKey:'',projectId:''}];
+    const roleKeyNow = document.getElementById('role-api-key').value.trim();
+    const matchedSlot = roleVertexSlots0.findIndex(slot => slot.apiKey && slot.apiKey === roleKeyNow);
+    window.__roleVertexPending = {
+      chatId,
+      slots: roleVertexSlots0,
+      activeSlot: matchedSlot >= 0 ? matchedSlot
+        : (apiOverride.vertexActiveSlot === 1 ? 1 : (state.apiConfig.vertexActiveSlot === 1 ? 1 : 0))
+    };
+    const roleSwitchBtn = document.getElementById('role-api-switch-vertex');
+    const syncRoleSwitchBtn = () => {
+      roleSwitchBtn.textContent = `切换快速V（当前槽位${window.__roleVertexPending.activeSlot + 1}）`;
+    };
+    syncRoleSwitchBtn();
+    roleSwitchBtn.addEventListener('click', async () => {
+      const pending = window.__roleVertexPending;
+      const prepared = prepareVertexSlots(pending.slots, pending.activeSlot,
+        document.getElementById('role-api-key').value,
+        document.getElementById('role-api-vertex-project').value);
+      const target = 1 - prepared.activeSlot;
+      pending.slots = prepared.slots;
+      pending.activeSlot = target;
+      document.getElementById('role-api-proxy').value = 'https://vertex.ffgghh.ccwu.cc';
+      syncRoleVertex();
+      syncRoleSwitchBtn();
+      const slot = prepared.slots[target];
+      if (!slot.apiKey) {
+        document.getElementById('role-api-key').value = '';
+        document.getElementById('role-api-vertex-project').value = '';
+        document.getElementById('role-api-key').focus();
+        if (typeof showToast === 'function') showToast(`槽位${target + 1}还是空的：填第二个快速V的Key和项目ID，再点右上保存`);
+        return;
+      }
+      document.getElementById('role-api-key').value = slot.apiKey;
+      document.getElementById('role-api-vertex-project').value = slot.projectId;
+      await saveRoleApiConfig(chatId);
+      if (typeof showToast === 'function') showToast(`已切换到快速V槽位${target + 1}并保存`);
+    });
     document.getElementById('role-api-proxy').addEventListener('input', syncRoleVertex);
     document.getElementById('role-api-use-vertex').addEventListener('click', () => {
       document.getElementById('role-api-proxy').value = 'https://vertex.ffgghh.ccwu.cc';
@@ -1068,6 +1109,20 @@
     chat.apiOverride.apiKey = document.getElementById('role-api-key').value.trim();
     chat.apiOverride.vertexProjectId = document.getElementById('role-api-vertex-project')?.value.trim() || '';
     chat.apiOverride.vertexRegion = 'global';
+    // 快速V双槽位落盘：槽位表存全局 apiConfig，本角色记当前槽位
+    const rolePending = window.__roleVertexPending;
+    if (rolePending && rolePending.chatId === chatId
+      && typeof isVertexExpressUrl === 'function' && isVertexExpressUrl(chat.apiOverride.proxyUrl)
+      && typeof prepareVertexSlots === 'function') {
+      const prepared = prepareVertexSlots(rolePending.slots, rolePending.activeSlot,
+        chat.apiOverride.apiKey, chat.apiOverride.vertexProjectId);
+      chat.apiOverride.vertexActiveSlot = prepared.activeSlot;
+      const nextApiConfig = { ...state.apiConfig, vertexSlots: prepared.slots };
+      await db.apiConfig.put(nextApiConfig);
+      Object.assign(state.apiConfig, nextApiConfig);
+      window.__vertexSlots = prepared.slots;
+      rolePending.slots = prepared.slots;
+    }
 
     // 优先使用手动输入的模型名称
     const modelInput = document.getElementById('role-api-model-input').value.trim();

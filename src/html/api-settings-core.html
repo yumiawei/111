@@ -148,8 +148,14 @@
                         <input type="text" id="vertex-region" value="global" readonly>
                     </div>
                 </div>
+                <div class="settings-item">
+                    <label>双Key切换</label>
+                    <div class="settings-right">
+                        <button type="button" id="switch-vertex-slot-btn" class="settings-mini-btn">切换快速V（当前槽位1）</button>
+                    </div>
+                </div>
                 <p class="settings-description" style="padding: 0 15px 10px; color: #888; font-size: 12px;">
-                    快速模式：上面 API Key 填结果文件里的 Key，项目ID填 Project ID，地区固定 global。模型可手写 gemini-4-neon / gemini-4-argon（也可点拉取后选），能不能调看账号权限，报错就换 gemini-3.8-flash。Key 只存在你手机里，不要发给任何人。
+                    快速模式：上面 API Key 填结果文件里的 Key，项目ID填 Project ID，地区固定 global。两个快速V可各存一个槽位：点「切换快速V」，第一次会清空让你填第二个 Key 和项目ID，填好点右上完成保存；之后再点就一键换、自动保存，429 时换另一个。模型可手写 gemini-4-neon / gemini-4-argon（也可点拉取后选）。Key 只存在你手机里，不要发给任何人。
                 </p>
             </div>
             <div class="settings-item">

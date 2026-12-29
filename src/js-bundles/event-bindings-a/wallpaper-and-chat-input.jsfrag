@@ -311,6 +311,19 @@
       nextApiConfig.apiKey = document.getElementById('api-key').value.trim();
       nextApiConfig.vertexProjectId = document.getElementById('vertex-project-id')?.value.trim() || '';
       nextApiConfig.vertexRegion = document.getElementById('vertex-region')?.value.trim() || 'global';
+      // 快速V双槽位落盘：只有当前是快速V时才把 Key 写进当前槽位，
+      // 切去别的来源时保留已存的两个槽位不动。
+      if (typeof isVertexExpressUrl === 'function' && isVertexExpressUrl(nextApiConfig.proxyUrl)
+        && typeof prepareVertexSlots === 'function') {
+        const preparedVertex = prepareVertexSlots(
+          window.__vertexSlots || state.apiConfig.vertexSlots,
+          window.__vertexActiveSlot ?? state.apiConfig.vertexActiveSlot,
+          nextApiConfig.apiKey, nextApiConfig.vertexProjectId);
+        nextApiConfig.vertexSlots = preparedVertex.slots;
+        nextApiConfig.vertexActiveSlot = preparedVertex.activeSlot;
+        window.__vertexSlots = preparedVertex.slots;
+        window.__vertexActiveSlot = preparedVertex.activeSlot;
+      }
       // 优先使用手写输入框的值，如果为空则使用下拉框的值
       const modelInput = document.getElementById('model-input').value.trim();
       nextApiConfig.model = modelInput || document.getElementById('model-select').value;

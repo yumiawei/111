@@ -69,3 +69,28 @@ test('Gemini 4 模型名手写直通请求，拉取列表预置 4 系列', () =>
     assert.match(frag, new RegExp(model));
   }
 });
+
+test('快速V双槽位：存当前、切另一个、空槽位可填', () => {
+  const context = runtime({});
+  const first = context.prepareVertexSlots(undefined, 0, 'key-one', 'project-one');
+  assert.deepEqual(JSON.parse(JSON.stringify(first.slots)), [
+    { apiKey: 'key-one', projectId: 'project-one' },
+    { apiKey: '', projectId: '' }
+  ]);
+  const second = context.prepareVertexSlots(first.slots, 1, 'key-two', 'project-two');
+  assert.equal(second.slots[0].apiKey, 'key-one');
+  assert.equal(second.slots[1].apiKey, 'key-two');
+  // 切回槽位1时不覆盖已存的两个槽位
+  const back = context.prepareVertexSlots(second.slots, 0, 'key-one', 'project-one');
+  assert.equal(back.slots[1].projectId, 'project-two');
+  assert.deepEqual(JSON.parse(JSON.stringify(context.normalizeVertexSlots(null))), [
+    { apiKey: '', projectId: '' }, { apiKey: '', projectId: '' }
+  ]);
+});
+
+test('主API与角色配置都有切换快速V按钮', () => {
+  assert.match(read('src/html/api-settings-core.html'), /id="switch-vertex-slot-btn"/);
+  assert.match(read('modules/floating-ball.js'), /id="role-api-switch-vertex"/);
+  assert.match(read('modules/settings/api-presets.js'), /switch-vertex-slot-btn/);
+  assert.match(read('src/js-bundles/event-bindings-a/wallpaper-and-chat-input.jsfrag'), /vertexSlots/);
+});

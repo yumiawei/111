@@ -455,6 +455,23 @@ function vertexBaseUrl(url) {
   const value = String(url || '').trim().replace(/\/+$/, '');
   return /vertex\.ffgghh\.ccwu\.cc/i.test(value) ? VERTEX_RELAY_API_URL : VERTEX_EXPRESS_API_URL;
 }
+// 快速V双槽位：两个 Key+项目ID 只存本地 apiConfig.vertexSlots，
+// 主API与角色独立配置各记自己当前槽位，一键在两槽位间切换。
+function normalizeVertexSlots(slots) {
+  const list = Array.isArray(slots) ? slots : [];
+  return [0, 1].map(i => ({
+    apiKey: String(list[i]?.apiKey || '').trim(),
+    projectId: String(list[i]?.projectId || '').trim()
+  }));
+}
+function prepareVertexSlots(savedSlots, activeSlot, apiKey, projectId) {
+  const slots = normalizeVertexSlots(savedSlots);
+  const active = activeSlot === 1 ? 1 : 0;
+  if (String(apiKey || '').trim()) {
+    slots[active] = { apiKey: String(apiKey).trim(), projectId: String(projectId || '').trim() };
+  }
+  return { slots, activeSlot: active };
+}
 function isGeminiNativeUrl(url) {
   const value = String(url || '').trim().replace(/\/+$/, '');
   return value === GEMINI_API_URL || value.includes('generativelanguage') || isVertexExpressUrl(value);
