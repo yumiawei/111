@@ -447,7 +447,7 @@ const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
 const VERTEX_EXPRESS_API_URL = 'https://aiplatform.googleapis.com'
 function isVertexExpressUrl(url) {
   const value = String(url || '').trim().replace(/\/+$/, '');
-  return /^https?:\/\/([a-z0-9-]+-)?aiplatform\.googleapis\.com(\/.*)?$/i.test(value);
+  return /^(https?:)?\/\/([a-z0-9-]+-)?aiplatform\.googleapis\.com(\/.*)?$/i.test(value);
 }
 function isGeminiNativeUrl(url) {
   const value = String(url || '').trim().replace(/\/+$/, '');

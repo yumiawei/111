@@ -2755,15 +2755,22 @@ window.initEventBindingsA = async function(state, db) {
           }
         };
 
-        const response = await fetch(
-          isVertex ? 'https://aiplatform.googleapis.com/v1/publishers/google/models?pageSize=100'
-            : isGemini ? `${GEMINI_API_URL}?key=${getRandomValue(key)}` : claudeModels?.url || `${url}/v1/models`,
-          { ...fetchOptions, apiTrace: globalThis.ApiCallInspector?.step(null, '读取可用模型', {
-            path: '模型设置', trigger: '点获取模型',
-            target: { name: ({ 'proxy-url': '主模型', 'secondary-proxy-url': '辅助模型', 'background-proxy-url': '后台模型',
-              'vision-proxy-url': '识图模型', 'couplespace-proxy-url': '情侣空间模型' })[urlInputId], type: '模型设置项' }
-          }) }
-        );
+        let response = null;
+        try {
+          response = await fetch(
+            isVertex ? 'https://aiplatform.googleapis.com/v1/publishers/google/models?pageSize=100'
+              : isGemini ? `${GEMINI_API_URL}?key=${getRandomValue(key)}` : claudeModels?.url || `${url}/v1/models`,
+            { ...fetchOptions, apiTrace: globalThis.ApiCallInspector?.step(null, '读取可用模型', {
+              path: '模型设置', trigger: '点获取模型',
+              target: { name: ({ 'proxy-url': '主模型', 'secondary-proxy-url': '辅助模型', 'background-proxy-url': '后台模型',
+                'vision-proxy-url': '识图模型', 'couplespace-proxy-url': '情侣空间模型' })[urlInputId], type: '模型设置项' }
+            }) }
+          );
+        } catch (fetchError) {
+          // Vertex 列表接口浏览器直连常被 CORS 拦（Failed to fetch），
+          // 不算失败：下面用预置的 4 系列模型列表顶上。
+          if (!isVertex) throw fetchError;
+        }
 
         // Vertex 快速模式的模型列表接口不一定返回 Gemini 4 系列，
         // 拉取失败/没返回时也把官方模型名预置进列表，能不能调以账号权限为准。
@@ -2772,7 +2779,7 @@ window.initEventBindingsA = async function(state, db) {
         ].map(id => ({ id, label: `${id}（快速V）` })) : [];
 
         let data;
-        if (!response.ok) {
+        if (!response || !response.ok) {
           if (!isVertex) {
             const errorText = await response.text();
             throw new Error(`无法获取模型列表 (${response.status}): ${errorText}`);
