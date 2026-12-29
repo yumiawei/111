@@ -160,7 +160,7 @@ ${customNarratorPrompt}`
 
         try {
           let geminiConfig = toGeminiRequestData(model, apiKey, callDecisionPrompt, messagesForCallDecision);
-          let isGemini = proxyUrl === GEMINI_API_URL;
+          let isGemini = isGeminiNativeUrl(proxyUrl);
           const apiTrace = traceApi('决定是否接听视频通话', { message: lastMessage });
           const response = isGemini ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) : await fetch(`${proxyUrl}/v1/chat/completions`, {
             apiTrace,
@@ -314,7 +314,7 @@ ${customNarratorPrompt}`
           }
           ];
 
-          let isGemini = proxyUrl === GEMINI_API_URL;
+          let isGemini = isGeminiNativeUrl(proxyUrl);
           let geminiConfig = toGeminiRequestData(model, apiKey, decisionPrompt, [{
             role: 'user',
             content: "请根据以上设定，立即做出你的决定。"

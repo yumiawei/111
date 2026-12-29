@@ -6210,7 +6210,7 @@ ${linkedContents}
         messagesForApi = [{ role: 'user', content: "轮到你画了，请决定要画什么并给出绘画数据。" }];
       }
 
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       const response = isGemini
@@ -6348,7 +6348,7 @@ ${linkedContents}
 
       const messagesForApi = [{ role: 'user', content: "请给我出个题吧" }];
 
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       try {
@@ -6581,7 +6581,7 @@ ${finalInstruction}
             const visionModel = state.apiConfig.visionModel;
             const visionPrompt = '请详细描述这张画的内容，包括画面中的形状、颜色、物体等信息。';
             let imgDesc = '';
-            const isVisionGemini = visionProxyUrl.includes('generativelanguage');
+            const isVisionGemini = isGeminiNativeUrl(visionProxyUrl);
             if (isVisionGemini) {
               const base64Data = imageBase64.split(',')[1];
               const mimeTypeMatch = imageBase64.match(/^data:(.*);base64/);
@@ -6604,7 +6604,7 @@ ${finalInstruction}
           }
         }
 
-        let isGemini = proxyUrl.includes('generativelanguage');
+        let isGemini = isGeminiNativeUrl(proxyUrl);
         let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
         const response = isGemini

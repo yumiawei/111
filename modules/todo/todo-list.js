@@ -90,7 +90,7 @@
     if (!proxyUrl || !apiKey || !model) throw new Error('请先配置 API 地址、密钥和模型。');
     const system = `角色：${chat.originalName || chat.name}\n人设：${chat.settings.aiPersona || ''}\n只输出待办对象组成的 JSON 数组。`;
     const messages = [{ role: 'user', content: instruction }];
-    const request = proxyUrl === GEMINI_API_URL ? toGeminiRequestData(model, apiKey, system, messages) : {
+    const request = isGeminiNativeUrl(proxyUrl) ? toGeminiRequestData(model, apiKey, system, messages) : {
       url: `${proxyUrl}/v1/chat/completions`,
       data: {
         method: 'POST',

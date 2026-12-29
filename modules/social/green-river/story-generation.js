@@ -19,7 +19,7 @@
     if (!proxyUrl || !model) throw new Error('请先完成API设置');
     const messages = [{ role: 'user', content: userPrompt }];
     let response;
-    if (proxyUrl.includes('generativelanguage')) {
+    if (isGeminiNativeUrl(proxyUrl)) {
       const geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messages);
       response = await fetch(geminiConfig.url, Object.assign({}, geminiConfig.data, { signal, apiTrace }));
     } else {

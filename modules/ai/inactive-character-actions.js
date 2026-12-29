@@ -582,7 +582,7 @@ ${qzoneOnly ? '' : `
 
       console.log(`正在为后台活动发送API请求 ("${chat.name}")`);
 
-      let isGemini = proxyUrl === GEMINI_API_URL;
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload);
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, "角色自主行动", { path: "聊天 → 私聊", chat, trigger: '后台定时检查' });

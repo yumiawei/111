@@ -1004,7 +1004,7 @@
         console.log('使用模型:', model);
 
         // 检查是否是Gemini API
-        let isGemini = proxyUrl.includes('generativelanguage');
+        let isGemini = isGeminiNativeUrl(proxyUrl);
         let response;
 
         const apiTrace = globalThis.ApiCallInspector?.step(null, "生成角色资料", { path: "角色 → 角色生成器", target: characterName ? { name: characterName, type: '角色名称' } : undefined });

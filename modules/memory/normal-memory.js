@@ -179,7 +179,7 @@ replaces 是需要更新的已知概况编号；仅补充新事件时为空。�
     const secondary = api.secondaryProxyUrl && api.secondaryApiKey && api.secondaryModel;
     const config = secondary ? { proxyUrl: api.secondaryProxyUrl, apiKey: api.secondaryApiKey, model: api.secondaryModel } : api;
     if (!config.proxyUrl || !config.apiKey || !config.model) throw new Error('请先配置总结接口');
-    const gemini = config.proxyUrl.includes('generativelanguage');
+    const gemini = isGeminiNativeUrl(config.proxyUrl);
     const requestData = gemini ? toGeminiRequestData(config.model, config.apiKey, text, [{ role: 'user', content: '请按要求梳理。' }]) : null;
     const timer = setTimeout(() => signal.controller.abort(), 120000);
     try {

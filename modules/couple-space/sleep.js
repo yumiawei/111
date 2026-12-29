@@ -65,7 +65,7 @@ async function handleCoupleSpaceSleepHeartRequest(data) {
     const prompt = `你是"${ctx.charName}"。你的伴侣"${ctx.myNickname}"记录了一条睡眠动态"${sleepDesc}"并点了爱心。
 你会不会也想给这条睡眠动态点爱心？考虑你的性格和你们的关系。
 请只回答 "yes" 或 "no"，不要其他内容。`;
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 睡眠", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.sleepId, type: "睡眠记录" } });
     if (isGemini) {
@@ -320,7 +320,7 @@ quality 可选值: good(睡得好) normal(一般) bad(没睡好) terrible(失眠
 
   const userMsg = phase === 'sleep' ? '请记录入睡。' : phase === 'events' ? '请生成睡眠期间的事件。' : '请记录起床。';
   const messages = [{ role: 'user', content: userMsg }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "生成睡眠记录", { path: "情侣空间 → 睡眠", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.sleepId, type: "睡眠记录" } });
   if (isGemini) {
@@ -380,7 +380,7 @@ ${ctx.currentTime}
 - 绝对不要提到你是AI`;
 
   const messages = [{ role: 'user', content: '请评论这条睡眠动态。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论睡眠记录", { path: "情侣空间 → 睡眠", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.sleepId, type: "睡眠记录" } });
   if (isGemini) {

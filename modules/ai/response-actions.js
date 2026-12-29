@@ -309,7 +309,7 @@ ${linkedContents}
           messagesForApi = ThoughtChainManager.ensureEndsWithUser(messagesForApi);
       }
 
-      let isGemini = proxyUrl === GEMINI_API_URL;
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       const propelGuidance = window.GenerationAdjustments ? await window.GenerationAdjustments.prepare(chat, { manual: true }) : null;
       if (propelGuidance) systemPrompt += propelGuidance.block;
       if (window.SmsEngine && !chat.isGroup) systemPrompt += await window.SmsEngine.qqContext(chat);

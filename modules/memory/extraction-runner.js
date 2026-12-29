@@ -83,7 +83,7 @@ async function executeVectorExtraction(chat, messages, updateTimestamp = false, 
     target: task ? { id: task.offset, type: '本批起始偏移' } : undefined
   });
   let data;
-  if (String(proxyUrl).includes('generativelanguage') && typeof toGeminiRequestData === 'function') {
+  if (isGeminiNativeUrl(proxyUrl) && typeof toGeminiRequestData === 'function') {
     const request = toGeminiRequestData(model, apiKey, prompt, [{ role: 'user', content: '请开始提取。' }]);
     data = await support.requestData(request.url, { apiTrace, ...request.data, signal });
   } else {

@@ -67,7 +67,7 @@ async function handleCoupleSpaceMessageHeartRequest(data) {
 你会不会也想给这条留言点爱心？考虑你的性格和你们的关系。
 请只回答 "yes" 或 "no"，不要其他内容。`;
 
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 留言板", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.msgId, type: "留言" } });
     if (isGemini) {
@@ -204,7 +204,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '请留一条言吧。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "写留言", { path: "情侣空间 → 留言板", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.msgId, type: "留言" } });
   if (isGemini) {
@@ -269,7 +269,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '请回复这条留言。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "回复指定留言", { path: "情侣空间 → 留言板", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.msgId, type: "留言" } });
   if (isGemini) {

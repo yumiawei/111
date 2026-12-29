@@ -198,7 +198,7 @@
     if (settings.apiMaxTokensEnabled && settings.apiMaxTokens > 0) body.max_tokens = settings.apiMaxTokens;
     if (settings.apiPresencePenaltyEnabled && settings.apiPresencePenalty !== undefined) body.presence_penalty = settings.apiPresencePenalty;
     if (settings.apiFrequencyPenaltyEnabled && settings.apiFrequencyPenalty !== undefined) body.frequency_penalty = settings.apiFrequencyPenalty;
-    const config = proxyUrl.includes('generativelanguage')
+    const config = isGeminiNativeUrl(proxyUrl)
       ? toGeminiRequestData(model, apiKey, system, messages)
       : { url: proxyUrl + '/v1/chat/completions', data: {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey }, body: JSON.stringify(body)

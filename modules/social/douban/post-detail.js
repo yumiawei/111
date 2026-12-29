@@ -387,7 +387,7 @@ ${charactersContext}
         role: 'user',
         content: "请根据以上情景，生成新的评论。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, "生成帖子回复", { path: "豆瓣 → 帖子详情", trigger: '点等待回复', target: { id: postId, name: post.title, type: '帖子' } });

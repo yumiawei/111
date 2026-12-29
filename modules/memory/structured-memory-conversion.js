@@ -87,7 +87,7 @@ async function convertLongTermMemoryToStructured(chatId) {
       const systemPrompt = await (window.structuredMemoryManager.buildSummaryPromptForRequest || window.structuredMemoryManager.buildSummaryPrompt).call(window.structuredMemoryManager, chat, formattedMemories, timeRangeStr);
 
       try {
-        let isGemini = proxyUrl.includes('generativelanguage');
+        let isGemini = isGeminiNativeUrl(proxyUrl);
         let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, [{ role: 'user', content: '请将以上长期记忆全部提取为结构化记忆条目。' }]);
 
         const apiTrace = globalThis.ApiCallInspector?.step(null, "转换旧长期记忆", { path: "记忆 → 结构化记忆", chat });
@@ -225,7 +225,7 @@ async function triggerStructuredMemorySummary(chatId, forceUpdate = false) {
 
     if (!proxyUrl || !apiKey || !model) throw new Error('API未配置');
 
-    let isGemini = proxyUrl.includes('generativelanguage');
+    let isGemini = isGeminiNativeUrl(proxyUrl);
     let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, [{ role: 'user', content: '请提取结构化记忆。' }]);
 
     const apiTrace = globalThis.ApiCallInspector?.step(null, "总结会话新消息", { path: "记忆 → 结构化记忆", chat });

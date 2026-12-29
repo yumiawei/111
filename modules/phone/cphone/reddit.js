@@ -211,7 +211,7 @@ ${recentHistoryWithUser}
 现在，请生成这组详细的 Reddit 搜索关键词。`;
     try {
       const messagesForApi = [{ role: 'user', content: "请生成Reddit关键词列表。" }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
       let reqBody = { model: model, messages: [{ role: 'system', content: systemPrompt }, ...messagesForApi], temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 1.0 };
       if (state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined) reqBody.top_p = state.globalSettings.apiTopP;

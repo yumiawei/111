@@ -160,7 +160,7 @@ ${customNarratorPrompt}`
 
         try {
           let geminiConfig = toGeminiRequestData(model, apiKey, callDecisionPrompt, messagesForCallDecision);
-          let isGemini = proxyUrl === GEMINI_API_URL;
+          let isGemini = isGeminiNativeUrl(proxyUrl);
           const apiTrace = traceApi('决定是否接听视频通话', { message: lastMessage });
           const response = isGemini ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) : await fetch(`${proxyUrl}/v1/chat/completions`, {
             apiTrace,
@@ -314,7 +314,7 @@ ${customNarratorPrompt}`
           }
           ];
 
-          let isGemini = proxyUrl === GEMINI_API_URL;
+          let isGemini = isGeminiNativeUrl(proxyUrl);
           let geminiConfig = toGeminiRequestData(model, apiKey, decisionPrompt, [{
             role: 'user',
             content: "请根据以上设定，立即做出你的决定。"
@@ -2423,7 +2423,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
                 const visionModel = state.apiConfig.visionModel;
                 const visionPrompt = '请详细描述这张图片的内容，包括画面中的人物、场景、物体、文字、情绪等信息。';
                 let description = '';
-                const isVisionGemini = visionProxyUrl.includes('generativelanguage');
+                const isVisionGemini = isGeminiNativeUrl(visionProxyUrl);
                 if (isVisionGemini) {
                   const base64Data = imageUrl.split(',')[1];
                   const mimeTypeMatch = imageUrl.match(/^data:(.*);base64/);
@@ -2474,7 +2474,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       if (window.languagePolicy?.buildEnforcementPrompt) {
         systemPrompt += window.languagePolicy.buildEnforcementPrompt(chat);
       }
-      let isGemini = proxyUrl === GEMINI_API_URL;
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       // 信息关闭时返回空串，不增加任何短信能力提示词或专属上下文。
       if (window.SmsEngine && !chat.isGroup) systemPrompt += await window.SmsEngine.qqContext(chat);
       systemPrompt += window.CharacterImageReferences?.assistantPhotoPrompt(chat) || '';

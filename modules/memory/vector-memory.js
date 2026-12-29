@@ -1587,7 +1587,7 @@ ${memories}`;
     }
     let data;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "整合现有向量记忆", { path: "记忆 → 向量记忆", chat });
-    if (String(endpoint).includes('generativelanguage') && typeof toGeminiRequestData === 'function') {
+    if (isGeminiNativeUrl(endpoint) && typeof toGeminiRequestData === 'function') {
       const request = toGeminiRequestData(model, apiKey, prompt, [{ role: 'user', content: '请整合已有记忆。' }]);
       data = await window.MemoryExtractionSupport.requestData(request.url, { apiTrace, ...request.data, signal });
     } else {
@@ -2516,7 +2516,7 @@ ${JSON.stringify(payload)}`;
     const model = useSecondary ? apiConfig.secondaryModel : apiConfig.model;
     if (!proxyUrl || !apiKey || !model) throw new Error('未配置可用的聊天模型，无法补全多语言检索信息');
     let response;
-    const isGemini = proxyUrl === window.GEMINI_API_URL && typeof toGeminiRequestData === 'function';
+    const isGemini = isGeminiNativeUrl(proxyUrl) && typeof toGeminiRequestData === 'function';
     const apiTrace = globalThis.ApiCallInspector?.step(null, "补全记忆的标签或关键词", { path: "记忆 → 向量记忆", chat });
     if (isGemini) {
       const config = toGeminiRequestData(model, apiKey, prompt, [{ role: 'user', content: '请开始补全。' }]);

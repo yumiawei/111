@@ -117,6 +117,13 @@
 
             <!-- 2. 输入框部分 -->
             <div class="settings-item">
+                <label>来源快捷填</label>
+                <div class="settings-right">
+                    <button type="button" id="use-gemini-native-btn" class="settings-mini-btn">Gemini 原生</button>
+                    <button type="button" id="use-vertex-express-btn" class="settings-mini-btn">Vertex 快速模式</button>
+                </div>
+            </div>
+            <div class="settings-item">
                 <label>反代地址</label>
                 <div class="settings-right">
                     <input type="text" id="proxy-url" placeholder="https://api.openai.com">
@@ -127,6 +134,23 @@
                 <div class="settings-right">
                     <input type="password" id="api-key" placeholder="sk-...">
                 </div>
+            </div>
+            <div id="vertex-express-fields" style="display:none;">
+                <div class="settings-item">
+                    <label>Vertex 项目ID</label>
+                    <div class="settings-right">
+                        <input type="text" id="vertex-project-id" placeholder="结果文件里的 Project ID">
+                    </div>
+                </div>
+                <div class="settings-item">
+                    <label>Vertex 地区</label>
+                    <div class="settings-right">
+                        <input type="text" id="vertex-region" value="global" readonly>
+                    </div>
+                </div>
+                <p class="settings-description" style="padding: 0 15px 10px; color: #888; font-size: 12px;">
+                    快速模式：上面 API Key 填结果文件里的 Key，项目ID填 Project ID，地区固定 global。模型手写如 gemini-2.5-pro，或点拉取。Key 只存在你手机里，不要发给任何人。
+                </p>
             </div>
             <div class="settings-item">
                 <label>模型（手写）</label>

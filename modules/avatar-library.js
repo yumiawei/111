@@ -588,7 +588,7 @@
 
     const prompt = `请为这张图片起一个简洁的、适合作为头像库标签的名字。例如："微笑自拍"、"阳光下的猫咪"、"蓝发动漫少女"。请直接回答名字，不要加任何多余的解释。`;
 
-    let isGemini = proxyUrl.includes('generativelanguage');
+    let isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
 
     const apiTrace = globalThis.ApiCallInspector?.step(null, "识别头像内容", { path: "头像库" });

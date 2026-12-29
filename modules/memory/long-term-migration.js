@@ -146,7 +146,7 @@
         const systemPrompt = await (window.structuredMemoryManager.buildSummaryPromptForRequest || window.structuredMemoryManager.buildSummaryPrompt).call(window.structuredMemoryManager, chat, formattedMemories, timeRangeStr);
 
         try {
-          let isGemini = proxyUrl.includes('generativelanguage');
+          let isGemini = isGeminiNativeUrl(proxyUrl);
           let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, [{ role: 'user', content: '请将以上长期记忆全部提取为结构化记忆条目。' }]);
 
           const apiTrace = globalThis.ApiCallInspector?.step(null, "把旧长期记忆转为结构化记忆", { path: "记忆 → 长期记忆", chat });

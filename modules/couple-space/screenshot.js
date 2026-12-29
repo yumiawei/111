@@ -70,7 +70,7 @@ ${msgList}
         const controller = new AbortController();
         const abortTimer = setTimeout(() => controller.abort(), 20000);
 
-        const isGemini = proxyUrl === GEMINI_API_URL;
+        const isGemini = isGeminiNativeUrl(proxyUrl);
         let response;
         const apiTrace = globalThis.ApiCallInspector?.step(null, "生成聊天截图内容", { path: "情侣空间 → 聊天截图", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "截图" } });
         if (isGemini) {
@@ -346,7 +346,7 @@ ${ctx.shortTermMemory || '(无)'}
 请只回答 "yes" 或 "no"，不要其他内容。`;
 
   try {
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "自动生成聊天截图内容", { path: "情侣空间 → 聊天截图", chat, trigger: '自动任务' });
     if (isGemini) {

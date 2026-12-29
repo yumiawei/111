@@ -70,7 +70,7 @@ async function handleCoupleSpaceChecklistHeartRequest(data) {
 你会不会也想给这个清单项点爱心？考虑你的性格和你们的关系。
 请只回答 "yes" 或 "no"，不要其他内容。`;
 
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 清单", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "条目" } });
     if (isGemini) {
@@ -197,7 +197,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '推荐一件想一起做的事吧。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "生成清单条目", { path: "情侣空间 → 清单", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "条目" } });
   if (isGemini) {
@@ -263,7 +263,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '写一段完成感想吧。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论清单条目", { path: "情侣空间 → 清单", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "条目" } });
   if (isGemini) {

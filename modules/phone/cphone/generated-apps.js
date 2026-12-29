@@ -68,7 +68,7 @@ ${recentHistoryWithUser}
         role: 'user',
         content: "请根据你的设定，生成你的备忘录内容。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
 
@@ -219,7 +219,7 @@ ${recentHistoryWithUser}
         role: 'user',
         content: "请根据你的设定，生成你的高德地图足迹。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
 
@@ -399,7 +399,7 @@ ${recentHistoryWithUser}
         role: 'user',
         content: "请根据你的设定，生成你的App使用记录。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
 
@@ -552,7 +552,7 @@ ${recentHistoryWithUser}
 
     try {
       const messagesForApi = [{ role: 'user', content: "请生成B站搜索关键词列表。" }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, "生成角色的B 站记录", { chat, path: '查手机 → B 站记录' });
@@ -789,7 +789,7 @@ ${recentHistoryWithUser}
         role: 'user',
         content: "请根据你的设定，生成你的歌单。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
 

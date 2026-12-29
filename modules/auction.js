@@ -63,7 +63,7 @@
     const systemPrompt = `你是一位顶级拍卖行的首席拍卖官。\n\n# 核心任务\n请根据下面的【设定来源】，完成两个任务：\n1. 生成一件极具价值的拍品。\n2. 生成一批符合该世界观背景的"路人NPC竞拍者"。\n\n${auctionContext}\n\n# 任务 B：买家意向分析\n下面是今天的受邀宾客名单（用户的重要角色）：\n${charList}\n请分析这件拍品对哪些宾客有吸引力？\n\n# 回复格式铁律\n回复【必须且只能】是一个JSON对象：\n{\n    "item": {\n        "name": "物品名称 (中文，名字要霸气或优雅)",\n        "description": "一段精彩的描述，强调其稀有度、历史价值或特殊功能（50字以内，中文）",\n        "basePrice": 初始价格(数字, 建议 10000 以上),\n        "image_prompt": "物品的英文视觉描述, high quality, cinematic lighting, detailed, clean background"\n    },\n    "interested_bidders": ["宾客A的名字", "宾客B的名字"],\n    "world_npcs": ["NPC名字1", "NPC名字2", "NPC名字3", "NPC名字4", "NPC名字5"]\n}\n\n注意：\n1. image_prompt 必须全是英文单词。\n2. interested_bidders 数组里只能填上面"受邀宾客名单"里出现过的名字。\n3. world_npcs 是你根据世界观生成的路人。`;
 
     try {
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let config = toGeminiRequestData(model, apiKey, systemPrompt, [{ role: 'user', content: '生成一件拍品' }]);
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, "生成本轮拍卖商品", { path: "拍卖行" });

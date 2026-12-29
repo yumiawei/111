@@ -341,7 +341,7 @@ ${tasksString}
         role: 'user',
         content: "请根据你的设定，开始你的行动。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, "决定本轮自主行动", { path: "后台活动 → 独立角色", trigger: '后台定时检查', target: { id: npc.id, name: npc.name, type: '独立角色' } });

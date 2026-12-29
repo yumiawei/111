@@ -440,7 +440,7 @@ ${qzoneOnly ? `
         content: systemPrompt
       }];
       if (fileContext && permitsFiles) messagesPayload.push(fileContext);
-      let isGemini = proxyUrl === GEMINI_API_URL;
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload);
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, "群成员自主行动", { path: "聊天 → 群聊", chat, trigger: '后台定时检查', message: chat.history?.findLast(message => !message.isHidden) });

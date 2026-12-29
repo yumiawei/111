@@ -69,7 +69,7 @@ async function handleCoupleSpaceLocationHeartRequest(data) {
 地点: "${data.locationName}"
 描述: "${data.locationDesc || ''}"
 你想回一个爱心吗？请只回答 "yes" 或 "no"。`;
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 足迹", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.locationId, type: "地点记录" } });
     if (isGemini) {
@@ -183,7 +183,7 @@ ${ctx.currentTime}
   }
 
   const messages = [{ role: 'user', content: '请分享一个地点。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "生成地点记录", { path: "情侣空间 → 足迹", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.locationId, type: "地点记录" } });
   if (isGemini) {
@@ -226,7 +226,7 @@ ${ctx.aiPersona}
 - 只返回评论文字，不要JSON`;
 
   const messages = [{ role: 'user', content: '请评论这个地点。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论地点记录", { path: "情侣空间 → 足迹", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.locationId, type: "地点记录" } });
   if (isGemini) {

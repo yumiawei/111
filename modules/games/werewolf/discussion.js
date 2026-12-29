@@ -141,7 +141,7 @@
     const systemPrompt = buildWerewolfPrompt();
 
     try {
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
 
       let messagesForApi = [{
         role: 'user',
@@ -234,7 +234,7 @@
     const systemPrompt = buildWerewolfPrompt();
 
     try {
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let messagesForApi = [{
         role: 'user',
         content: `现在，请所有AI角色针对刚刚的发言（特别是'${myPlayer.name}'的发言）继续进行讨论。`

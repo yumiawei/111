@@ -111,7 +111,7 @@ ${formattedMemories}
 注意：你可以将意思重复的几条记忆合并为一条更精炼的记忆。如果没有意义的内容可以直接丢弃。请直接输出JSON数组。`;
 
     try {
-      const isGemini = proxyUrl === window.GEMINI_API_URL;
+      const isGemini = isGeminiNativeUrl(proxyUrl);
       let data;
       if (isGemini && typeof toGeminiRequestData === 'function') {
         const geminiConfig = toGeminiRequestData(model, apiKey, prompt, [{ role: 'user', content: '请开始智能转换。' }]);

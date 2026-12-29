@@ -103,7 +103,7 @@ async function handleCoupleSpaceLetterHeartRequest(data) {
     const prompt = `你是"${ctx.charName}"。你的伴侣"${ctx.myNickname}"写了一封信"${data.letterTitle}"并点了爱心。
 你会不会也想给这封信点爱心？考虑你的性格和你们的关系。
 请只回答 "yes" 或 "no"，不要其他内容。`;
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 信箱", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.letterId, type: "信件" } });
     if (isGemini) {
@@ -220,7 +220,7 @@ envelope 可选值: none(普通) love(情书) classic(经典) seasonal(时令) h
   }
 
   const messages = [{ role: 'user', content: '请写一封信吧。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "写信", { path: "情侣空间 → 信箱", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.letterId, type: "信件" } });
   if (isGemini) {
@@ -280,7 +280,7 @@ envelope 可选值: none(普通) love(情书) classic(经典) seasonal(时令) h
 - 绝对不要提到你是AI`;
 
   const messages = [{ role: 'user', content: '请回信。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "回复指定信件", { path: "情侣空间 → 信箱", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.letterId, type: "信件" } });
   if (isGemini) {
@@ -333,7 +333,7 @@ ${ctx.currentTime}
 - 绝对不要提到你是AI`;
 
   const messages = [{ role: 'user', content: '请写一条批注。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论信件", { path: "情侣空间 → 信箱", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.letterId, type: "信件" } });
   if (isGemini) {

@@ -137,7 +137,7 @@ ${recentHistoryContext}
         role: 'user',
         content: "请根据以上设定，生成商品数据。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
 
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 

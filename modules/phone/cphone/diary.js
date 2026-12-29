@@ -91,7 +91,7 @@ ${recentHistoryWithUser}
         role: 'user',
         content: "请根据你的设定，生成你的日记内容。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
 
@@ -227,7 +227,7 @@ ${recentHistoryWithUser}
         role: 'user',
         content: "请根据你的设定，写一篇新日记。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
       let reqBody = {
           model: model,

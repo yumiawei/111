@@ -28,7 +28,7 @@ async function handleCoupleSpaceAnnivHeartRequest(data) {
 你会不会也想给这个纪念日点爱心？考虑你的性格和你们的关系。
 请只回答 "yes" 或 "no"，不要其他内容。`;
 
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 纪念日", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.annivId, type: "纪念日" } });
     if (isGemini) {
@@ -115,7 +115,7 @@ ${existingList}
 - 确保纪念日内容和"${ctx.charName}"与"${ctx.myNickname}"的对话相关
 - reason要像真人说话一样自然，并说明日期的依据来源`;
 
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "创建纪念日", { path: "情侣空间 → 纪念日", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.annivId, type: "纪念日" } });
     if (isGemini) {
@@ -250,7 +250,7 @@ ${existingList}
 - reason中要说明日期依据的来源（来自哪条记忆/对话）`;
 
   try {
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "自动发现纪念日", { path: "情侣空间 → 纪念日", chat, trigger: '自动任务' });
     if (isGemini) {

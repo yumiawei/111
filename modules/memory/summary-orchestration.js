@@ -217,7 +217,7 @@ ${transcriptText}
 
     if (!proxyUrl || !apiKey || !model) throw new Error('API未配置，无法进行总结。');
 
-    let isGemini = proxyUrl.includes('generativelanguage');
+    let isGemini = isGeminiNativeUrl(proxyUrl);
     let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, [{
       role: 'user',
       content: "请开始总结。"
@@ -695,7 +695,7 @@ ${memoryContent}
         throw new Error('请先在API设置中配置好（主或副）API以进行总结。');
       }
 
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload);
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, "重新整理已有长期记忆", { path: "记忆 → 聊天总结", chat: targetChatForRefine, objects: globalThis.ApiCallInspector?.messageRange(memoriesToRefine) });
@@ -1064,7 +1064,7 @@ ${formattedHistory}
     } : state.apiConfig;
     if (!proxyUrl || !apiKey || !model) throw new Error('API未配置');
 
-    let isGemini = proxyUrl.includes('generativelanguage');
+    let isGemini = isGeminiNativeUrl(proxyUrl);
     let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, [{
       role: 'user',
       content: "请开始总结。"

@@ -352,7 +352,7 @@
     }
     const messages = limitMessageText(session.messages.slice(-24).map(m => ({ role: m.role, content: m.content })), 40000, 32000);
     if (instruction) messages.push({ role: 'user', content: instruction });
-    const isGemini = config.proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(config.proxyUrl);
     const request = isGemini ? toGeminiRequestData(config.model, config.apiKey, system, messages) : {
       url: `${config.proxyUrl.replace(/\/$/, '')}/v1/chat/completions`,
       data: { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },

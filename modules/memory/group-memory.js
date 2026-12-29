@@ -109,7 +109,7 @@
     if (!proxyUrl || !apiKey || !model) throw new Error('请先配置总结使用的 API');
     if (Number(config.contextWindowTokens) > 0 && Math.ceil(prompt.length / 2) + 4096 > Number(config.contextWindowTokens)) throw new Error('本批输入超过模型容量，请缩小每批消息数');
     let data;
-    if (String(proxyUrl).includes('generativelanguage')) {
+    if (isGeminiNativeUrl(proxyUrl)) {
       const req = toGeminiRequestData(model, apiKey, prompt, [{ role: 'user', content: '请开始整理本群记忆。' }]);
       data = await window.MemoryExtractionSupport.requestData(req.url, { ...req.data, signal, apiTrace });
     } else data = await window.MemoryExtractionSupport.requestData(`${String(proxyUrl).replace(/\/+$/, '')}/v1/chat/completions`, {

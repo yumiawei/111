@@ -309,6 +309,8 @@
 
       nextApiConfig.proxyUrl = document.getElementById('proxy-url').value.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
       nextApiConfig.apiKey = document.getElementById('api-key').value.trim();
+      nextApiConfig.vertexProjectId = document.getElementById('vertex-project-id')?.value.trim() || '';
+      nextApiConfig.vertexRegion = document.getElementById('vertex-region')?.value.trim() || 'global';
       // 优先使用手写输入框的值，如果为空则使用下拉框的值
       const modelInput = document.getElementById('model-input').value.trim();
       nextApiConfig.model = modelInput || document.getElementById('model-select').value;
@@ -649,14 +651,16 @@
       if (!url || !key) return alert('请先填写对应的反代地址和密钥');
 
       try {
-        let isGemini = url === GEMINI_API_URL;
+        let isGemini = isGeminiNativeUrl(url);
+        const isVertex = isVertexExpressUrl(url);
         const cacheEnabled = document.getElementById('model-prompt-cache')?.checked ?? false;
         const claudeModels = window.ModelPromptCache?.modelsRequest(url, key, cacheEnabled);
         const fetchOptions = isGemini ? {
           method: 'GET',
           mode: 'cors',
           cache: 'no-cache',
-          credentials: 'omit'
+          credentials: 'omit',
+          ...(isVertex ? { headers: { 'x-goog-api-key': getRandomValue(key) } } : {})
         } : {
           method: 'GET',
           mode: 'cors',
@@ -669,7 +673,8 @@
         };
 
         const response = await fetch(
-          isGemini ? `${GEMINI_API_URL}?key=${getRandomValue(key)}` : claudeModels?.url || `${url}/v1/models`,
+          isVertex ? 'https://aiplatform.googleapis.com/v1/publishers/google/models?pageSize=100'
+            : isGemini ? `${GEMINI_API_URL}?key=${getRandomValue(key)}` : claudeModels?.url || `${url}/v1/models`,
           { ...fetchOptions, apiTrace: globalThis.ApiCallInspector?.step(null, '读取可用模型', {
             path: '模型设置', trigger: '点获取模型',
             target: { name: ({ 'proxy-url': '主模型', 'secondary-proxy-url': '辅助模型', 'background-proxy-url': '后台模型',
@@ -683,9 +688,9 @@
         }
 
         const data = await response.json();
-        let models = isGemini ? data.models.map(model => ({
-          id: model.name.split('/')[1] || model.name
-        })) : data.data;
+        let models = isGemini ? (data.models || []).map(model => ({
+          id: String(model.name || '').split('/').pop()
+        })).filter(model => model.id && (!isVertex || model.id.startsWith('gemini'))) : data.data;
 
         if (!models || models.length === 0) {
           throw new Error('返回的模型列表为空');
@@ -815,14 +820,20 @@
         closeButton.focus();
         status.textContent = '正在等待模型回复…';
 
-        const gemini = url.href.replace(/\/$/, '') === GEMINI_API_URL;
+        const vertex = isVertexExpressUrl(url.href);
+        const gemini = vertex || url.href.replace(/\/$/, '') === GEMINI_API_URL;
         const key = gemini ? getRandomValue(apiKey) : apiKey;
         try {
           let headers = { 'Content-Type': 'application/json' };
           let targetUrl = url;
           let nativeClaude = false;
           let body;
-          if (gemini) {
+          if (vertex) {
+            const modelName = encodeURIComponent(model.replace(/^models\//, '').replace(/^publishers\/google\/models\//, ''));
+            targetUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${modelName}:generateContent`;
+            headers['x-goog-api-key'] = key;
+            body = { contents: [{ role: 'user', parts: [{ text: prompt }] }] };
+          } else if (gemini) {
             const modelName = encodeURIComponent(model.replace(/^models\//, ''));
             url.pathname = `${url.pathname.replace(/\/$/, '')}/${modelName}:generateContent`;
             url.searchParams.set('key', key);

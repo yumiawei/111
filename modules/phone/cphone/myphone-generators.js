@@ -43,7 +43,7 @@ ${recentHistory}
 
     try {
       const messagesForApi = [{ role: 'user', content: prompt }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, '', messagesForApi);
 
       let reqBody = {
@@ -125,7 +125,7 @@ ${recentHistory}
 
     try {
       const messagesForApi = [{ role: 'user', content: prompt }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, '', messagesForApi);
 
         let reqBody = {
@@ -211,7 +211,7 @@ ${recentHistory}
 
     try {
       const messagesForApi = [{ role: 'user', content: prompt }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, '', messagesForApi);
 
         let reqBody = {
@@ -298,7 +298,7 @@ ${recentHistory}
 
     try {
       const messagesForApi = [{ role: 'user', content: prompt }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, '', messagesForApi);
 
         let reqBody = {
@@ -384,7 +384,7 @@ ${recentHistory}
 
     try {
       const messagesForApi = [{ role: 'user', content: prompt }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, '', messagesForApi);
 
         let reqBody = {
@@ -470,7 +470,7 @@ ${recentHistory}
 
     try {
       const messagesForApi = [{ role: 'user', content: prompt }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, '', messagesForApi);
 
         let reqBody = {
@@ -556,7 +556,7 @@ ${recentHistory}
 
     try {
       const messagesForApi = [{ role: 'user', content: prompt }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, '', messagesForApi);
 
         let reqBody = {
@@ -676,7 +676,7 @@ ${recentHistory}
 
     try {
       const messagesForApi = [{ role: 'user', content: prompt }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, '', messagesForApi);
 
         let reqBody = {

@@ -844,7 +844,7 @@ ${linkedContents}
       const callGuidance = await window.GenerationAdjustments?.prepare(chat, { manual: !!userInput || regenerate });
       if (requestController.signal.aborted || requestSessionId !== videoCallSessionId || !videoCallState.isActive) return;
       if (callGuidance) inCallPrompt += callGuidance.block;
-      const isGemini = proxyUrl === GEMINI_API_URL;
+      const isGemini = isGeminiNativeUrl(proxyUrl);
       const apiHistory = isPrivateVideo
         ? buildVideoCallHistoryForApi(historyForRequest)
         : buildCallHistoryForApi(historyForRequest);
@@ -1072,7 +1072,7 @@ ${linkedContents}
     const messages = [{ role: 'user', content: prompt }];
     const settings = state.globalSettings;
     let response;
-    if (proxyUrl === GEMINI_API_URL) {
+    if (isGeminiNativeUrl(proxyUrl)) {
       const config = toGeminiRequestData(model, apiKey, prompt, messages);
       response = await fetch(config.url, { ...config.data, signal, apiTrace });
     } else {
@@ -1599,7 +1599,7 @@ ${worldBookContent}
     const requestController = new AbortController();
     voiceCallRequestController = requestController;
     try {
-      let isGemini = proxyUrl === GEMINI_API_URL;
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, inCallPrompt, messagesForApi)
       const response = isGemini ? await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace, signal: requestController.signal }) : await fetch(`${proxyUrl}/v1/chat/completions`, {
         apiTrace,

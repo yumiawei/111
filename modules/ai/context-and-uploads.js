@@ -209,15 +209,58 @@
       });
     }
 
+    // Vertex 快速模式判定：调用方传了 proxyUrl 就以它为准；没传时按
+    // 「哪份配置的地址是 Vertex 且 Key 对得上」认（快速模式 Key 与
+    // AI Studio Key 不通用，按 Key 对照不会误判到 Gemini 原生）。
+    const vertexByUrl = options.proxyUrl ? isVertexExpressUrl(options.proxyUrl) : null;
+    let useVertex = vertexByUrl;
+    if (useVertex === null) {
+      const keyList = String(apiKey || '').split(',').map(item => item.trim()).filter(Boolean);
+      const configPairs = [
+        [state.apiConfig?.proxyUrl, state.apiConfig?.apiKey],
+        [state.apiConfig?.secondaryProxyUrl, state.apiConfig?.secondaryApiKey],
+        [state.apiConfig?.backgroundProxyUrl, state.apiConfig?.backgroundApiKey],
+        [state.apiConfig?.visionProxyUrl, state.apiConfig?.visionApiKey],
+        [state.apiConfig?.couplespaceProxyUrl, state.apiConfig?.couplespaceApiKey],
+        ...Object.values(state.chats || {}).map(chat => [chat?.apiOverride?.proxyUrl, chat?.apiOverride?.apiKey])
+      ];
+      useVertex = configPairs.some(([url, key]) => isVertexExpressUrl(url)
+        && String(key || '').split(',').map(item => item.trim()).some(item => item && keyList.includes(item)));
+      if (!useVertex && isVertexExpressUrl(state.apiConfig?.proxyUrl)
+        && !configPairs.some(([url, key]) => url && !isVertexExpressUrl(url)
+          && String(key || '').split(',').map(item => item.trim()).some(item => item && keyList.includes(item)))) {
+        useVertex = true;
+      }
+    }
+    const cleanModel = String(model || '').replace(/^models\//, '').replace(/^publishers\/google\/models\//, '');
+    // Vertex 的 JSON 用驼峰字段名，把图片部件的下划线写法换过去
+    const requestContents = useVertex ? contents.map(item => ({
+      ...item,
+      parts: (item.parts || []).map(part => part.inline_data
+        ? { inlineData: { mimeType: part.inline_data.mime_type, data: part.inline_data.data } }
+        : part)
+    })) : contents;
+
     return {
-      url: `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${getRandomValue(apiKey)}`,
+      url: useVertex
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(cleanModel)}:generateContent`
+        : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${getRandomValue(apiKey)}`,
       data: {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          ...(useVertex ? { 'x-goog-api-key': getRandomValue(apiKey) } : {})
         },
         body: JSON.stringify({
-          contents: contents,
+          contents: requestContents,
+          ...(useVertex ? {
+            safetySettings: [
+              'HARM_CATEGORY_HARASSMENT',
+              'HARM_CATEGORY_HATE_SPEECH',
+              'HARM_CATEGORY_SEXUALLY_EXPLICIT',
+              'HARM_CATEGORY_DANGEROUS_CONTENT'
+            ].map(category => ({ category, threshold: 'BLOCK_NONE' }))
+          } : {}),
           ...(Array.isArray(options.tools) && options.tools.length ? {
             tools: [{
               functionDeclarations: options.tools.map(tool => ({

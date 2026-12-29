@@ -107,7 +107,7 @@ async function handleCoupleSpaceFinanceHeartRequest(data) {
     const prompt = `你是"${ctx.charName}"。你的伴侣"${ctx.myNickname}"记了一笔${typeLabel}："${data.itemTitle}"，金额¥${data.itemAmount}，并点了爱心。
 你会不会也想给这条记录点爱心？考虑你的性格和你们的关系。
 请只回答 "yes" 或 "no"，不要其他内容。`;
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 记账", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "账目" } });
     if (isGemini) {
@@ -234,7 +234,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '记一笔账吧。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "生成账目", { path: "情侣空间 → 记账", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "账目" } });
   if (isGemini) {
@@ -302,7 +302,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '评论一下这笔账吧。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论账目", { path: "情侣空间 → 记账", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "账目" } });
   if (isGemini) {

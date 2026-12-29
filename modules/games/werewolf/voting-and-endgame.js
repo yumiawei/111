@@ -75,7 +75,7 @@
 现在，请为所有存活的AI角色生成他们的投票决定。`;
 
     try {
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let messagesForApi = [{
         role: 'user',
         content: '请所有AI角色开始投票。'
@@ -236,7 +236,7 @@ ${werewolfGameState.discussionLog.map(d => `${d.speaker}: ${d.content}`).join('\
 现在，请做出你的决定。`;
 
     try {
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let messagesForApi = [{
         role: 'user',
         content: '请选择今晚的目标。'

@@ -550,7 +550,7 @@
     try {
       await showCustomAlert("请稍候", "正在等待AI角色们进行激烈的讨论...");
 
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let messagesForApi = [{
         role: 'user',
         content: '请所有AI角色根据你们的身份和人设开始发言。'

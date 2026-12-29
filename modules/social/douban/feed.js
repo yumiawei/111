@@ -419,7 +419,7 @@ ${charactersContext}
         role: 'user',
         content: "请根据角色列表，生成豆瓣小组帖子。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, isIncremental ? '追加新帖' : '生成帖子', { path: "豆瓣 → 帖子列表" });

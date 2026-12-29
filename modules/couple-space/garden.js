@@ -395,7 +395,7 @@ async function handleCoupleSpaceGardenHeartRequest(data) {
     const prompt = `你是"${ctx.charName}"。你的伴侣"${ctx.myNickname}"给你们的情侣树浇了水，写了："${data.waterContent || ''}"，并点了爱心。
 你会不会也想给这条浇水记录点爱心？考虑你的性格和你们的关系。
 请只回答 "yes" 或 "no"，不要其他内容。`;
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 花园", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.waterId, type: "浇水记录" } });
     if (isGemini) {
@@ -512,7 +512,7 @@ ${ctx.currentTime}
   }
 
   const messages = [{ role: 'user', content: '请给树浇水吧。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "生成花园活动", { path: "情侣空间 → 花园", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.waterId, type: "浇水记录" } });
   if (isGemini) {
@@ -561,7 +561,7 @@ ${ctx.currentTime}
 - 绝对不要提到你是AI`;
 
   const messages = [{ role: 'user', content: '请评论这条浇水记录。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论浇水记录", { path: "情侣空间 → 花园", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.waterId, type: "浇水记录" } });
   if (isGemini) {

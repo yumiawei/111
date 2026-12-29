@@ -267,7 +267,7 @@ async function executeStructuredSummary(chat, messages, updateTimestamp = false)
 
   if (!proxyUrl || !apiKey || !model) throw new Error('API未配置');
 
-  let isGemini = proxyUrl.includes('generativelanguage');
+  let isGemini = isGeminiNativeUrl(proxyUrl);
   let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, [{ role: 'user', content: '请提取结构化记忆。' }]);
 
   const apiTrace = globalThis.ApiCallInspector?.step(null, "总结所选聊天消息", { path: "记忆 → 结构化记忆", chat, objects: globalThis.ApiCallInspector?.messageRange(messages) });

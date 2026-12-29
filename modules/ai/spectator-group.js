@@ -197,7 +197,7 @@ ${linkedContents}
           messagesPayload = ThoughtChainManager.ensureEndsWithUser(messagesPayload);
       }
 
-      let isGemini = proxyUrl.includes('generativelanguage.googleapis.com');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       systemPrompt = window.PromptMacros?.autoGeminiHead?.(systemPrompt, model, isGemini) ?? systemPrompt;
       let response;
 

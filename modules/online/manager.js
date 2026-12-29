@@ -2547,7 +2547,7 @@ class OnlineChatManager {
 
                 // 调用API
                 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
-                const isGemini = proxyUrl === GEMINI_API_URL;
+                const isGemini = isGeminiNativeUrl(proxyUrl);
 
                 let response;
                 const apiTrace = globalThis.ApiCallInspector?.step(null, "指定角色生成群聊回复", { path: "联机 → 群聊", chat, target: { id: myChar.characterId, name: mainChat.name, type: '回复角色' }, message: chat.messages?.at(-1) });
@@ -2753,6 +2753,10 @@ class OnlineChatManager {
 
         // Gemini请求格式
         toGeminiRequest(model, apiKey, systemPrompt, messages) {
+            // 走全局构造：Gemini 原生与 Vertex 快速模式都在那里分流
+            if (typeof toGeminiRequestData === 'function') {
+                return toGeminiRequestData(model, apiKey, systemPrompt, messages);
+            }
             const contents = [
                 { role: 'user', parts: [{ text: systemPrompt }] },
                 { role: 'model', parts: [{ text: '好的，我明白了。' }] },

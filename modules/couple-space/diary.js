@@ -93,7 +93,7 @@ ${data.diaryContent}
 ${commentsText}`;
 
     const messages = [{ role: 'user', content: prompt }];
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "总结指定日记", { path: "情侣空间 → 日记", chat: state.chats[data.charId], trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.diaryId, type: "日记" } });
     if (isGemini) {
@@ -525,7 +525,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '请写一篇日记。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "写日记", { path: "情侣空间 → 日记", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.diaryId, type: "日记" } });
   if (isGemini) {
@@ -592,7 +592,7 @@ ${ctx.memoryContext ? '# 你的记忆\n' + ctx.memoryContext : ''}
 
   const messages = [{ role: 'user', content: '请写评语。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论日记", { path: "情侣空间 → 日记", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.diaryId, type: "日记" } });
   if (isGemini) {
@@ -735,7 +735,7 @@ ${ctx.summaryContext ? '对话总结:\n' + ctx.summaryContext : ''}
 请只回答 "yes" 或 "no"，不要其他内容。`;
 
   try {
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "判断是否自动写日记", { path: "情侣空间 → 日记", chat, trigger: '自动任务' });
     if (isGemini) {

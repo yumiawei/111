@@ -68,7 +68,7 @@ async function handleCoupleSpaceTimelineHeartRequest(data) {
 你会不会也想给这条记录点爱心？考虑你的性格和你们的关系。
 请只回答 "yes" 或 "no"，不要其他内容。`;
 
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 时间轴", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "时间轴条目" } });
     if (isGemini) {
@@ -198,7 +198,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '请记录一个瞬间。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "生成时间轴条目", { path: "情侣空间 → 时间轴", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "时间轴条目" } });
   if (isGemini) {
@@ -265,7 +265,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '请写评论。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论时间轴条目", { path: "情侣空间 → 时间轴", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.itemId, type: "时间轴条目" } });
   if (isGemini) {

@@ -90,7 +90,7 @@
       }
       ];
 
-      let isGemini = proxyUrl === GEMINI_API_URL;
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, '角色决定是否发出好友申请', { path: '聊天 → 好友申请', chat, trigger });

@@ -134,7 +134,7 @@ ${ctx.memoryContext ? '# 你的记忆\n' + ctx.memoryContext : ''}
 
   const messages = [{ role: 'user', content: '请写评论。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论照片", { path: "情侣空间 → 相册", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.photoId, type: "照片" } });
   if (isGemini) {
@@ -220,7 +220,7 @@ ${ctx.currentTime}
 
   const messages = [{ role: 'user', content: '请在相册发一张照片。' }];
 
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(apiOperation, '生成相册描述和标签', { path: '情侣空间 → 相册', chat });
   if (isGemini) {
@@ -375,7 +375,7 @@ ${ctx.summaryContext ? '对话总结:\n' + ctx.summaryContext : ''}
 请只回答 "yes" 或 "no"，不要其他内容。`;
 
   try {
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(apiOperation, '判断是否自动发照片', { path: '情侣空间 → 相册', chat });
     if (isGemini) {

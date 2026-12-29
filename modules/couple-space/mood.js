@@ -64,7 +64,7 @@ async function handleCoupleSpaceMoodHeartRequest(data) {
     const prompt = `你是"${ctx.charName}"。你的伴侣"${ctx.myNickname}"记录了一条心情"${data.moodType}: ${data.moodContent || ''}"并点了爱心。
 你会不会也想给这条心情点爱心？考虑你的性格和你们的关系。
 请只回答 "yes" 或 "no"，不要其他内容。`;
-    const isGemini = proxyUrl === GEMINI_API_URL;
+    const isGemini = isGeminiNativeUrl(proxyUrl);
     let response;
     const apiTrace = globalThis.ApiCallInspector?.step(null, "生成点赞留言", { path: "情侣空间 → 心情", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.moodId, type: "心情记录" } });
     if (isGemini) {
@@ -178,7 +178,7 @@ moodType 可选值: happy(开心) sweet(甜蜜) calm(平静) miss(想你) excite
   }
 
   const messages = [{ role: 'user', content: '请记录一条心情。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "写心情", { path: "情侣空间 → 心情", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.moodId, type: "心情记录" } });
   if (isGemini) {
@@ -228,7 +228,7 @@ ${ctx.currentTime}
 - 绝对不要提到你是AI`;
 
   const messages = [{ role: 'user', content: '请评论这条心情。' }];
-  const isGemini = proxyUrl === GEMINI_API_URL;
+  const isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
   const apiTrace = globalThis.ApiCallInspector?.step(null, "评论心情", { path: "情侣空间 → 心情", chat, trigger: data?.isAuto ? '自动任务' : undefined, target: { id: data?.moodId, type: "心情记录" } });
   if (isGemini) {

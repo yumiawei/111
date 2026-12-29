@@ -82,7 +82,7 @@ ${recentHistoryWithUser}
         role: 'user',
         content: "请根据你的设定，生成你的相册内容。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       let reqBody = {
@@ -217,7 +217,7 @@ ${recentHistoryWithUser}
         role: 'user',
         content: "请根据你的设定，生成你的浏览器记录。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       let reqBody = {
@@ -468,7 +468,7 @@ ${recentHistoryWithUser}
         role: 'user',
         content: "请根据你的设定，生成你的淘宝购买记录和余额。"
       }];
-      let isGemini = proxyUrl.includes('generativelanguage');
+      let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
       let reqBody = {
             model: model,

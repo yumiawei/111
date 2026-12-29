@@ -55,7 +55,7 @@ async function callVisionAPI(imageUrl) {
 
   const prompt = '请用一句简短的话描述这个表情包的内容和情绪，不超过20字。';
   
-  let isGemini = proxyUrl.includes('generativelanguage');
+  let isGemini = isGeminiNativeUrl(proxyUrl);
   let response;
 
   try {

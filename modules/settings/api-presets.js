@@ -86,6 +86,8 @@
         proxyUrl: preset.proxyUrl,
         apiKey: preset.apiKey,
         model: preset.model,
+        vertexProjectId: preset.vertexProjectId ?? state.apiConfig.vertexProjectId ?? '',
+        vertexRegion: preset.vertexRegion || 'global',
         secondaryProxyUrl: preset.secondaryProxyUrl,
         secondaryApiKey: preset.secondaryApiKey,
         secondaryModel: preset.secondaryModel,
@@ -198,6 +200,8 @@
       name: name.trim(),
       proxyUrl: document.getElementById('proxy-url').value.trim(),
       apiKey: document.getElementById('api-key').value.trim(),
+      vertexProjectId: document.getElementById('vertex-project-id')?.value.trim() || '',
+      vertexRegion: document.getElementById('vertex-region')?.value.trim() || 'global',
       // 优先保存手写输入框的值
       model: document.getElementById('model-input').value.trim() || document.getElementById('model-select').value,
       secondaryProxyUrl: document.getElementById('secondary-proxy-url').value.trim(),
@@ -270,6 +274,29 @@
 
     document.getElementById('proxy-url').value = state.apiConfig.proxyUrl || '';
     document.getElementById('api-key').value = state.apiConfig.apiKey || '';
+    // Vertex 快速模式：项目ID/地区回填 + 来源快捷按钮（只填地址，不动已有 Key/模型）
+    const vertexFields = document.getElementById('vertex-express-fields');
+    const syncVertexFields = () => {
+      if (vertexFields) vertexFields.style.display = isVertexExpressUrl(document.getElementById('proxy-url').value) ? '' : 'none';
+    };
+    const vertexProjectInput = document.getElementById('vertex-project-id');
+    if (vertexProjectInput) vertexProjectInput.value = state.apiConfig.vertexProjectId || '';
+    const vertexRegionInput = document.getElementById('vertex-region');
+    if (vertexRegionInput) vertexRegionInput.value = state.apiConfig.vertexRegion || 'global';
+    syncVertexFields();
+    bindApiSettingsListener(document.getElementById('proxy-url'), 'input', syncVertexFields);
+    bindApiSettingsListener(document.getElementById('use-vertex-express-btn'), 'click', () => {
+      document.getElementById('proxy-url').value = VERTEX_EXPRESS_API_URL;
+      syncVertexFields();
+      document.getElementById('api-key').focus();
+      showToast('已切 Vertex 快速模式：填 Key 和项目ID，再选模型，最后点右上完成保存');
+    });
+    bindApiSettingsListener(document.getElementById('use-gemini-native-btn'), 'click', () => {
+      document.getElementById('proxy-url').value = GEMINI_API_URL;
+      syncVertexFields();
+      document.getElementById('api-key').focus();
+      showToast('已切 Gemini 原生：填 AI Studio 的 Key，再选模型保存');
+    });
     document.getElementById('secondary-proxy-url').value = state.apiConfig.secondaryProxyUrl || '';
     document.getElementById('secondary-api-key').value = state.apiConfig.secondaryApiKey || '';
     document.getElementById('background-proxy-url').value = state.apiConfig.backgroundProxyUrl || '';
