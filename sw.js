@@ -69,7 +69,9 @@ self.addEventListener('fetch', event => {
       // 回退缓存。原版的“只读缓存、永不校验网络”正是旧代码赖着不走的原因。
       const cache = await caches.open(CACHE_NAME);
       try {
-        const response = await fetch(event.request);
+        // no-store: Via/HTTP cache must not hand back a stale script when
+        // the ?v= release marker has not changed in a cached index.
+        const response = await fetch(event.request, { cache: 'no-store' });
         if (response.ok) event.waitUntil(cache.put(assetUrl(asset), response.clone()).catch(() => {}));
         return response;
       } catch (error) {
@@ -81,7 +83,7 @@ self.addEventListener('fetch', event => {
   if (own && event.request.mode === 'navigate' && url.pathname.startsWith(new URL(self.registration.scope).pathname) && !/\.[a-z0-9]+$/i.test(url.pathname)) {
     event.respondWith((async () => {
       // 【本部署调整】文档同样网络优先，断网才回退缓存的 index.html。
-      try { return await fetch(event.request); } catch (error) {
+      try { return await fetch(event.request, { cache: 'no-store' }); } catch (error) {
         const cache = await caches.open(CACHE_NAME);
         return cache.match(assetUrl(byPath.get(new URL('index.html', self.registration.scope).pathname)));
       }

@@ -1,6 +1,11 @@
-// Portable works are declarative instructions, or an HTML page that only ever
-// runs inside a sandboxed iframe (allow-scripts, never allow-same-origin),
-// so imported code cannot reach the parent page, keys, or chat data.
+// Portable works are declarative instructions, or an HTML page rendered in
+// an iframe. NOTE (2026-12-30): sandboxed (opaque-origin) iframes plus a CSP
+// meta made the work's main <script> silently not execute in the user's Via
+// browser (inline onclick fired, functions undefined), across srcdoc and
+// Blob loading. HTML works therefore run same-origin in a Blob iframe with
+// a shim that replaces storage and blocks network APIs; that is NOT a hard
+// security boundary against a malicious work, so the install preview tells
+// the user to only import works she generated herself.
 ((W)=>{
   'use strict';
   const {data,uid,save,el,btn,input,select,field,pick,row,note,heading,notice,chat,chats,close,refresh,action,icon,section,emptyState}=W;
@@ -94,7 +99,7 @@
   function describe(main,d){
     main.append(el('div','pw-work-head',monogram(d),el('div','',heading(d.name),note(d.target?'修改入口 · '+apps()[d.target]:'独立应用'))));
     if(d.description)main.append(el('div','pw-text',d.description));
-    if(d.html)main.append(note('🎀 HTML 小应用 · 在沙箱里运行，碰不到你的钥匙和聊天数据，也不能联网。'));
+    if(d.html)main.append(note('🎀 HTML 小应用 · 请只导入你自己让 AI 生成的作品，不要导入陌生人给的 HTML 作品。'));
     main.append(section('将使用的权限','shield'),note(rights(d)));
     if(d.prompt)main.append(section('聊天提示词','link'),el('div','pw-text',d.prompt));
     for(const b of d.blocks)if(['ask','send'].includes(b.op))main.append(note(ops[b.op]+' · '+b.value));
@@ -132,7 +137,7 @@
       file.onchange=W.safe(async()=>{const f=file.files[0];if(!f)return;if(f.size>600000)throw Error('文件过大。');area.value=await f.text();});
       main.append(field('选择作品文件',file));
     }
-    main.append(el('div','pw-hint',icon('code'),note('JSON 是描述界面和操作的文字格式。带 html 字段的作品是 HTML 小应用，只在沙箱里运行，碰不到钥匙和聊天数据，也不能联网。')),area,
+    main.append(el('div','pw-hint',icon('code'),note('JSON 是描述界面和操作的文字格式。带 html 字段的作品是 HTML 小应用，请只导入你自己让 AI 生成的，不要导入陌生人给的。')),area,
       btn('检查并预览',()=>install(parse(area.value),old,()=>codeEditor(parse(area.value),old,back)),'pw-primary'),
       action('layout','切换到可视化编辑',()=>{const parsed=parse(area.value);if(parsed.html){notice('HTML 小应用请用代码编辑，可视化编辑会弄丢页面。');return;}visual(parsed,old);},'pw-secondary'));
     const help=el('details','',el('summary','','作品指令说明'),el('p','pw-text',manual()));
@@ -142,7 +147,7 @@
     return '请制作可导入 EPhone 的独立 JSON 对象，只返回 JSON。按此例的字段填写：\n'+JSON.stringify(sample())+
       '\n控件 kind 可用 '+JSON.stringify(kinds)+'。输入控件用 key 保存变量。display 的 value 或按钮的 value 用 {{变量名}} 引用保存值，{{role}} 表示所选角色名字，{{date}} 表示日期。变量用英文字母和数字。按钮 op 可用 '+JSON.stringify(ops)+
       '，to 为写入变量名，send 不需要 to。ask 将 value 作为提示词，生成文字。prompt 是可选的单聊触发说明，未启用留空。permissions 按需填入权限名数组：'+JSON.stringify(permissions)+'。单聊回复或 send 需要 send。target 留空表示新应用，也可以填以下入口编号：'+JSON.stringify(W.homeApps())+
-      '。也可以做漂亮的 HTML 小应用：加一个 html 字段，值是单文件 HTML（内嵌 CSS 和 JS、全中文、粉色圆润好看、手机宽度适配），此时 blocks 可留空数组。HTML 在沙箱 iframe 里运行，不能联网、不能读钥匙和聊天数据、不要引用外部地址或图片。HTML 里可用 window.ephone.ask(提示词) 返回 Promise 生成文字（走主 API、需用户选好已授权角色）、window.ephone.send(文字) 发到单聊（需 permissions 含 send）、window.ephone.role() 返回 Promise 得到所选角色名。';
+      '。也可以做漂亮的 HTML 小应用：加一个 html 字段，值是单文件 HTML（内嵌 CSS 和 JS、全中文、粉色圆润好看、手机宽度适配），此时 blocks 可留空数组。HTML 在 iframe 里运行，不要引用外部地址或图片、不要联网请求。HTML 里可用 window.ephone.ask(提示词) 返回 Promise 生成文字（走主 API、需用户选好已授权角色）、window.ephone.send(文字) 发到单聊（需 permissions 含 send）、window.ephone.role() 返回 Promise 得到所选角色名。';
   }
   function aiEditor(old=null){
     const main=page('ai','让 AI 制作',studio);
@@ -290,7 +295,10 @@
     if(d.html){
       const frame=document.createElement('iframe');
       frame.className='pw-html-frame';
-      frame.setAttribute('sandbox','allow-scripts');
+      // No sandbox attribute and no CSP meta: in the user's Via browser a
+      // sandboxed opaque-origin iframe (srcdoc and Blob alike) rendered the
+      // work but never executed its main <script>. Same-origin Blob iframe
+      // + shim below is what actually runs there; see header note.
       frame.title=d.name;
       frame.style.cssText='width:100%;height:min(72vh,640px);border:2px solid #f7c8dc;border-radius:24px;background:linear-gradient(160deg,#fff5f9,#ffe4f0);box-shadow:0 8px 24px rgba(244,143,177,.25);display:block;position:relative;z-index:1;touch-action:manipulation;-webkit-tap-highlight-color:transparent;';
       // Shim runs before the work's own scripts (injected into <head>):
@@ -301,29 +309,25 @@
       const stored=(!preview&&vars.__storage&&typeof vars.__storage==='object')?vars.__storage:{};
       const shim='<script>(function(){var seq=0,pending={};window.addEventListener("message",function(e){var m=e.data||{};if(m.type==="ephone-ask-result"&&pending[m.id]){var p=pending[m.id];delete pending[m.id];if(m.error)p.reject(new Error(m.error));else p.resolve(m.text||"");}});function call(type,payload){return new Promise(function(resolve,reject){var id="m"+(++seq);pending[id]={resolve:resolve,reject:reject};parent.postMessage(Object.assign({type:type,id:id},payload||{}),"*");setTimeout(function(){if(pending[id]){delete pending[id];reject(new Error("等太久啦，再试一次"));}},120000);});}window.ephone={ask:function(prompt){return call("ephone-ask",{prompt:String(prompt||"")});},send:function(text){return call("ephone-send",{text:String(text||"")});},role:function(){return call("ephone-role",{});}};'
         +'var mem='+JSON.stringify(stored).replace(/</g,'\\u003c')+';function storage(){return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(mem,k)?mem[k]:null;},setItem:function(k,v){k=String(k);v=String(v);mem[k]=v;try{parent.postMessage({type:"ephone-storage",key:k,value:v},"*");}catch(e){}},removeItem:function(k){k=String(k);delete mem[k];try{parent.postMessage({type:"ephone-storage",key:k,value:null},"*");}catch(e){}},clear:function(){mem={};try{parent.postMessage({type:"ephone-storage-clear"},"*");}catch(e){}},key:function(i){return Object.keys(mem)[i]||null;},get length(){return Object.keys(mem).length;}};}'
-        +'["localStorage","sessionStorage"].forEach(function(name){var ok=false;try{var real=window[name];real.setItem("__ephone_probe__","1");real.removeItem("__ephone_probe__");ok=true;}catch(e){}if(!ok){try{Object.defineProperty(window,name,{value:storage(),configurable:true});}catch(e){try{window[name]=storage();}catch(e2){}}}});'
+        +'["localStorage","sessionStorage"].forEach(function(name){try{Object.defineProperty(window,name,{value:storage(),configurable:true});}catch(e){try{window[name]=storage();}catch(e2){}}});'
+        +'function blocked(){throw new Error("小应用不能联网哦");}["fetch","XMLHttpRequest","WebSocket","EventSource"].forEach(function(name){try{Object.defineProperty(window,name,{value:blocked,configurable:true});}catch(e){try{window[name]=blocked;}catch(e2){}}});try{if(navigator.sendBeacon)navigator.sendBeacon=function(){return false;};}catch(e){}try{Object.defineProperty(window,"indexedDB",{value:undefined,configurable:true});}catch(e){}try{Object.defineProperty(document,"cookie",{get:function(){return "";},set:function(){},configurable:true});}catch(e){}try{window.open=function(){return null;};}catch(e){}'
         +'window.addEventListener("error",function(e){try{var tip=document.getElementById("__ephone_tip__");if(!tip){tip=document.createElement("div");tip.id="__ephone_tip__";tip.style.cssText="position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#fff0f6;border:1.5px solid #f7c8dc;color:#c2185b;border-radius:14px;padding:8px 12px;font-size:12px;";(document.body||document.documentElement).appendChild(tip);}tip.textContent="小应用脚本出错啦："+(e.message||"未知错误");}catch(err){}});'
         +'document.addEventListener("DOMContentLoaded",function(){try{parent.postMessage({type:"ephone-ready"},"*");}catch(e){}});})();<\/script>';
-      const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; script-src-elem \'unsafe-inline\'; script-src-attr \'unsafe-inline\'; style-src \'unsafe-inline\'; style-src-attr \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; frame-src \'none\'; form-action \'none\'; base-uri \'none\'">';
-      // CSP meta must live inside <head>; putting it before <!DOCTYPE html>
-      // can make some mobile browsers parse the work in quirks mode and
-      // mishandle inline handlers. Inject CSP+shim right after <head>,
-      // else after the doctype, else at the very top.
+      // Inject the shim right after <head> (else after the doctype, else
+      // at the very top) so it runs before the work's own scripts. No CSP
+      // meta: Via/WebView mishandled it around the work's main script.
       const headAt=d.html.search(/<head[^>]*>/i);
       let workDoc;
       if(headAt>=0){
         const insertAt=headAt+d.html.slice(headAt).indexOf('>')+1;
-        workDoc=d.html.slice(0,insertAt)+csp+shim+d.html.slice(insertAt);
+        workDoc=d.html.slice(0,insertAt)+shim+d.html.slice(insertAt);
       }else if(/<!doctype[^>]*>/i.test(d.html)){
-        workDoc=d.html.replace(/<!doctype[^>]*>/i,m=>m+'<head>'+csp+shim+'</head>');
+        workDoc=d.html.replace(/<!doctype[^>]*>/i,m=>m+'<head>'+shim+'</head>');
       }else{
-        workDoc=csp+shim+d.html;
+        workDoc=shim+d.html;
       }
-      // Load via Blob URL, not srcdoc: some mobile browsers (Via/WebView)
-      // truncate or mishandle large srcdoc documents, which renders the
-      // work's HTML but silently drops its trailing main <script>
-      // (buttons then throw "xxx is not defined"). Blob documents parse
-      // like normal pages. If no ready signal arrives, fall back to srcdoc.
+      // Load via Blob URL (parses like a normal page in mobile browsers);
+      // if no ready signal arrives, fall back to srcdoc.
       let workReady=false,workBlobUrl=null;
       try{
         workBlobUrl=URL.createObjectURL(new Blob([workDoc],{type:'text/html;charset=utf-8'}));
@@ -370,7 +374,7 @@
         }catch(error){reply('',error.message);}
       };
       window.addEventListener('message',onMessage);
-      display.append(frame,note('🎀 HTML 小应用在沙箱里运行，碰不到你的钥匙和聊天数据。'));
+      display.append(frame,note('🎀 HTML 小应用 · 只导入自己生成的作品哦。'));
       return;
     }
     const redraw=()=>{

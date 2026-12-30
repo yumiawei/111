@@ -30,6 +30,8 @@
   navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
     .then(registration => {
       console.log('ServiceWorker 注册成功，作用域为:', registration.scope);
+      // 主动查一次新版 Worker，避免 Via 长时间停在旧缓存版本。
+      registration.update().catch(() => {});
     })
     .catch(error => {
       console.error('ServiceWorker 注册失败:', error);
