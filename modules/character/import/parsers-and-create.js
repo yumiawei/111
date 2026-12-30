@@ -292,7 +292,7 @@
       settings: {
         aiPersona: persona,
         myPersona: '我是谁呀。',
-        maxMemory: 10,
+        maxMemory: 200,
         aiAvatar: defaultAvatar,
         myAvatar: defaultAvatar,
         background: '',

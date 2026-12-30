@@ -548,7 +548,7 @@
       chat.settings.customCss = document.getElementById('custom-css-input').value.trim();
       chat.settings.myPersona = document.getElementById('my-persona').value;
       chat.settings.myAvatar = document.getElementById('my-avatar-preview').src;
-      chat.settings.maxMemory = Math.max(1, parseInt(document.getElementById('max-memory').value) || 10);
+      chat.settings.maxMemory = Math.max(1, parseInt(document.getElementById('max-memory').value) || 200);
       window.ShortTermMemory.save(chat);
       chat.settings.linkedMemoryCount = parseInt(document.getElementById('linked-memory-count').value) || 10;
 

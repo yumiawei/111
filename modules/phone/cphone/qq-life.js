@@ -166,7 +166,7 @@
     const relevant = targetId ? known.filter(thread => thread.id === targetId) :
       [...known].sort((a, b) => latest(b) - latest(a)).slice(0, 8);
     if (targetId && !relevant.length) throw new Error('这段对话已不存在。');
-    const limit = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 10);
+    const limit = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 200);
     const history = await filterHistoryWithDoNotSendRules(chat.history.slice(-limit), chat.id);
     const worldBook = state.worldBooks.filter(book => book.isGlobal || chat.settings.linkedWorldBookIds?.includes(book.id))
       .flatMap(book => (book.content || []).filter(entry => entry.enabled !== false).map(entry => entry.content));

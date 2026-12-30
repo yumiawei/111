@@ -917,7 +917,7 @@ async function calculateCurrentContextTokens() {
   const chat = state.chats[state.activeChatId];
   if (!chat) return 0;
 
-  const maxMemory = parseInt(document.getElementById('max-memory').value) || 10;
+  const maxMemory = parseInt(document.getElementById('max-memory').value) || 200;
   const linkedMemoryCount = parseInt(document.getElementById('linked-memory-count').value) || 10;
   const isOfflineMode = document.getElementById('offline-mode-toggle').checked;
   const aiPersona = document.getElementById('ai-persona').value;

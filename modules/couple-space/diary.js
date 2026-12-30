@@ -126,7 +126,7 @@ async function buildDiaryAiContext(chat) {
   try { memoryContext = getMemoryContextForPrompt(chat); } catch(e) {}
 
   // Short-term memory (recent chat)
-  const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 10);
+  const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 200);
   const recentHistory = chat.history.filter(m => !m.isExcluded && !m.isHidden).slice(-maxMemory);
   let shortTermMemory = '';
   if (recentHistory.length > 0) {

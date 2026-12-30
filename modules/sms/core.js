@@ -247,7 +247,7 @@
       result = { id: uid('chat'), name: c.remark || c.name, originalName: c.name, isGroup: false, isPinned: false, unreadCount: 0,
         relationship: { status: 'friend', blockedTimestamp: null, applicationReason: '', source: 'sms' },
         status: { text: '在线', lastUpdate: Date.now(), isBusy: false },
-        settings: { aiPersona: c.persona || '', myPersona: '', myNickname: cfg.displayName || state.qzoneSettings?.nickname || '我', maxMemory: 20,
+        settings: { aiPersona: c.persona || '', myPersona: '', myNickname: cfg.displayName || state.qzoneSettings?.nickname || '我', maxMemory: 200,
           aiAvatar: c.avatar || fallback, myAvatar: cfg.avatar || state.qzoneSettings?.avatar || fallback, background: '', theme: 'default', fontSize: 13, customCss: '',
           linkedWorldBookIds: [], aiAvatarLibrary: [], myAvatarLibrary: [], enableBackgroundActivity: true, actionCooldownMinutes: 15, enableTimePerception: true,
           isOfflineMode: false, offlineMinLength: 100, offlineMaxLength: 300, offlinePresetId: null, offlineContinuousLayout: false, timeZone: 'Asia/Shanghai',

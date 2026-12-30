@@ -679,7 +679,7 @@
 
       document.getElementById('my-persona').value = chat.settings.myPersona;
       document.getElementById('my-avatar-preview').src = chat.settings.myAvatar || (isGroup ? defaultMyGroupAvatar : defaultAvatar);
-      document.getElementById('max-memory').value = chat.settings.maxMemory;
+      document.getElementById('max-memory').value = chat.settings.maxMemory ?? 200;
       window.ShortTermMemory.load(chat);
       document.getElementById('linked-memory-count').value = chat.settings.linkedMemoryCount || 10;
       const bgPreview = document.getElementById('bg-preview');

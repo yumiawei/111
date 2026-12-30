@@ -124,7 +124,7 @@
 
 
 
-    const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 10);
+    const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 200);
     const recentHistory = chat.history.filter(m => !m.isHidden && !m.isExcluded).slice(-maxMemory);
     const filteredHistory = await filterHistoryWithDoNotSendRules(recentHistory, chatId);
     const lastMessage = chat.history.filter(m => !m.isHidden && !m.isExcluded).slice(-1)[0];

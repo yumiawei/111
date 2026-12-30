@@ -464,7 +464,7 @@
           settings: { aiPersona: String(settings.aiPersona || ''), aiAvatar: String(settings.aiAvatar || defaultAvatar),
             myAvatar: defaultAvatar, identityLabel: String(settings.identityLabel || ''), myNickname: '我', myPersona: '我是谁呀。',
             linkedWorldBookIds: bookIds.map(bookId => worldBookIdMap.get(String(bookId))).filter(Boolean),
-            aiAvatarLibrary: [], myAvatarLibrary: [], background: '', theme: 'default', fontSize: 13, maxMemory: 10,
+            aiAvatarLibrary: [], myAvatarLibrary: [], background: '', theme: 'default', fontSize: 13, maxMemory: 200,
             enableBackgroundActivity: false }
         });
       }

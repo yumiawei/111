@@ -307,7 +307,7 @@
       if (typeof chat.settings[key] === 'undefined') chat.settings[key] = true;
     }
     // 短期记忆默认 200 条：未设置或仍是旧默认 10 时填 200，手动改过的不覆盖。
-    if (typeof chat.settings.maxMemory === 'undefined' || chat.settings.maxMemory === 10) {
+    if (chat.settings.maxMemory == null || chat.settings.maxMemory === '' || Number(chat.settings.maxMemory) === 10) {
       chat.settings.maxMemory = 200;
     }
     // 自动生成 Char 待办默认打开（仅单聊，显式关过的不覆盖）。
@@ -328,6 +328,10 @@
     delete settings.linkedChatIds;
     delete settings.bilingualCharacters;
     chat.settings = Object.assign(chat.settings || {}, settings);
+    // 旧默认模板里存的 10 是旧默认，不是手动值，别把新聊天又盖回 10。
+    if (chat.settings.maxMemory == null || chat.settings.maxMemory === '' || Number(chat.settings.maxMemory) === 10) {
+      chat.settings.maxMemory = 200;
+    }
     return chat;
   }
   async function applyPresetToChats(presetId, ids) {

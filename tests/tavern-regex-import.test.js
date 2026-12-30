@@ -64,6 +64,11 @@ test('默认开项：未设置打开、显式 false 不覆盖、短期记忆默�
   const legacy = { settings: { maxMemory: 10 } };
   window.applyDefaultOnChatSettings(legacy);
   assert.equal(legacy.settings.maxMemory, 200);
+  for (const old of ['10', null, '']) {
+    const chat2 = { settings: { maxMemory: old } };
+    window.applyDefaultOnChatSettings(chat2);
+    assert.equal(chat2.settings.maxMemory, 200, String(old));
+  }
 });
 
 test('酒馆正则内联标志 (?s)/(?i:)/(?P< 不再编译失败', () => {

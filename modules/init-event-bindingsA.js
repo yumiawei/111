@@ -1642,7 +1642,7 @@ window.initEventBindingsA = async function(state, db) {
             aiPersona: '这是一个通过手动创建的角色。',
             myPersona: '我是谁呀。',
             myNickname: '我',
-            maxMemory: 10,
+            maxMemory: 200,
             aiAvatar: defaultAvatar,
             myAvatar: defaultAvatar,
             background: '',
@@ -3888,7 +3888,7 @@ window.initEventBindingsA = async function(state, db) {
 
       document.getElementById('my-persona').value = chat.settings.myPersona;
       document.getElementById('my-avatar-preview').src = chat.settings.myAvatar || (isGroup ? defaultMyGroupAvatar : defaultAvatar);
-      document.getElementById('max-memory').value = chat.settings.maxMemory;
+      document.getElementById('max-memory').value = chat.settings.maxMemory ?? 200;
       window.ShortTermMemory.load(chat);
       document.getElementById('linked-memory-count').value = chat.settings.linkedMemoryCount || 10;
       const bgPreview = document.getElementById('bg-preview');
@@ -4765,7 +4765,7 @@ window.initEventBindingsA = async function(state, db) {
       chat.settings.customCss = document.getElementById('custom-css-input').value.trim();
       chat.settings.myPersona = document.getElementById('my-persona').value;
       chat.settings.myAvatar = document.getElementById('my-avatar-preview').src;
-      chat.settings.maxMemory = Math.max(1, parseInt(document.getElementById('max-memory').value) || 10);
+      chat.settings.maxMemory = Math.max(1, parseInt(document.getElementById('max-memory').value) || 200);
       window.ShortTermMemory.save(chat);
       chat.settings.linkedMemoryCount = parseInt(document.getElementById('linked-memory-count').value) || 10;
 

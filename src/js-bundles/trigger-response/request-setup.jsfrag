@@ -530,7 +530,7 @@ ${linkedContents}
       }
 
 
-      const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 10);
+      const maxMemory = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 200);
       const historySlice = chat.history.filter(m =>
         !m.isExcluded && m.type !== 'thought_chain_block' && m.type !== 'mcp_activity' && m.type !== 'pending_group_reply'
       ).slice(-maxMemory);

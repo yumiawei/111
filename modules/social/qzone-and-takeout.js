@@ -330,7 +330,7 @@
       members: members,
       settings: {
         spectatorIncludeUserMemoryForMemberIds: spectatorIncludeUserMemoryForMemberIds,
-        maxMemory: 10,
+        maxMemory: 200,
         groupAvatar: defaultGroupAvatar,
         background: '',
         theme: 'default',
@@ -466,7 +466,7 @@
       settings: {
         myPersona: '我是谁呀。',
         myNickname: '我',
-        maxMemory: 10,
+        maxMemory: 200,
         groupAvatar: defaultGroupAvatar,
         myAvatar: defaultMyGroupAvatar,
         background: '',

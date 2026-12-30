@@ -138,7 +138,7 @@
               aiPersona: textContent.trim(),
               myPersona: '我是谁呀。',
               myNickname: '我',
-              maxMemory: 10,
+              maxMemory: 200,
               aiAvatar: defaultAvatar,
               myAvatar: defaultAvatar,
               background: '',

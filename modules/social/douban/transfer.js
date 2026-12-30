@@ -225,7 +225,7 @@
               if (key === 'characters') {
                 record = { ...record, isGroup: false, history: [], longTermMemory: [], musicData: { totalTime: 0 },
                   relationship: { status: 'friend' }, status: { text: '在线', lastUpdate: Date.now(), isBusy: false },
-                  settings: { myPersona: '我是谁呀。', maxMemory: 10, theme: 'default', fontSize: 13, background: '', customCss: '',
+                  settings: { myPersona: '我是谁呀。', maxMemory: 200, theme: 'default', fontSize: 13, background: '', customCss: '',
                     linkedWorldBookIds: (incoming.linkedWorldBookIds || []).map(bookId => maps.worldBooks.get(String(bookId))).filter(id => id !== undefined),
                     aiAvatarLibrary: [], ...record.settings } };
                 delete record.linkedWorldBookIds;

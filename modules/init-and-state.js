@@ -283,6 +283,8 @@ if (!window.__appBootstrapStarted) {
     const startupChatById = new Map();
     // 她 2026-12-30 定的默认打开：已有聊天一次性全部打开，之后手动关掉不再自动开。
     const chatDefaultsOnMigration = !state.globalSettings.chatDefaultsOn20261230;
+    // 短期记忆默认 200 的补迁移：上一轮一次性标记已消耗，之后导入/新建的聊天仍被写成旧默认 10（也有字符串 "10"），故独立再迁一次。
+    const maxMemoryDefaultMigration = !state.globalSettings.maxMemoryDefault20020261230;
     chatsArr.forEach(chat => {
       if (chat && !startupChatById.has(chat.id)) startupChatById.set(chat.id, chat);
     });
@@ -298,9 +300,9 @@ if (!window.__appBootstrapStarted) {
           chat.settings.characterTodos = chat.settings.characterTodos || {};
           chat.settings.characterTodos.auto = true;
         }
-        if (typeof chat.settings.maxMemory === 'undefined' || chat.settings.maxMemory === 10) {
-          chat.settings.maxMemory = 200;
-        }
+      }
+      if (maxMemoryDefaultMigration && (chat.settings.maxMemory == null || chat.settings.maxMemory === '' || Number(chat.settings.maxMemory) === 10)) {
+        chat.settings.maxMemory = 200;
       }
       if (!chat.isGroup && window.CharacterBond) {
         window.CharacterBond.ensureChat(chat);
@@ -324,17 +326,18 @@ if (!window.__appBootstrapStarted) {
       if (!chat.isGroup && typeof chat.originalName === 'undefined') {
         chat.originalName = chat.name;
       }
-      if (chatDefaultsOnMigration) {
-        if (!chat.isGroup && window.CharacterBond) {
+      if (chatDefaultsOnMigration || maxMemoryDefaultMigration) {
+        if (chatDefaultsOnMigration && !chat.isGroup && window.CharacterBond) {
           window.CharacterBond.setSwitches(chat, true, chat.settings.enableSharedPet === true);
-        } else if (!chat.isGroup) {
+        } else if (chatDefaultsOnMigration && !chat.isGroup) {
           chat.settings.enableCharacterSpark = true;
         }
         db.chats.put(chat).catch(console.error);
       }
     });
-    if (chatDefaultsOnMigration) {
-      state.globalSettings.chatDefaultsOn20261230 = true;
+    if (chatDefaultsOnMigration || maxMemoryDefaultMigration) {
+      if (chatDefaultsOnMigration) state.globalSettings.chatDefaultsOn20261230 = true;
+      if (maxMemoryDefaultMigration) state.globalSettings.maxMemoryDefault20020261230 = true;
       db.globalSettings.put(state.globalSettings).catch(console.error);
     }
 
