@@ -316,7 +316,7 @@
   });
 
 
-  // 自动识别线上/线下：生成回复前看最新一条用户消息（必要时结合上一条角色消息），
+  // 自动识别线上/线下：生成回复前合并连发的用户消息一起看（必要时结合上一条角色消息），
   // 见面/同处一地切线下，分开/回到手机聊天切线上。只认已经发生的场景变化，
   // 明天见、想见你、梦见、约好等未来/假设/回忆不切；顶栏胶囊随时可手动纠正，
   // 同一条消息只识别一次，手动纠正后重新生成不会被自动切回去。
@@ -351,7 +351,15 @@
     /见到你了|看见你了|看到你了|你来啦|你来了|你到了|抬头(?:就)?(?:看见|看到)你/,
     /坐在(?:你|他|她)?(?:对面|旁边|身边)|站在(?:你|他|她)?(?:面前|身边|身后)|走到(?:你|他|她)?(?:面前|身边)|就在(?:你|他|她)?(?:面前|身边|对面)/,
     /(?:抱住|抱着|牵着|握住|搂住|靠在|扑进|吻住|亲了|摸了摸|揉了揉)[^，。！？\n]{0,10}(?:你|他|她|怀里|手|肩|腰|头)/,
-    /(?:我)?(?:来找你了|来找你啦|过来了|过来啦)/
+    /(?:我)?(?:来找你了|来找你啦|过来了|过来啦)/,
+    // 长条/动作描写里常见的同处一地：躺/坐/靠在身边、拉手挽手、凑近看着
+    /(?:躺|坐|靠|趴|窝)(?:在|到)?(?:你|他|她)?(?:身边|怀里|床边|床上|沙发上|腿上|肩上)/,
+    /(?:躺|坐在|站在|走到|来到)(?:床上|床边|沙发上|客厅|卧室|房间里|包间里)/,
+    /(?:拉着|牵着|挽着|握着|抱着|搂着|贴着|靠着|蹭着)[^，。！？\n]{0,8}(?:你|他|她|手|胳膊|肩|腰)/,
+    /(?:凑近|靠近|贴近|俯身|低头|抬头)[^，。！？\n]{0,8}(?:你|他|她|看着|望着|盯着)/,
+    /(?:看着|望着|盯着)(?:你|他|她)(?:的)?(?:眼睛|脸)?/,
+    // 括号动作：（顾予安躺床上）（她拉住他的手）这类长条写法
+    /[（(][^）)\n]{0,30}(?:躺|坐|站|走|抱|靠|拉|牵|挽|搂|亲|吻|摸|蹭|扑|贴|凑|抬头|低头|看着|望着|笑|哭)[^）)\n]{0,30}[）)]/
   ];
   const AUTO_ONLINE_PATTERNS = [
     /(?:切(?:回|到|成)?|转|回到)线上|线上模式|手机上聊|微信(?:上)?聊|(?:在)?(?:手机|微信|线上)(?:上)?(?:聊|说)/,
@@ -369,11 +377,38 @@
       const regex = new RegExp(pattern.source, flags);
       let match;
       while ((match = regex.exec(text))) {
-        if (!best || match.index >= best.index) best = { index: match.index, text: match[0] };
+        // 未来/假设/回忆只挡住紧挨着它的那处线索：长条里别处出现“明天/准备”
+        // 不该把整段已经见面的描写全否掉（长消息识别不了的根源之一）。
+        const clauseStart = Math.max(
+          text.lastIndexOf('。', match.index - 1),
+          text.lastIndexOf('！', match.index - 1),
+          text.lastIndexOf('？', match.index - 1),
+          text.lastIndexOf('\n', match.index - 1)
+        ) + 1;
+        const before = text.slice(Math.max(clauseStart, match.index - 24), match.index);
+        const guarded = AUTO_SCENE_GUARD.test(before)
+          && !/(?:已经|早就|刚刚|刚才)/.test(before + match[0]);
+        if (!guarded && (!best || match.index >= best.index)) best = { index: match.index, text: match[0] };
         if (!match[0]) regex.lastIndex += 1;
       }
     }
     return best;
+  }
+
+  // 长条线下写法：整段动作/神态/对白叙事（括号动作、「」对白、第三人称描写），
+  // 本身就是当面场景，不必非等“到楼下/开门”这类词出现。
+  function autoOfflineLongFormCue(text) {
+    const compact = text.replace(/\s/g, '');
+    if (compact.length < 60) return null;
+    const actionBrackets = (text.match(/[（(][^）)\n]{2,60}[）)]/g) || []).length;
+    const dialogueQuotes = (text.match(/[「“][^」”\n]{1,80}[」”]/g) || []).length;
+    const narrationVerbs = (text.match(/(?:躺|坐|站|走|抱|靠|拉|牵|挽|搂|亲|吻|摸|蹭|扑|贴|凑|抬头|低头|看着|望着|盯着|笑着|哭着|伸手|转身|回头|点头|摇头|皱眉|挑眉|勾唇|垂眸|眼眶|指尖|掌心|怀里|身边|对面|床边|沙发)/g) || []).length;
+    const score = actionBrackets * 2 + dialogueQuotes + Math.min(narrationVerbs, 6);
+    // 线索位置取最后一段叙事标记处，段尾若已写分开/微信聊，线上线索仍能赢。
+    const cueIndex = Math.max(text.lastIndexOf('）'), text.lastIndexOf('」'), text.lastIndexOf('”'), 0);
+    if (compact.length >= 120 && score >= 4) return { index: cueIndex, text: '长条叙事' };
+    if (compact.length >= 60 && actionBrackets >= 1 && score >= 5) return { index: cueIndex, text: '长条叙事' };
+    return null;
   }
 
   function detectAutoOfflineScene(latestText, previousText = '') {
@@ -388,12 +423,11 @@
     // （如角色说“我到你楼下了”，她回“来啦/开门啦”）。
     const shortReply = latest.replace(/[\s，。！？~～…,.!?]/g, '').length <= 8;
     const combined = shortReply && previousText ? `${previousText}\n${latest}` : latest;
-    if (AUTO_SCENE_GUARD.test(combined) && !/(?:已经)?(?:到了|到啦|见到你了|看见你了|到家了|回到家了)/.test(latest)) {
-      return null;
-    }
-    const offlineCue = autoOfflineLastCue(combined, AUTO_OFFLINE_PATTERNS);
+    // 未来/假设/回忆在 autoOfflineLastCue 里按线索就近判断，不再整段一票否决，
+    // 否则长条里随口一句“明天”就会让整段见面描写识别不了。
+    const offlineCue = autoOfflineLastCue(combined, AUTO_OFFLINE_PATTERNS)
+      || autoOfflineLongFormCue(latest);
     const onlineCue = autoOfflineLastCue(combined, AUTO_ONLINE_PATTERNS);
-    // 长段动作/对话描写本身也像线下场景，但只在已有同处一地线索时才切，避免误判长消息。
     if (offlineCue && onlineCue) {
       return offlineCue.index > onlineCue.index
         ? { mode: 'offline', reason: '检测到见面啦' }
@@ -413,12 +447,26 @@
       ? triggerMessage
       : [...history].reverse().find(message => message.role === 'user' && !message.isHidden);
     if (!latestUser) return null;
-    const latestText = autoOfflineMessageText(latestUser);
-    const messageKey = `${latestUser.timestamp || ''}:${latestText.slice(0, 120)}`;
-    if (chat.settings.autoOfflineLastMessageKey === messageKey) return null;
+    // 连发多段合并识别：她常常分好几条发（短句+表情包+括号动作），
+    // 线索可能在前面几段，只看最后一条就会漏。取上一条角色回复之后
+    // 连着的全部用户消息（最多 12 段）拼起来一起判断。
     const latestIndex = history.lastIndexOf(latestUser);
-    const previous = latestIndex > 0
-      ? [...history.slice(0, latestIndex)].reverse().find(message => message.role === 'assistant' && !message.isHidden)
+    const segmentMessages = [];
+    if (latestIndex >= 0) {
+      for (let i = latestIndex; i >= 0 && segmentMessages.length < 12; i -= 1) {
+        const message = history[i];
+        if (message.role === 'assistant' && !message.isHidden) break;
+        if (message.role === 'user' && !message.isHidden) segmentMessages.unshift(message);
+      }
+    }
+    if (!segmentMessages.includes(latestUser)) segmentMessages.push(latestUser);
+    const latestText = segmentMessages.map(autoOfflineMessageText).filter(Boolean).join('\n')
+      || autoOfflineMessageText(latestUser);
+    const messageKey = `${latestUser.timestamp || ''}:${segmentMessages.length}:${latestText.slice(0, 200)}`;
+    if (chat.settings.autoOfflineLastMessageKey === messageKey) return null;
+    const firstSegmentIndex = segmentMessages.length ? history.indexOf(segmentMessages[0]) : latestIndex;
+    const previous = firstSegmentIndex > 0
+      ? [...history.slice(0, firstSegmentIndex)].reverse().find(message => message.role === 'assistant' && !message.isHidden)
       : null;
     const result = detectAutoOfflineScene(latestText, autoOfflineMessageText(previous));
     if (!result) return null;

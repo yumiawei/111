@@ -677,67 +677,48 @@
 
       let consolidatedMessages = [];
       if (chat.settings.isOfflineMode && !chat.isGroup && !messagesArray.some(message => message?.speakerType === 'pet')) {
-
-        let offlineBuffer = {
-          content: [],
-          dialogue: [],
-          description: []
+        // 线下回复不分段：模型常把长篇拆成好几个 text/offline_text 气泡，
+        // 以前只合并 offline_text，普通 text 段和被心声/动作隔开的段仍会
+        // 一条条蹦出来。现在所有文字段（text/offline_text/旁白/引用）按
+        // 原顺序并成一条 offline_text 长条；图片、转账等非文字动作保留，
+        // 但不再把长条切断，合并后的长条放在第一段文字的位置。
+        const offlineTextParts = [];
+        const offlineExtraFields = {};
+        const isOfflineTextPart = msgData => {
+          if (!msgData || typeof msgData !== 'object') return false;
+          if (msgData.type === 'offline_text' || msgData.type === 'text' || msgData.type === 'narration' || msgData.type === 'quote_reply') return true;
+          return !msgData.type && (typeof msgData.content === 'string' || typeof msgData.message === 'string');
         };
-
         for (const msgData of messagesArray) {
-          if (msgData.type === 'offline_text') {
-
-            if (msgData.content) {
-              offlineBuffer.content.push(msgData.content);
-            } else {
-              if (msgData.dialogue) offlineBuffer.dialogue.push(msgData.dialogue);
-              if (msgData.description) offlineBuffer.description.push(msgData.description);
-            }
-          } else {
-
-            if (offlineBuffer.content.length > 0 || offlineBuffer.dialogue.length > 0 || offlineBuffer.description.length > 0) {
-              if (offlineBuffer.content.length > 0) {
-                consolidatedMessages.push({
-                  type: 'offline_text',
-                  content: offlineBuffer.content.join('\n')
-                });
-              }
-              if (offlineBuffer.dialogue.length > 0 || offlineBuffer.description.length > 0) {
-                consolidatedMessages.push({
-                  type: 'offline_text',
-                  dialogue: offlineBuffer.dialogue.join('\n'),
-                  description: offlineBuffer.description.join('\n')
-                });
-              }
-              offlineBuffer = {
-                content: [],
-                dialogue: [],
-                description: []
-              };
-            }
-            consolidatedMessages.push(msgData);
+          if (!isOfflineTextPart(msgData)) continue;
+          const part = [msgData.content, msgData.message, msgData.dialogue, msgData.description]
+            .filter(value => typeof value === 'string' && value.trim())
+            .map(value => value.trim())
+            .join('\n');
+          if (part) offlineTextParts.push(part);
+          // 心声等附带字段别在合并时丢掉，取最后一段带的值。
+          for (const field of ['heartfeltVoice', 'randomJottings', 'customThoughts', 'thoughts']) {
+            if (msgData[field] != null && msgData[field] !== '') offlineExtraFields[field] = msgData[field];
           }
         }
-
-
-        if (offlineBuffer.content.length > 0) {
-          consolidatedMessages.push({
-            type: 'offline_text',
-            content: offlineBuffer.content.join('\n')
-          });
+        let offlineMergedInserted = false;
+        for (const msgData of messagesArray) {
+          if (isOfflineTextPart(msgData)) {
+            if (!offlineMergedInserted && offlineTextParts.length) {
+              consolidatedMessages.push({
+                type: 'offline_text',
+                content: offlineTextParts.join('\n\n'),
+                ...offlineExtraFields
+              });
+              offlineMergedInserted = true;
+            }
+            continue;
+          }
+          consolidatedMessages.push(msgData);
         }
-        if (offlineBuffer.dialogue.length > 0 || offlineBuffer.description.length > 0) {
-          consolidatedMessages.push({
-            type: 'offline_text',
-            dialogue: offlineBuffer.dialogue.join('\n'),
-            description: offlineBuffer.description.join('\n')
-          });
-        }
-
       } else {
         consolidatedMessages = messagesArray;
       }
-
 
 
 
