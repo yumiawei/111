@@ -97,10 +97,11 @@
   // @keyframes 原样保留（只剩动画名可能撞名，无布局影响）。
   function scopeCardCss(css, scopeClass) {
     const scope = '.' + scopeClass;
+    // vw 收成百分比防撑宽气泡；vh 不能收成 %：展开区常用 max-height:100vh，
+    // 换成 % 是按折叠态父高算，点了展开也看不见（卡里没字就是这个）。
     const cleanBody = body => body
       .replace(/position\s*:\s*fixed/gi, 'position:absolute')
-      .replace(/(\d+(?:\.\d+)?)vw/gi, (m, n) => Math.min(Number(n), 100) + '%')
-      .replace(/(\d+(?:\.\d+)?)vh/gi, (m, n) => Math.min(Number(n), 100) + '%');
+      .replace(/(\d+(?:\.\d+)?)vw/gi, (m, n) => Math.min(Number(n), 100) + '%');
     const scopeSelector = selector => selector.split(',').map(part => {
       let s = part.trim();
       if (!s) return s;
@@ -282,9 +283,24 @@
     return pending;
   }
 
+  // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-weibo-expand2';
+  if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick 已被净化剥掉；点赞/评论/转发计数用委托安全等价：点一下数字 +1，再点 -1。
   if (typeof document !== 'undefined' && !window.__rrCounterBound) {
     window.__rrCounterBound = true;
+    // checkbox hack 展开兜底：Via WebView 里 label[for] 点 display:none 的
+    // checkbox 有时不切换，展开区（字段都在里面）就永远打不开、卡里没字。
+    // 在卡作用域内手动切换并拦掉默认行为，避免和原生切换抵消成没点。
+    document.addEventListener('click', event => {
+      const label = event.target.closest?.('.rr-card-scope label[for]');
+      if (!label) return;
+      const input = document.getElementById(label.getAttribute('for'));
+      if (!input || !['checkbox', 'radio'].includes(input.type)) return;
+      event.preventDefault();
+      input.checked = input.type === 'radio' ? true : !input.checked;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     document.addEventListener('click', event => {
       const target = event.target.closest?.('[data-rr-counter]');
       if (!target) return;

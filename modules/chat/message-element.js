@@ -517,7 +517,6 @@
 
         // 线下文本里带状态段时同样先重组跑卡规则，别只剩纯文字/粉卡。
         const rebuiltOfflineStatus = !isUser && !(renderedOfflineText.isHtml && combinedText !== originalText)
-          && (/<\/?STATUS>/i.test(combinedText) || !hasCardHtml(combinedText))
           ? await tryRebuiltStatusRules(combinedText, chat.id, ruleMeta) : null;
         if (rebuiltOfflineStatus?.excluded) wrapper.hidden = true;
 
@@ -1258,7 +1257,11 @@
           // 直接做成粉色兜底卡，卡规则（含放宽兜底）根本没机会跑——编辑器测试
           // 能匹配、正式聊天却一直粉卡就是这个顺序问题。所以带状态标签、或
           // 纯文字状态串时，先重组 <STATUS> 跑卡规则（如微博卡），没产出才混合渲染/粉卡。
-          const rebuiltStatus = !isUser && (/<\/?STATUS>/i.test(plainText) || !hasCardHtml(plainText))
+          // 不能因正文带 HTML 卡（互动选项等）就跳过：状态段标签可能已被前面的
+          // 规则剥掉只剩纯文字串，此时 hasCardHtml 为真、又没有 STATUS 标签，
+          // 跳过重组就会落混合渲染粉卡。tryRebuiltStatusRules 内部先解析，
+          // 没有 3 个以上状态键直接返回 null，普通消息不会误触发规则。
+          const rebuiltStatus = !isUser
             ? await tryRebuiltStatusRules(plainText, chat.id, ruleMeta) : null;
           if (rebuiltStatus?.excluded) wrapper.hidden = true;
           const mixedCard = !isUser && !rebuiltStatus && hasCardHtml(plainText)

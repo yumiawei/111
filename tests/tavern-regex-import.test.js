@@ -349,7 +349,7 @@ test('正式聊天正文末尾带状态段：混合渲染不再抢先粉卡，�
   assert.ok(tailed.html.includes('想亲她。'));
   assert.ok(!tailed.html.includes('未完待续'));
   // 源码顺序守卫：普通分支带状态标签必须先跑重组、混合渲染在后。
-  const branch = source.slice(source.indexOf('const rebuiltStatus = !isUser && (/<'));
+  const branch = source.slice(source.indexOf('const rebuiltStatus = !isUser'));
   assert.ok(branch.indexOf('tryRebuiltStatusRules') < branch.indexOf('renderMixedCardHtml(plainText)'));
 });
 
@@ -387,4 +387,15 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   assert.ok(preview.includes('sanitizeCardHtml(result.content)'));
   const workbench = fs.readFileSync('modules/rendering-rule-workbench.js', 'utf8');
   assert.ok(workbench.includes('sanitizeCardHtml(result.content)'));
+  // 展开区 max-height:100vh 不能被收成 %（按折叠父高算会看不见字段）。
+  const scopedVh = ctx.scopeCardCss('.stb-wb-main{max-height:0;overflow:hidden}#stb-wb-toggle:checked ~ .stb-wb-main{max-height:100vh}', 'rr-card-test');
+  assert.ok(scopedVh.includes('max-height:100vh'), scopedVh);
+  // Via label[for] 兜底委托 + 版本标记在。
+  assert.ok(runtime.includes(".rr-card-scope label[for]"));
+  assert.ok(runtime.includes('__EPHONE_RENDER_VERSION'));
+  assert.ok(workbench.includes('渲染版本'));
+  // 正文带 HTML 卡 + 纯文字状态串时不能跳过重组（正式聊天一直粉卡的关卡）。
+  const messageElement = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  assert.ok(!messageElement.includes('|| !hasCardHtml(plainText))'));
+  assert.ok(!messageElement.includes('|| !hasCardHtml(combinedText))'));
 });

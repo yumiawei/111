@@ -359,7 +359,7 @@
       host.hidden = stage !== 'display';
       if (!host.hidden) window.RulePreview.show(host, result, meta, state.chats[value('test-chat')]);
       const matched = result.trace.reduce((sum, item) => sum + item.matched, 0);
-      $('rr-test-status').textContent = result.warnings.length ? result.warnings.join('；') : `${matched} 处匹配${result.excluded ? '，整条消息已排除' : ''}。${matched ? '处理结果如下。' + rebuiltNote : '请查看规则状态、范围、条件和执行记录。'}`;
+      $('rr-test-status').textContent = (result.warnings.length ? result.warnings.join('；') : `${matched} 处匹配${result.excluded ? '，整条消息已排除' : ''}。${matched ? '处理结果如下。' + rebuiltNote : '请查看规则状态、范围、条件和执行记录。'}`) + `（渲染版本 ${window.__EPHONE_RENDER_VERSION || '旧版'}）`;
       $('rr-test-output').innerHTML = result.isHtml
         ? (/<style[\s>]|type=["']?(?:checkbox|radio)|<label[\s>]/i.test(result.content)
           ? window.RenderingRuleRuntime.sanitizeCardHtml(result.content)
