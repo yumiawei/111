@@ -343,6 +343,9 @@
     // 启用字段两种写法都认：isEnabled / enabled 任一明确为 false 才算关，
     // 没写字段的旧规则按开启算，别在缓存层就被滤掉。
     if (rule.isEnabled === false || rule.enabled === false) return '规则已关闭';
+    // 编辑器里测「当前规则」就是验这条正则本身能不能匹配：范围绑的聊天、
+    // 来源/界面/阶段/深度等筛选不该把测试挡成 0 处匹配（真实聊天另有筛选与兜底）。
+    if (meta.rrTestCurrent) return '';
     // 状态栏兜底尝试：粉色兜底前拿重组 <STATUS> 块试所有启用的酒馆规则，
     // 不管绑定角色/聊天/来源/界面——状态格式本身够 specific，find 匹配上才产出，
     // 普通规则不参与这条放宽。只在显示阶段，上下文阶段不放宽。
@@ -427,11 +430,13 @@
       return { content, matched, isHtml: stage === 'display' && content !== input && htmlPattern.test(String(rule.template ?? rule.replaceString ?? '')), warnings: [] };
     }
     const condition = options.condition || {};
-    const conditionPassed = (!condition.contains || input.includes(condition.contains)) && (!condition.excludes || !input.includes(condition.excludes)) && (!condition.minLength || input.length >= Number(condition.minLength));
+    const conditionPassed = !!meta.rrTestCurrent || (!condition.contains || input.includes(condition.contains)) && (!condition.excludes || !input.includes(condition.excludes)) && (!condition.minLength || input.length >= Number(condition.minLength));
     if (!conditionPassed && !condition.useElse) return { content: input, isHtml: false, matched: 0, reason: '条件不满足', warnings: spec.warnings };
     let count = 0, matched = 0, isHtml = false, excluded = false;
     const selections = [];
-    const protect = spec.action === 'format' ? [] : protectedRanges(input, options);
+    // 酒馆状态栏 find 本身就含 <STATUS> 标签，保护 HTML 标签会把整段匹配挡掉。
+    const protect = spec.action === 'format' ? []
+      : protectedRanges(input, isTavernRule(rule) ? { ...options, protectHtml: false } : options);
     const allowed = allowedRanges(input, options.region);
     const seedOptions = { matchMode: options.matchMode || 'regex', flags: options.flags ?? 'g', action: options.action || 'replace', selection: options.selection || 'independent', randomMode: options.randomMode || 'stable', ...(spec.action === 'random' ? { candidates: options.candidates ?? rule.template } : {}), ...(options.matchMode === 'markers' ? { startMarker: options.startMarker, endMarker: options.endMarker } : {}) };
     const seed = JSON.stringify([chatId, meta.messageId ?? meta.timestamp ?? input, meta.field || 'content', meta.fieldKey || '', input, rule.regex ?? rule.findRegex, rule.template ?? rule.replaceString, seedOptions, meta.previewNonce || 0]);

@@ -161,7 +161,7 @@
       const current = state.chats[meta.rrChatId || chatId] || state.chats[chatId];
       if (current && !meta.chatName) meta = { ...meta, chatName: current.name || '', originalName: current.originalName || current.name || '' };
       rules = rules.map(rule => {
-        if (rule.sourceKind !== 'tavern-card-regex' || rule.sourceChatName || rule.scopeChatName) return rule;
+        if (!engine.isTavernRule(rule) || rule.sourceChatName || rule.scopeChatName) return rule;
         const scope = Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId];
         const bound = scope.map(id => state.chats[id]).find(Boolean);
         return bound ? { ...rule, scopeChatName: bound.originalName || bound.name || '' } : rule;

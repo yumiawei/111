@@ -337,13 +337,29 @@
         const index = rules.findIndex(item => item.id === loaded?.id);
         if (index < 0) rules.push(rule); else rules[index] = rule;
       }
-      const result = await window.RenderingRuleRuntime.run(inputText, rules, value('test-chat'), meta, stage, true);
+      // 测「当前规则」只验正则本身：范围/来源/阶段筛选不挡（真实聊天另有筛选与状态兜底）。
+      if (value('test-target') === 'current') meta.rrTestCurrent = true;
+      let result = await window.RenderingRuleRuntime.run(inputText, rules, value('test-chat'), meta, stage, true);
+      let rebuiltNote = '';
+      // 粘贴时 <STATUS> 标签常丢、只剩纯文字键值串，卡的 find 必然 0 匹配；
+      // 和真实聊天一样先重组回规范 <STATUS> 块再测，别让用户以为规则坏了。
+      if (!result.trace.reduce((sum, item) => sum + item.matched, 0)
+        && typeof window.__rebuildPlainStatusBlock === 'function') {
+        const rebuilt = window.__rebuildPlainStatusBlock(String(inputText).replace(/<\/?STATUS>/gi, '\n'));
+        if (rebuilt && rebuilt.block !== inputText) {
+          const retry = await window.RenderingRuleRuntime.run(rebuilt.block, rules, value('test-chat'), meta, stage, true);
+          if (retry.trace.reduce((sum, item) => sum + item.matched, 0)) {
+            result = retry;
+            rebuiltNote = '（原文缺 <STATUS> 标签，已自动补标签测试；真实聊天也会这样处理）';
+          }
+        }
+      }
       if (seq !== previewSequence) return result;
       const host = $('rr-device-host');
       host.hidden = stage !== 'display';
       if (!host.hidden) window.RulePreview.show(host, result, meta, state.chats[value('test-chat')]);
       const matched = result.trace.reduce((sum, item) => sum + item.matched, 0);
-      $('rr-test-status').textContent = result.warnings.length ? result.warnings.join('；') : `${matched} 处匹配${result.excluded ? '，整条消息已排除' : ''}。${matched ? '处理结果如下。' : '请查看规则状态、范围、条件和执行记录。'}`;
+      $('rr-test-status').textContent = result.warnings.length ? result.warnings.join('；') : `${matched} 处匹配${result.excluded ? '，整条消息已排除' : ''}。${matched ? '处理结果如下。' + rebuiltNote : '请查看规则状态、范围、条件和执行记录。'}`;
       $('rr-test-output').innerHTML = result.isHtml ? window.RenderingRuleRuntime.sanitizeNewHtml(result.content) : esc(result.content).replace(/\n/g, '<br>');
       $('rr-test-trace').textContent = result.trace.map(item => `${item.name}：${item.reason}（${item.matched} 处）${item.selections?.length ? '\n候选编号：' + item.selections.join(', ') : ''}${item.before !== undefined ? '\n处理前：' + item.before + '\n处理后：' + item.after : ''}`).join('\n\n');
       await highlightMatches(inputText, rule, seq);

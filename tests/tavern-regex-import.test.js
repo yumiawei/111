@@ -260,3 +260,44 @@ test('状态兜底放宽：异名绑定/targets不含普通聊天/来源缺标�
   assert.equal(engine.run(rebuilt.block, [rule], 'chat_linxiayi',
     { ...meta, rrStatusFallback: true }, 'context').isHtml, false);
 });
+
+test('编辑器测当前规则：范围/来源/阶段/保护HTML 都不挡，纯文字补标签后出微博卡', () => {
+  // 复现用户截图：规则启用、测试聊天林夏宜（影后线）、AI生成/角色/普通消息/显示/当前规则，
+  // 却显示 0 处匹配。规则绑异名聊天、roles 只含 user、stages 只有 context、
+  // targets 没勾普通聊天、protectHtml 开着——真实筛选全挡，测当前规则不该挡。
+  const rule = {
+    name: '微博状态栏', chatId: ['chat_jingmingyuan'], isEnabled: true,
+    regex: '<STATUS>\\s*关注:\\s*([^\\n]*?)\\s*粉丝:\\s*([^\\n]*?)\\s*好感:\\s*([^\\n]*?)\\s*时间:\\s*([^\\n]*?)\\s*天气:\\s*([^\\n]*?)\\s*地点:\\s*([^\\n]*?)\\s*心声:\\s*([\\s\\S]*?)\\s*</STATUS>',
+    template: '<div class="stb-wb-wrapper">$1|$2|$3|$7</div>',
+    options: { stages: ['context'], roles: ['user'], allowStyleHtml: true, protectHtml: true,
+      targets: { origins: ['user'], views: ['ephone.thoughts'], afterEdit: true },
+      condition: { contains: '不存在的词' } }
+  };
+  const tagged = '<STATUS>\n关注: 128\n粉丝: 5200万\n好感: 100\n时间: 2026-12-30 13:32\n天气: 冬日晴朗\n地点: 湖畔顶层大平层客厅\n心声: 测试一下\n</STATUS>';
+  const meta = { messageId: 'preview', role: 'assistant', type: 'text', field: 'content',
+    rrView: 'ephone.chat', rrOrigin: 'ai', rrEdited: false, rrMode: '',
+    chatName: '林夏宜（影后线）', originalName: '林夏宜（影后线）' };
+  // 不带 rrTestCurrent：真实筛选挡成 0 匹配（截图原样）。
+  assert.equal(engine.run(tagged, [rule], 'chat_linxiayi', meta, 'display', true).trace[0].matched, 0);
+  // 测当前规则：匹配出微博卡。
+  const tested = engine.run(tagged, [rule], 'chat_linxiayi', { ...meta, rrTestCurrent: true }, 'display', true);
+  assert.equal(tested.trace[0].matched, 1, JSON.stringify(tested.trace));
+  assert.ok(tested.content.includes('stb-wb-wrapper'));
+  assert.ok(tested.content.includes('5200万'));
+  // 粘贴丢标签只剩纯文字：重组回 <STATUS> 后同样匹配（工作台测试的重试路径）。
+  const window = {};
+  const ctx = vm.createContext({ window, console, document: { createElement: () => ({}) } });
+  const source = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  const start = source.indexOf('const STATUS_KEYS');
+  const end = source.indexOf('function renderMixedCardHtml');
+  vm.runInContext('const escapeHTML = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");\n' + source.slice(start, end), ctx);
+  const plain = tagged.replace(/<\/?STATUS>/gi, '\n');
+  assert.equal(engine.run(plain, [rule], 'chat_linxiayi', { ...meta, rrTestCurrent: true }, 'display', true).trace[0].matched, 0);
+  const rebuilt = window.__rebuildPlainStatusBlock(plain);
+  const retried = engine.run(rebuilt.block, [rule], 'chat_linxiayi', { ...meta, rrTestCurrent: true }, 'display', true);
+  assert.equal(retried.trace[0].matched, 1);
+  assert.ok(retried.content.includes('stb-wb-wrapper'));
+  // 关掉的规则测当前规则仍报关闭，不假装匹配。
+  const disabled = { ...rule, isEnabled: false };
+  assert.equal(engine.run(tagged, [disabled], 'chat_linxiayi', { ...meta, rrTestCurrent: true }, 'display', true).trace[0].matched, 0);
+});
