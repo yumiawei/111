@@ -145,7 +145,13 @@
       'Use soft, natural, gentle colors with even, flattering lighting. ' +
       'Avoid cold blue or purple color casts, harsh contrast, oversaturation, dark moody filters and horror-like tones, ' +
       'unless the scene explicitly asks for them.';
-    return `${people} ${cast} ${style} Follow this scene for the framing, expression and pose: ${prompt}`;
+    // 只说保脸时编辑模型会把女生生成男生、长发变短发、衣服也换掉。
+    // 明确锁住性别、发型、服装和体型，场景明确要求改的才改。
+    const identity = 'This is the exact same person as in the reference image: keep the same gender, age, face, ' +
+      'hairstyle and hair length, body type and outfit (same clothing style and colors). ' +
+      'A woman in the reference must stay a woman, and a man must stay a man — never change their gender, ' +
+      'never swap in a different person. Only change hairstyle or clothing if the scene explicitly asks for it.';
+    return `${people} ${cast} ${identity} ${style} Follow this scene for the framing, expression and pose: ${prompt}`;
   }
 
   async function generateGeminiImage(prompt, references, apiTrace) {

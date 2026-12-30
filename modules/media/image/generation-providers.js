@@ -885,8 +885,9 @@
           prompt: finalPrompt,
           n: 1,
           image_url: imageUrls,
-          // 锁脸编辑模型容易自己加冷蓝紫高对比暗黑滤镜，负面词压住偏色
-          negative_prompt: 'cold blue color cast, purple color cast, harsh contrast, oversaturated colors, dark moody filter, horror atmosphere, pale bluish skin, dramatic cinematic lighting'
+          // 锁脸编辑模型容易自己加冷蓝紫高对比暗黑滤镜，负面词压住偏色；
+          // 也容易把女生生成男生、换发型衣服，负面词一并压住
+          negative_prompt: 'cold blue color cast, purple color cast, harsh contrast, oversaturated colors, dark moody filter, horror atmosphere, pale bluish skin, dramatic cinematic lighting, gender swap, opposite gender, different person, changed hairstyle, changed outfit'
         } : {
           model,
           prompt: finalPrompt,
