@@ -49,17 +49,23 @@ test('浏览器：手机宽度适配、跨行排序、取消、即时应用、�
           assert(getComputedStyle(header).paddingLeft==='20px', '多选样式改变了普通顶栏边距');
         }
       }
-      // Existing appearance CSS must retain control over title and custom icon geometry.
+      // Appearance CSS may decorate the header, but must not push the name
+      // off-center (screenshot regression: name ended up at the far right).
       const customStyle = document.createElement('style');
-      customStyle.textContent = '#chat-header-title-wrapper { position:absolute; left:64px; top:8px; transform:none; max-width:45%; }'
-        +'#chat-header-title { position:relative; transform:translateX(3px); max-width:90%; }'
+      customStyle.textContent = '#chat-header-title-wrapper { position:absolute; left:64px; top:8px; transform:none; width:92%; max-width:92%; align-items:flex-end; }'
+        +'.chat-header-title-row { justify-content:flex-end; }'
+        +'#chat-header-title { position:absolute; right:0; transform:translateX(30px); margin-left:auto; max-width:90%; }'
         +'.default-controls .header-actions { gap:11px; }'
         +'.default-controls .header-actions .action-btn { box-sizing:border-box; min-width:0; width:28px; height:28px; padding:2px; }'
         +'.default-controls .header-actions .action-btn svg { width:19px; height:19px; }';
       document.head.appendChild(customStyle);
       const checkAppearance = () => {
-        assert(getComputedStyle(titleWrapper).position==='absolute' && getComputedStyle(titleWrapper).transform==='none', '美化标题定位被覆盖');
-        assert(getComputedStyle(title).position==='relative', '美化标题样式被覆盖');
+        const titleBox = title.getBoundingClientRect();
+        const headerBox = header.getBoundingClientRect();
+        assert(Math.abs((titleBox.left+titleBox.right-headerBox.left-headerBox.right)/2)<1,
+          '美化样式把名字推离顶栏中心 '+JSON.stringify({title:[titleBox.left,titleBox.right],header:[headerBox.left,headerBox.right]}));
+        assert(getComputedStyle(titleWrapper).position==='absolute', '标题容器定位被覆盖');
+        assert(getComputedStyle(title).position==='relative', '名字定位被覆盖');
         const actions = screen.querySelector('.default-controls .header-actions');
         const button = actions.querySelector('.action-btn');
         assert(getComputedStyle(actions).gap==='11px', '美化按钮间距被覆盖');

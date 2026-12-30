@@ -17,11 +17,16 @@ test('聊天顶栏有快速线上/线下切换胶囊', () => {
   const css = read('css/chat/content-and-settings.css');
   assert.match(css, /#offline-quick-toggle-btn\.is-offline/);
   // 名字在图案/图标上面，长名字省略不被图标挡，胶囊固定不被长状态挤
-  assert.match(css, /#chat-header-title-wrapper \{[^}]*z-index: 3/);
-  // 名字区在顶栏正中间居中，美化主题改定位也带不偏
+  assert.match(css, /#chat-header-title-wrapper \{[^}]*z-index: 3 !important/);
+  // 容器、名字行、名字本身三层几何都写死，美化主题靠右也推不走名字
   assert.match(css, /#chat-header-title-wrapper \{[^}]*left: 50% !important/);
   assert.match(css, /#chat-header-title-wrapper \{[^}]*transform: translateX\(-50%\) !important/);
-  assert.match(css, /\.chat-header-title-row \{[^}]*justify-content: center/);
+  assert.match(css, /#chat-header-title-wrapper \{[^}]*width: min\(62%, calc\(100% - 150px\)\) !important/);
+  assert.match(css, /\.chat-header-title-row \{[^}]*justify-content: center !important/);
+  assert.match(css, /#chat-header-title \{[^}]*position: relative !important/);
+  assert.match(css, /#chat-header-title \{[^}]*right: auto !important/);
+  assert.match(css, /#chat-header-title \{[^}]*transform: none !important/);
+  assert.match(css, /#chat-header-title \{[^}]*margin: 0 auto !important/);
   assert.match(css, /#chat-header-title \{[^}]*text-overflow: ellipsis/);
   assert.match(css, /\.chat-header-status-row #offline-quick-toggle-btn \{[^}]*flex: 0 0 auto/);
   assert.match(css, /\.chat-header-status-row \.status-text \{[^}]*text-overflow: ellipsis/);
