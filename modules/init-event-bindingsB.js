@@ -227,6 +227,35 @@ window.initEventBindingsB = function(state, db) {
       return bundle;
     }
 
+    // 线下设置整包：开关+字数+预设随存档一起存，不同线不同（有的线开线下、有的不开）。
+    // 设置页还开着时，以开关/输入框里当前编辑为准（还没点保存的也带上）。
+    function captureOfflineSettings(chat) {
+      const settings = chat.settings || {};
+      const positiveInt = (value, fallback) => {
+        const parsed = parseInt(value, 10);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+      };
+      const offline = {
+        isOfflineMode: settings.isOfflineMode === true,
+        offlineMinLength: positiveInt(settings.offlineMinLength, 1500),
+        offlineMaxLength: positiveInt(settings.offlineMaxLength, 2000),
+        offlinePresetId: settings.offlinePresetId ?? null
+      };
+      const settingsOpen = document.getElementById('chat-settings-screen')?.classList.contains('active')
+        || document.getElementById('chat-settings-modal')?.classList.contains('visible');
+      if (settingsOpen) {
+        const toggle = document.getElementById('offline-mode-toggle');
+        if (toggle) offline.isOfflineMode = toggle.checked === true;
+        const minInput = document.getElementById('offline-min-length-input');
+        if (minInput) offline.offlineMinLength = positiveInt(minInput.value, offline.offlineMinLength);
+        const maxInput = document.getElementById('offline-max-length-input');
+        if (maxInput) offline.offlineMaxLength = positiveInt(maxInput.value, offline.offlineMaxLength);
+        const presetSelect = document.getElementById('offline-preset-select');
+        if (presetSelect) offline.offlinePresetId = presetSelect.value || null;
+      }
+      return offline;
+    }
+
     // 保存记忆存档
     document.getElementById('save-memory-archive-btn').addEventListener('click', async () => {
       if (!state.activeChatId) return;
@@ -240,6 +269,7 @@ window.initEventBindingsB = function(state, db) {
 
       try {
         const personaBundle = capturePersonaBundle(chat);
+        const offlineSettings = captureOfflineSettings(chat);
         // 创建存档对象
         const archive = {
           id: Date.now(),
@@ -262,6 +292,9 @@ window.initEventBindingsB = function(state, db) {
 
             // 人设整包（备注/本名/开场白/头像库/群成员人设等，读档整包换回）
             personaBundle,
+
+            // 线下整包（开关/字数/预设，不同线不同，读档整包换回）
+            offlineSettings,
 
             // 人设和头像
             settings: {
@@ -327,7 +360,7 @@ window.initEventBindingsB = function(state, db) {
 
               // 预设
               linkedWorldBookIds: [...(chat.settings.linkedWorldBookIds || [])],
-              offlinePresetId: chat.settings.offlinePresetId,
+              offlinePresetId: offlineSettings.offlinePresetId,
 
               // 其他设置
               theme: chat.settings.theme,
@@ -340,7 +373,9 @@ window.initEventBindingsB = function(state, db) {
               backgroundQzoneOnly: chat.settings.backgroundQzoneOnly ?? null,
               actionCooldownMinutes: chat.settings.actionCooldownMinutes,
               enableTodoList: chat.settings.enableTodoList,
-              isOfflineMode: chat.settings.isOfflineMode,
+              isOfflineMode: offlineSettings.isOfflineMode,
+              offlineMinLength: offlineSettings.offlineMinLength,
+              offlineMaxLength: offlineSettings.offlineMaxLength,
               injectLatestThought: !!chat.settings.injectLatestThought,
               thoughtInjectionRounds: getThoughtInjectionRounds(chat.settings.thoughtInjectionRounds),
               weather: chat.settings.weather ? JSON.parse(JSON.stringify(chat.settings.weather)) : null,
@@ -362,7 +397,7 @@ window.initEventBindingsB = function(state, db) {
 
         await updateMemoryArchives(chat, archives => [...archives, archive]);
 
-        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设也一起存好啦！`);
+        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设和线下设置也一起存好啦！`);
       } catch (error) {
         console.error('保存记忆存档失败:', error);
         await showCustomAlert('保存失败', '保存记忆存档时出错，请重试。');
@@ -428,7 +463,13 @@ window.initEventBindingsB = function(state, db) {
       const voiceProvider = { minimax: 'MiniMax', elevenlabs: 'ElevenLabs', fish: 'Fish Audio', bailian: '百炼语音' }[settings.ttsProvider] || (settings.ttsProvider ? settings.ttsProvider : '跟随全局默认');
       const voiceId = { minimax: settings.minimaxVoiceId, elevenlabs: settings.elevenlabsVoiceId, fish: settings.fishVoiceId, bailian: settings.bailianVoiceId }[window.ttsProvider?.provider({ settings }) || 'minimax'];
       const personaBundle = data.personaBundle ?? {};
+      const offlineSettings = data.offlineSettings ?? settings;
+      const offlineLengths = [offlineSettings.offlineMinLength, offlineSettings.offlineMaxLength]
+        .every(value => Number.isFinite(value) && value > 0)
+        ? `${offlineSettings.offlineMinLength}–${offlineSettings.offlineMaxLength} 字` : '';
       renderArchiveFields(archivePreviewSettings, [
+        ['线下模式', offlineSettings.isOfflineMode == null ? null
+          : `${offlineSettings.isOfflineMode ? '开' : '关'}${offlineLengths ? ` · ${offlineLengths}` : ''}`],
         ['角色备注', personaBundle.name],
         ['角色本名', personaBundle.originalName],
         ['开场白', Array.isArray(settings.alternateGreetings) && settings.alternateGreetings.length ? `${settings.alternateGreetings.length} 条` : null],
@@ -591,7 +632,7 @@ window.initEventBindingsB = function(state, db) {
       const includesThoughtHistory = !chat.isGroup && Array.isArray(archive.data.thoughtsHistory);
       const confirmed = await showCustomConfirm(
         '读取存档',
-        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录、设置和人设将被存档中的整包换回。${includesThoughtHistory ? '当前心声历史也会被存档中的心声历史覆盖。' : ''}`,
+        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录、设置、人设和线下开关字数将被存档中的整包换回。${includesThoughtHistory ? '当前心声历史也会被存档中的心声历史覆盖。' : ''}`,
         { confirmButtonClass: 'btn-danger' }
       );
 
@@ -682,7 +723,6 @@ window.initEventBindingsB = function(state, db) {
         if (savedSettings.bilingualCharacters !== undefined) chat.settings.bilingualCharacters = [...(savedSettings.bilingualCharacters || [])];
         if (savedSettings.languagePolicy !== undefined) chat.settings.languagePolicy = savedSettings.languagePolicy ? JSON.parse(JSON.stringify(savedSettings.languagePolicy)) : null;
         chat.settings.linkedWorldBookIds = [...(savedSettings.linkedWorldBookIds || [])];
-        chat.settings.offlinePresetId = savedSettings.offlinePresetId;
         chat.settings.theme = savedSettings.theme;
         chat.settings.fontSize = savedSettings.fontSize;
         chat.settings.customCss = savedSettings.customCss;
@@ -693,7 +733,19 @@ window.initEventBindingsB = function(state, db) {
         if (Object.prototype.hasOwnProperty.call(savedSettings, 'backgroundQzoneOnly')) chat.settings.backgroundQzoneOnly = savedSettings.backgroundQzoneOnly;
         chat.settings.actionCooldownMinutes = savedSettings.actionCooldownMinutes;
         chat.settings.enableTodoList = savedSettings.enableTodoList;
-        chat.settings.isOfflineMode = savedSettings.isOfflineMode;
+        // 线下整包换回：开关/字数/预设按这条线存的来，不同线不同。
+        // 旧存档没有整包时退回 settings 里已存的开关/预设，没存字数的旧档不动当前字数。
+        const offlineSettings = archive.data.offlineSettings ?? savedSettings;
+        if (Object.prototype.hasOwnProperty.call(offlineSettings, 'isOfflineMode')) {
+          chat.settings.isOfflineMode = offlineSettings.isOfflineMode === true;
+        }
+        for (const key of ['offlineMinLength', 'offlineMaxLength']) {
+          const value = parseInt(offlineSettings[key], 10);
+          if (Number.isFinite(value) && value > 0) chat.settings[key] = value;
+        }
+        if (Object.prototype.hasOwnProperty.call(offlineSettings, 'offlinePresetId')) {
+          chat.settings.offlinePresetId = offlineSettings.offlinePresetId ?? null;
+        }
         if (Object.hasOwn(savedSettings, 'injectLatestThought')) chat.settings.injectLatestThought = !!savedSettings.injectLatestThought;
         if (Object.hasOwn(savedSettings, 'thoughtInjectionRounds')) {
           chat.settings.thoughtInjectionRounds = getThoughtInjectionRounds(savedSettings.thoughtInjectionRounds);
