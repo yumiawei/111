@@ -1497,12 +1497,16 @@ body:has(#phone-screen.dark-mode) :is(#image-reference-dialog, #assistant-photo-
   color: #7a2b45;
 }
 
-/* 后台生图悬浮小条：弹窗关掉后显示，点它回到锁脸面板 */
+/* 后台生图悬浮小条：弹窗关掉后显示，点它回到锁脸面板；可拖动，默认抬高避开输入栏 */
 #image-reference-pill {
   position: fixed;
   left: 50%;
-  bottom: calc(18px + var(--safe-bottom, 0px));
+  bottom: calc(88px + var(--safe-bottom, 0px));
   transform: translateX(-50%);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
   z-index: 100001;
   max-width: calc(100vw - 32px);
   padding: 10px 18px;
@@ -1514,8 +1518,12 @@ body:has(#phone-screen.dark-mode) :is(#image-reference-dialog, #assistant-photo-
   font-size: 0.875rem;
   font-weight: 650;
   box-shadow: 0 8px 24px rgb(122 43 69 / 25%);
-  cursor: pointer;
+  cursor: grab;
   white-space: nowrap;
+}
+
+#image-reference-pill.dragging {
+  cursor: grabbing;
 }
 
 #image-reference-pill[hidden] {

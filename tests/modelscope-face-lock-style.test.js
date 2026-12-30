@@ -43,3 +43,16 @@ test('锁脸生图可后台生成：关弹窗不中断，好了通知', () => {
   assert.match(src, /control\.id !== 'image-reference-background'/);
   assert.doesNotMatch(src, /cancel.*job.*preventDefault|if \(job\?\.status === 'running'\) event\.preventDefault/);
 });
+
+test('后台生图悬浮小条可拖动并记住位置，默认避开输入栏', () => {
+  const src = read('modules/media/image/character-references.js');
+  const css = read('css/chat/settings.css');
+  assert.match(src, /image-reference-pill-pos/);
+  assert.match(src, /pointerdown/);
+  assert.match(src, /pointermove/);
+  assert.match(src, /setPointerCapture/);
+  assert.match(src, /pillSuppressClick/);
+  assert.match(src, /localStorage\.setItem\(PILL_POS_KEY/);
+  assert.match(css, /#image-reference-pill \{[^}]*touch-action: none/);
+  assert.match(css, /bottom: calc\(88px/);
+});

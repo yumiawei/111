@@ -344,6 +344,65 @@
   pill.hidden = true;
   document.body.appendChild(pill);
 
+  // 小条可拖动（默认在底部会挡输入栏）：拖到哪记哪，下次还在那；轻点还是打开面板。
+  const PILL_POS_KEY = 'image-reference-pill-pos';
+  let pillDrag = null;
+  let pillSuppressClick = false;
+  function clampPill(left, top) {
+    const maxLeft = Math.max(0, window.innerWidth - pill.offsetWidth);
+    const maxTop = Math.max(0, window.innerHeight - pill.offsetHeight);
+    return [Math.min(Math.max(0, left), maxLeft), Math.min(Math.max(0, top), maxTop)];
+  }
+  function placePill(left, top) {
+    const [x, y] = clampPill(left, top);
+    pill.style.left = `${x}px`;
+    pill.style.top = `${y}px`;
+    pill.style.bottom = 'auto';
+    pill.style.transform = 'none';
+  }
+  function applySavedPillPos() {
+    try {
+      const pos = JSON.parse(localStorage.getItem(PILL_POS_KEY) || 'null');
+      if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return;
+      // 存的是占可移动范围的比例，换屏幕尺寸/横竖屏也不会跑出画面。
+      placePill(pos.x * Math.max(0, window.innerWidth - pill.offsetWidth),
+        pos.y * Math.max(0, window.innerHeight - pill.offsetHeight));
+    } catch { /* 位置读坏了就用默认位置 */ }
+  }
+  pill.addEventListener('pointerdown', event => {
+    const rect = pill.getBoundingClientRect();
+    pillDrag = {id: event.pointerId, startX: event.clientX, startY: event.clientY,
+      left: rect.left, top: rect.top, moved: false};
+    pill.setPointerCapture?.(event.pointerId);
+  });
+  pill.addEventListener('pointermove', event => {
+    if (!pillDrag || event.pointerId !== pillDrag.id) return;
+    const dx = event.clientX - pillDrag.startX;
+    const dy = event.clientY - pillDrag.startY;
+    if (!pillDrag.moved && Math.hypot(dx, dy) < 6) return;
+    pillDrag.moved = true;
+    pill.classList.add('dragging');
+    placePill(pillDrag.left + dx, pillDrag.top + dy);
+    event.preventDefault();
+  });
+  const endPillDrag = event => {
+    if (!pillDrag || event.pointerId !== pillDrag.id) return;
+    if (pillDrag.moved) {
+      pillSuppressClick = true;
+      const rect = pill.getBoundingClientRect();
+      const rangeX = Math.max(1, window.innerWidth - pill.offsetWidth);
+      const rangeY = Math.max(1, window.innerHeight - pill.offsetHeight);
+      try {
+        localStorage.setItem(PILL_POS_KEY, JSON.stringify({x: rect.left / rangeX, y: rect.top / rangeY}));
+      } catch { /* 存不下也不影响这次拖动 */ }
+    }
+    pillDrag = null;
+    pill.classList.remove('dragging');
+  };
+  pill.addEventListener('pointerup', endPillDrag);
+  pill.addEventListener('pointercancel', endPillDrag);
+  window.addEventListener('resize', () => { if (!pill.hidden) applySavedPillPos(); });
+
   function clearResult() {
     result = null;
     resultImage.hidden = true;
@@ -360,6 +419,7 @@
     pill.textContent = job.status === 'running' ? '🎀 锁脸生图生成中…点我查看'
       : job.status === 'done' ? '🎀 锁脸图生好啦，点我看'
       : '🎀 锁脸生图没生出来，点我看';
+    applySavedPillPos();
   }
 
   function setGenerating(on) {
@@ -453,6 +513,8 @@
   byId('image-reference-close').addEventListener('click', () => dialog.close());
   backgroundButton.addEventListener('click', () => dialog.close());
   pill.addEventListener('click', () => {
+    // 刚拖完松手的那一下不算点击，免得拖完就把面板打开。
+    if (pillSuppressClick) { pillSuppressClick = false; return; }
     if (!job) return;
     if (state.chats[job.chatId]) chatId = job.chatId;
     restoreJob();
