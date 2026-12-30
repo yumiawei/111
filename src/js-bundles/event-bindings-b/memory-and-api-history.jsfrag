@@ -165,6 +165,68 @@ window.initEventBindingsB = function(state, db) {
       list.scrollTop = 0;
     });
 
+    // 人设整包：存档连带保存这一条线的全部人设（角色/我/群成员），
+    // 选回不同线（BL/BG 等）读档即换好，不用再手动换人设。
+    // 设置页还开着时，以输入框里当前编辑为准（还没点保存的也带上）。
+    function capturePersonaBundle(chat) {
+      const clone = value => value == null ? value : JSON.parse(JSON.stringify(value));
+      const settings = chat.settings || {};
+      const bundle = {
+        name: chat.name || '',
+        originalName: chat.originalName || '',
+        country: chat.country ?? null,
+        isGroup: !!chat.isGroup,
+        members: chat.isGroup ? clone(chat.members || []) : null,
+        settings: {
+          aiPersona: settings.aiPersona ?? '',
+          myPersona: settings.myPersona ?? '',
+          myNickname: settings.myNickname ?? '',
+          myRealName: settings.myRealName ?? '',
+          aiAvatar: settings.aiAvatar ?? '',
+          myAvatar: settings.myAvatar ?? '',
+          groupAvatar: settings.groupAvatar ?? '',
+          aiAvatarLibrary: clone(settings.aiAvatarLibrary || []),
+          myAvatarLibrary: clone(settings.myAvatarLibrary || []),
+          alternateGreetings: clone(settings.alternateGreetings || []),
+          personaParagraphIds: clone(settings.personaParagraphIds || null),
+          identityLabel: settings.identityLabel ?? '',
+          characterNetwork: clone(settings.characterNetwork || null),
+          background: settings.background ?? '',
+          aiBirthday: clone(settings.aiBirthday || null),
+          enableDynamicAge: settings.enableDynamicAge ?? null
+        }
+      };
+      const settingsOpen = document.getElementById('chat-settings-screen')?.classList.contains('active')
+        || document.getElementById('chat-settings-modal')?.classList.contains('visible');
+      if (settingsOpen) {
+        const read = id => document.getElementById(id)?.value;
+        const nameInput = read('chat-name-input');
+        if (typeof nameInput === 'string' && nameInput.trim()) bundle.name = nameInput.trim();
+        if (!chat.isGroup) {
+          const originalName = read('ai-original-name-input');
+          if (typeof originalName === 'string' && originalName.trim()) bundle.originalName = originalName.trim();
+          const aiPersona = read('ai-persona');
+          if (typeof aiPersona === 'string') bundle.settings.aiPersona = aiPersona;
+          const myNickname = read('my-nickname-input');
+          if (typeof myNickname === 'string') bundle.settings.myNickname = myNickname.trim() || '我';
+          const myRealName = read('my-real-name-input');
+          if (typeof myRealName === 'string') bundle.settings.myRealName = myRealName.trim();
+          const aiAvatar = document.getElementById('ai-avatar-preview')?.src;
+          if (aiAvatar) bundle.settings.aiAvatar = aiAvatar;
+        } else {
+          const groupNickname = read('my-group-nickname-input');
+          if (typeof groupNickname === 'string') bundle.settings.myNickname = groupNickname.trim();
+          const groupAvatar = document.getElementById('group-avatar-preview')?.src;
+          if (groupAvatar) bundle.settings.groupAvatar = groupAvatar;
+        }
+        const myPersona = read('my-persona');
+        if (typeof myPersona === 'string') bundle.settings.myPersona = myPersona;
+        const myAvatar = document.getElementById('my-avatar-preview')?.src;
+        if (myAvatar) bundle.settings.myAvatar = myAvatar;
+      }
+      return bundle;
+    }
+
     // 保存记忆存档
     document.getElementById('save-memory-archive-btn').addEventListener('click', async () => {
       if (!state.activeChatId) return;
@@ -177,6 +239,7 @@ window.initEventBindingsB = function(state, db) {
       }
 
       try {
+        const personaBundle = capturePersonaBundle(chat);
         // 创建存档对象
         const archive = {
           id: Date.now(),
@@ -197,13 +260,27 @@ window.initEventBindingsB = function(state, db) {
             lastMemorySummaryTimestamp: chat.lastMemorySummaryTimestamp || 0,
             lastStructuredMemoryTimestamp: chat.lastStructuredMemoryTimestamp || 0,
 
+            // 人设整包（备注/本名/开场白/头像库/群成员人设等，读档整包换回）
+            personaBundle,
+
             // 人设和头像
             settings: {
-              aiPersona: chat.settings.aiPersona,
-              aiAvatar: chat.settings.aiAvatar,
-              myPersona: chat.settings.myPersona,
-              myAvatar: chat.settings.myAvatar,
-              myNickname: chat.settings.myNickname,
+              aiPersona: personaBundle.settings.aiPersona,
+              aiAvatar: personaBundle.settings.aiAvatar,
+              myPersona: personaBundle.settings.myPersona,
+              myAvatar: personaBundle.settings.myAvatar,
+              myNickname: personaBundle.settings.myNickname,
+              myRealName: personaBundle.settings.myRealName,
+              groupAvatar: personaBundle.settings.groupAvatar,
+              aiAvatarLibrary: personaBundle.settings.aiAvatarLibrary,
+              myAvatarLibrary: personaBundle.settings.myAvatarLibrary,
+              alternateGreetings: personaBundle.settings.alternateGreetings,
+              personaParagraphIds: personaBundle.settings.personaParagraphIds,
+              identityLabel: personaBundle.settings.identityLabel,
+              characterNetwork: personaBundle.settings.characterNetwork,
+              background: personaBundle.settings.background,
+              aiBirthday: personaBundle.settings.aiBirthday,
+              enableDynamicAge: personaBundle.settings.enableDynamicAge,
 
               // 长期记忆
               maxMemory: chat.settings.maxMemory,
@@ -285,7 +362,7 @@ window.initEventBindingsB = function(state, db) {
 
         await updateMemoryArchives(chat, archives => [...archives, archive]);
 
-        await showCustomAlert('保存成功', `存档"${archiveName}"已保存！`);
+        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设也一起存好啦！`);
       } catch (error) {
         console.error('保存记忆存档失败:', error);
         await showCustomAlert('保存失败', '保存记忆存档时出错，请重试。');
@@ -350,7 +427,12 @@ window.initEventBindingsB = function(state, db) {
         state.worldBooks?.find(book => book.id === id)?.name || id).join('、') : '';
       const voiceProvider = { minimax: 'MiniMax', elevenlabs: 'ElevenLabs', fish: 'Fish Audio', bailian: '百炼语音' }[settings.ttsProvider] || (settings.ttsProvider ? settings.ttsProvider : '跟随全局默认');
       const voiceId = { minimax: settings.minimaxVoiceId, elevenlabs: settings.elevenlabsVoiceId, fish: settings.fishVoiceId, bailian: settings.bailianVoiceId }[window.ttsProvider?.provider({ settings }) || 'minimax'];
+      const personaBundle = data.personaBundle ?? {};
       renderArchiveFields(archivePreviewSettings, [
+        ['角色备注', personaBundle.name],
+        ['角色本名', personaBundle.originalName],
+        ['开场白', Array.isArray(settings.alternateGreetings) && settings.alternateGreetings.length ? `${settings.alternateGreetings.length} 条` : null],
+        ['群成员人设', Array.isArray(personaBundle.members) && personaBundle.members.length ? `${personaBundle.members.length} 位成员` : null],
         ['我的昵称', settings.myNickname],
         ['我的人设', settings.myPersona],
         ['角色人设', settings.aiPersona],
@@ -509,7 +591,7 @@ window.initEventBindingsB = function(state, db) {
       const includesThoughtHistory = !chat.isGroup && Array.isArray(archive.data.thoughtsHistory);
       const confirmed = await showCustomConfirm(
         '读取存档',
-        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录和所有设置将被覆盖。${includesThoughtHistory ? '当前心声历史也会被存档中的心声历史覆盖。' : ''}`,
+        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录、设置和人设将被存档中的整包换回。${includesThoughtHistory ? '当前心声历史也会被存档中的心声历史覆盖。' : ''}`,
         { confirmButtonClass: 'btn-danger' }
       );
 
@@ -558,6 +640,26 @@ window.initEventBindingsB = function(state, db) {
         chat.settings.myPersona = savedSettings.myPersona;
         chat.settings.myAvatar = savedSettings.myAvatar;
         chat.settings.myNickname = savedSettings.myNickname;
+        // 人设整包换回：备注/本名/开场白/头像库/群成员人设等一起恢复，
+        // 选回不同线不用再手动换人设。旧存档没有整包时只恢复上面已存的字段。
+        const personaBundle = archive.data.personaBundle;
+        const personaSettings = personaBundle?.settings ?? savedSettings;
+        for (const key of ['myRealName', 'groupAvatar', 'aiAvatarLibrary', 'myAvatarLibrary',
+          'alternateGreetings', 'personaParagraphIds', 'identityLabel', 'characterNetwork',
+          'background', 'aiBirthday', 'enableDynamicAge']) {
+          if (personaSettings && Object.prototype.hasOwnProperty.call(personaSettings, key)) {
+            const value = personaSettings[key];
+            chat.settings[key] = value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
+          }
+        }
+        if (personaBundle) {
+          if (personaBundle.name) chat.name = personaBundle.name;
+          if (personaBundle.originalName) chat.originalName = personaBundle.originalName;
+          if (Object.prototype.hasOwnProperty.call(personaBundle, 'country')) chat.country = personaBundle.country;
+          if (chat.isGroup && Array.isArray(personaBundle.members)) {
+            chat.members = JSON.parse(JSON.stringify(personaBundle.members));
+          }
+        }
         chat.settings.maxMemory = savedSettings.maxMemory;
         chat.settings.shortTermMemorySwitch = window.ShortTermMemory.config({ settings: savedSettings });
         chat.settings.linkedMemoryCount = savedSettings.linkedMemoryCount;
@@ -617,6 +719,10 @@ window.initEventBindingsB = function(state, db) {
 
         // 保存到数据库
         await db.chats.put(chat);
+        if (!chat.isGroup) {
+          try { await window.syncCharacterNameInGroups?.(chat); } catch (e) { console.warn('同步群内名字失败:', e); }
+          try { await window.syncCharacterAvatarInGroups?.(chat); } catch (e) { console.warn('同步群内头像失败:', e); }
+        }
 
         // 刷新界面
         renderChatInterface(state.activeChatId);
