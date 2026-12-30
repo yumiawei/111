@@ -264,11 +264,21 @@
     if(!valid())throw Error('作品权限已变化。');
     return String(result.text||'').trim();
   }
+  // Anti-duplicate send guard: one work+chat may dispatch at most once
+  // per 10s window, and never concurrently. Repeated taps, double-bound
+  // handlers, or several prompt works reacting to the same user message
+  // otherwise stack near-identical long replies in the single chat.
+  // Returns false when the send was swallowed as a duplicate.
+  const sendGuard=new Map();
   async function dispatch(w,c,text){
     if(!w.def.permissions.includes('send')||!active(w,c.id))throw Error('未获单聊发言权限。');
-    if(!text)return;
+    if(!text)return false;
     if(/(?:https?:|www\.|<|>|!\[|\]\(|data:|javascript:)/i.test(text))throw Error('作品只能发送普通文字。');
-    await W.message(c,text,{phoneWorkId:w.id});
+    const key=w.id+'|'+c.id,now=Date.now(),prev=sendGuard.get(key);
+    if(prev&&(prev.busy||now-prev.at<10000))return false;
+    sendGuard.set(key,{busy:true,at:now});
+    try{await W.message(c,text,{phoneWorkId:w.id});return true;}
+    finally{sendGuard.set(key,{busy:false,at:Date.now()});}
   }
   function calculate(op,old,v){
     switch(op){
@@ -404,11 +414,11 @@
         if(preview)throw Error('试用不访问角色，安装后就能用啦。');
         const c=chat(role.value);
         if(!c)throw Error('请先在上方选择已授权的角色。');
-        if(Date.now()-lastSend<1000)throw Error('发太快啦，等一下下。');
+        if(Date.now()-lastSend<10000){notice('刚刚发过啦，等一下下再发哦');return '刚刚发过啦';}
         lastSend=Date.now();
-        await dispatch(w,c,String(text||'').slice(0,4000));
-        notice('已发送到单聊');
-        return '好啦';
+        const sent=await dispatch(w,c,String(text||'').slice(0,4000));
+        notice(sent?'已发送到单聊':'刚刚发过啦，等一下下再发哦');
+        return sent?'好啦':'刚刚发过啦';
       },
       role:async()=>{
         if(preview)return '';
@@ -590,7 +600,7 @@
             if(['send','ask'].includes(b.op)){
               if(preview)throw Error('试用不访问角色。');
               if(!c)throw Error('请先选择已授权角色。');
-              if(b.op==='send'){await dispatch(w,c,value);notice('已发送到单聊');return;}
+              if(b.op==='send'){const sent=await dispatch(w,c,value);notice(sent?'已发送到单聊':'刚刚发过啦，等一下下再发哦');return;}
               const result=await generate(w,c,value,vars);
               if(!n.isConnected)return;
               vars[b.to]=result;
@@ -689,12 +699,23 @@
     if(works.length)main.append(heading('自制应用'),note('按角色开启联动。有聊天提示词的作品会在你发文字后按提示词处理，可能额外调用 AI。'),box);
     return ()=>[...old.filter(id=>!works.some(w=>w.id===id)),...box.ids()];
   }
+  // One prompt-work reaction per chat per 10s: several enabled works
+  // with prompts (or rapid user messages) must not each generate a
+  // near-identical long reply to the same moment.
+  const afterSendGuard=new Map();
   async function afterSend(c){
     if(c.isGroup)return;
-    for(const w of data.works.filter(w=>active(w,c.id)&&w.def.prompt)){
-      try{const text=await generate(w,c,w.def.prompt,values(w));await dispatch(w,c,text);}
-      catch(error){if(state.activeChatId===c.id)notice(w.def.name+' · '+error.message);}
-    }
+    const now=Date.now(),prev=afterSendGuard.get(c.id);
+    if(prev&&(prev.busy||now-prev.at<10000))return;
+    const works=data.works.filter(w=>active(w,c.id)&&w.def.prompt);
+    if(!works.length)return;
+    afterSendGuard.set(c.id,{busy:true,at:now});
+    try{
+      const w=works[0];
+      const text=await generate(w,c,w.def.prompt,values(w));
+      await dispatch(w,c,text);
+    }catch(error){if(state.activeChatId===c.id)notice(works[0].def.name+' · '+error.message);}
+    finally{afterSendGuard.set(c.id,{busy:false,at:Date.now()});}
   }
   function studioRestore(main,id,back){
     const activeMods=data.works.filter(w=>w.enabled&&w.def.target);
