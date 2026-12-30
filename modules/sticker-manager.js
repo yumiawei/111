@@ -775,7 +775,18 @@ https://xx.com/4.jpg 疑惑`;
 
     if (chatsToUpdate.length > 0) {
       await db.chats.bulkPut(chatsToUpdate);
-      await showCustomAlert("保存成功", "表情包分类绑定已更新！");
+    }
+    // 一键全选保存 = 这个分类以后新人自动绑；没全选则取消自动绑。
+    const allChatIds = Object.keys(state.chats);
+    const allSelected = allChatIds.length > 0 && allChatIds.every(id => selectedChatIds.has(id));
+    const autoBind = Array.isArray(state.globalSettings.autoBindStickerCategoryIds) ? state.globalSettings.autoBindStickerCategoryIds : [];
+    const nextAutoBind = allSelected ? [...new Set([...autoBind, categoryId])] : autoBind.filter(id => id !== categoryId);
+    if (JSON.stringify(nextAutoBind) !== JSON.stringify(autoBind)) {
+      state.globalSettings.autoBindStickerCategoryIds = nextAutoBind;
+      await db.globalSettings.put(state.globalSettings);
+    }
+    if (chatsToUpdate.length > 0 || allSelected) {
+      await showCustomAlert("保存成功", allSelected ? "表情包分类绑定已更新，新人以后自动绑这个分类！" : "表情包分类绑定已更新！");
     }
 
     document.getElementById('sticker-binding-modal').classList.remove('visible');

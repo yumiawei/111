@@ -47,7 +47,8 @@ test('酒馆规则深度不再挡正式聊天渲染（通用放行）', () => {
 test('默认开项：未设置打开、显式 false 不覆盖、短期记忆默认200、Char待办自动生成默认开', () => {
   const window = { addEventListener() {} };
   const document = { addEventListener() {} };
-  const ctx = vm.createContext({ window, document, console, state: { globalSettings: {} } });
+  const testState = { globalSettings: {} };
+  const ctx = vm.createContext({ window, document, console, state: testState });
   vm.runInContext(fs.readFileSync('modules/chat-settings-presets.js', 'utf8'), ctx);
   const chat = { settings: { enableChatFiles: false } };
   window.applyDefaultOnChatSettings(chat);
@@ -64,6 +65,11 @@ test('默认开项：未设置打开、显式 false 不覆盖、短期记忆默�
   const legacy = { settings: { maxMemory: 10 } };
   window.applyDefaultOnChatSettings(legacy);
   assert.equal(legacy.settings.maxMemory, 200);
+  testState.globalSettings.autoBindStickerCategoryIds = [3, 'uncategorized'];
+  const newcomer = { settings: { stickerCategoryIds: [1] } };
+  window.applyDefaultChatSettings(newcomer);
+  assert.deepEqual(newcomer.settings.stickerCategoryIds, [1, 3, 'uncategorized']);
+  assert.equal(newcomer.settings.maxMemory, 200);
   for (const old of ['10', null, '']) {
     const chat2 = { settings: { maxMemory: old } };
     window.applyDefaultOnChatSettings(chat2);

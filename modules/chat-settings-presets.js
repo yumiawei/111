@@ -322,7 +322,7 @@
   function applyDefaultChatSettings(chat) {
     applyDefaultOnChatSettings(chat);
     const row = state.globalSettings.chatSettingsDefaults?.[chat.isGroup ? 'group' : 'single'];
-    if (!row) return chat;
+    if (row) {
     const settings = sanitizeSettings(row.settings);
     // A default must not silently connect a new person to another person's memories.
     delete settings.linkedChatIds;
@@ -331,6 +331,13 @@
     // 旧默认模板里存的 10 是旧默认，不是手动值，别把新聊天又盖回 10。
     if (chat.settings.maxMemory == null || chat.settings.maxMemory === '' || Number(chat.settings.maxMemory) === 10) {
       chat.settings.maxMemory = 200;
+    }
+    }
+    // 表情包分类一键全选过的，新人自动绑上，不用每次重绑。
+    const autoBind = state.globalSettings.autoBindStickerCategoryIds;
+    if (Array.isArray(autoBind) && autoBind.length) {
+      const bound = Array.isArray(chat.settings.stickerCategoryIds) ? chat.settings.stickerCategoryIds : [];
+      chat.settings.stickerCategoryIds = [...new Set([...bound, ...autoBind])];
     }
     return chat;
   }
