@@ -360,7 +360,11 @@
       if (!host.hidden) window.RulePreview.show(host, result, meta, state.chats[value('test-chat')]);
       const matched = result.trace.reduce((sum, item) => sum + item.matched, 0);
       $('rr-test-status').textContent = result.warnings.length ? result.warnings.join('；') : `${matched} 处匹配${result.excluded ? '，整条消息已排除' : ''}。${matched ? '处理结果如下。' + rebuiltNote : '请查看规则状态、范围、条件和执行记录。'}`;
-      $('rr-test-output').innerHTML = result.isHtml ? window.RenderingRuleRuntime.sanitizeNewHtml(result.content) : esc(result.content).replace(/\n/g, '<br>');
+      $('rr-test-output').innerHTML = result.isHtml
+        ? (/<style[\s>]|type=["']?(?:checkbox|radio)|<label[\s>]/i.test(result.content)
+          ? window.RenderingRuleRuntime.sanitizeCardHtml(result.content)
+          : window.RenderingRuleRuntime.sanitizeNewHtml(result.content))
+        : esc(result.content).replace(/\n/g, '<br>');
       $('rr-test-trace').textContent = result.trace.map(item => `${item.name}：${item.reason}（${item.matched} 处）${item.selections?.length ? '\n候选编号：' + item.selections.join(', ') : ''}${item.before !== undefined ? '\n处理前：' + item.before + '\n处理后：' + item.after : ''}`).join('\n\n');
       await highlightMatches(inputText, rule, seq);
       return result;

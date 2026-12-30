@@ -516,6 +516,11 @@
 }
 #phone-screen :is(.quoted-message,#reply-preview-bar,.cphone-item-info,.music-item-info):has(.rr-rich) { min-width: 0; max-height: none; height: auto; }
 #phone-screen .rr-rich img, .rrp-text img { max-width: 100%; height: auto; }
+/* 整页卡模板进气泡：容器封顶、图片不撑爆，卡自带尺寸规则仍可覆盖 */
+#phone-screen .message-bubble.is-raw-html { max-width: 100%; min-width: 0; }
+#phone-screen .message-bubble.is-raw-html .content { max-width: 100%; min-width: 0; overflow: hidden; }
+.rr-card-scope { max-width: 100%; overflow: hidden; }
+.rr-card-scope img { max-width: 100%; }
 #phone-screen .chat-list-item:has(.rr-rich) { height: auto !important; align-items: flex-start; }
 #phone-screen .chat-list-item:has(.rr-rich) .info { min-width: 0; flex: 1; }
 #phone-screen.dark-mode #rule-editor-modal #rule-scope-checkboxes { background: #1c1c1e !important; border-color: #38383a !important; }

@@ -91,6 +91,48 @@
   }
 
 
+  // 卡模板多是整页 HTML：靠 * / body / img 等全局规则排版。以前把这类规则整条删掉，
+  // 图片尺寸、box-sizing 全丢，卡在气泡里散架、图片按原图撑满。现在不删，改写到
+  // 本卡作用域类下（每卡唯一），既保留排版又不污染整个 EPhone；@media 内层同样处理，
+  // @keyframes 原样保留（只剩动画名可能撞名，无布局影响）。
+  function scopeCardCss(css, scopeClass) {
+    const scope = '.' + scopeClass;
+    const cleanBody = body => body
+      .replace(/position\s*:\s*fixed/gi, 'position:absolute')
+      .replace(/(\d+(?:\.\d+)?)vw/gi, (m, n) => Math.min(Number(n), 100) + '%')
+      .replace(/(\d+(?:\.\d+)?)vh/gi, (m, n) => Math.min(Number(n), 100) + '%');
+    const scopeSelector = selector => selector.split(',').map(part => {
+      let s = part.trim();
+      if (!s) return s;
+      if (s === '*') return `${scope},${scope} *`;
+      s = s.replace(/^(?:html|body|:root)(?=$|[\s>+~.:#\[])/i, scope)
+           .replace(/^(\*|html|body|:root)\s+/i, scope + ' ');
+      return s.startsWith(scope) ? s : `${scope} ${s}`;
+    }).join(',');
+    const walk = text => {
+      let out = '', i = 0;
+      while (i < text.length) {
+        const open = text.indexOf('{', i);
+        if (open < 0) { out += text.slice(i); break; }
+        const prelude = text.slice(i, open);
+        let depth = 1, j = open + 1;
+        while (j < text.length && depth) { if (text[j] === '{') depth++; else if (text[j] === '}') depth--; j++; }
+        const inner = text.slice(open + 1, j - 1);
+        const head = prelude.trim();
+        if (/^@(media|supports|layer)\b/i.test(head)) out += `${prelude}{${walk(inner)}}`;
+        else if (/^@(-webkit-)?keyframes\b/i.test(head)) out += `${prelude}{${inner}}`;
+        else if (head.startsWith('@')) { /* @font-face 等外部资源规则丢弃 */ }
+        else if (head) out += `${scopeSelector(head)}{${cleanBody(inner)}}`;
+        i = j;
+      }
+      return out;
+    };
+    return walk(String(css)
+      .replace(/@import[^;]+;/gi, '')
+      .replace(/expression\s*\([^)]*\)/gi, '')
+      .replace(/url\s*\(\s*['"]?\s*javascript:[^)]*\)/gi, 'none'));
+  }
+
   // 酒馆卡状态栏专用净化：保留 <style> 与 style 属性（卡片靠它排版），
   // 仍剥脚本/框架/表单、on* 事件属性与 javascript: 链接，卡内 JS 永不执行。
   function sanitizeCardHtml(content) {
@@ -101,6 +143,7 @@
     // 但每张卡 id 加唯一后缀，免得同屏多张卡 label 点到第一张；onclick 不执行，点赞/评论/转发
     // 这类计数点击转成 data 标记，由下面的委托处理安全地 +1。
     const uid = 'rr' + Math.random().toString(36).slice(2, 9);
+    const scopeClass = 'rr-card-' + uid;
     const idMap = new Map();
     for (const element of template.content.querySelectorAll('[id]')) {
       const oldId = element.getAttribute('id');
@@ -120,15 +163,7 @@
         for (const [oldId, newId] of idMap) {
           element.textContent = element.textContent.replace(new RegExp('#' + oldId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'), '#' + newId);
         }
-        element.textContent = element.textContent
-          .replace(/@import[^;]+;/gi, '')
-          .replace(/expression\s*\([^)]*\)/gi, '')
-          .replace(/url\s*\(\s*['"]?\s*javascript:[^)]*\)/gi, 'none')
-          // 卡片样式只能管自己：去掉命中 html/body/:root/* 的全局规则与 fixed 覆盖。
-          .replace(/(^|(?<=\}))([^{}]*)\{([^{}]*)\}/g, (whole, brace, selector, body) =>
-            /(^|[\s,>+~])(html|body|:root|\*)(?=$|[\s,>+~.:#\[])/i.test(selector.trim())
-              ? brace
-              : `${brace}${selector}{${body.replace(/position\s*:\s*fixed/gi, 'position:absolute')}}`);
+        element.textContent = scopeCardCss(element.textContent, scopeClass);
       }
       for (const attribute of [...element.attributes]) {
         const name = attribute.name.toLowerCase();
@@ -141,7 +176,9 @@
         if (name === 'disabled' && element.tagName === 'INPUT') { element.removeAttribute(name); continue; }
         if (name === 'style') {
           if (/expression|javascript:|[<>]/i.test(value)) element.removeAttribute(name);
-          else element.setAttribute('style', value.replace(/position\s*:\s*fixed/gi, 'position:absolute'));
+          else element.setAttribute('style', value
+            .replace(/position\s*:\s*fixed/gi, 'position:absolute')
+            .replace(/(\d+(?:\.\d+)?)vw/gi, (m, n) => Math.min(Number(n), 100) + '%'));
           continue;
         }
         if ((name === 'href' || name === 'src') && !/^(https?:\/\/|data:image\/|\/[^/]|#)/i.test(value.trim())) { element.removeAttribute(name); continue; }
@@ -150,7 +187,11 @@
       if (element.tagName === 'A') element.setAttribute('rel', 'noopener noreferrer');
       if (element.tagName === 'BUTTON') element.setAttribute('type', 'button');
     }
-    return template.innerHTML;
+    // 包一层本卡作用域：卡样式只管自己；约束样式放最前，卡自带 img 尺寸规则后写覆盖。
+    // 没写尺寸的外部图片不再按原图撑爆气泡，整页卡宽度收进气泡。
+    return `<div class="rr-card-scope ${scopeClass}" style="max-width:100%;overflow:hidden;position:relative">`
+      + `<style>.${scopeClass}{max-width:100%}.${scopeClass} img{max-width:100%;height:auto}</style>`
+      + template.innerHTML + '</div>';
   }
 
   async function run(input, rules, chatId, meta = {}, stage = 'display', preview = false) {

@@ -352,3 +352,39 @@ test('正式聊天正文末尾带状态段：混合渲染不再抢先粉卡，�
   const branch = source.slice(source.indexOf('const rebuiltStatus = !isUser && (/<'));
   assert.ok(branch.indexOf('tryRebuiltStatusRules') < branch.indexOf('renderMixedCardHtml(plainText)'));
 });
+
+test('微博卡整页样式：全局规则作用域化保留、图片约束、checkbox 展开不丢', () => {
+  const runtime = fs.readFileSync('modules/rendering-rule-runtime.js', 'utf8');
+  const start = runtime.indexOf('function scopeCardCss');
+  const end = runtime.indexOf('// 酒馆卡状态栏专用净化');
+  const ctx = vm.createContext({ console });
+  vm.runInContext(runtime.slice(start, end) + '\nthis.scopeCardCss = scopeCardCss;', ctx);
+  const css = "@import url('https://fonts.example/x.css');"
+    + '*{margin:0;box-sizing:border-box}'
+    + 'body{width:100vw;font-family:serif}'
+    + '.stb-wb-wrapper{max-width:340px;margin:0 auto}'
+    + '.stb-wb-wrapper *{box-sizing:border-box}'
+    + '.stb-wb-header img{width:100%;height:120px;object-fit:cover}'
+    + 'img{max-width:100%}'
+    + '#stb-wb-toggle:checked ~ .stb-wb-main{display:block}'
+    + '@media (max-width:400px){.stb-wb-wrapper{max-width:100%}}'
+    + '@keyframes stb-fade{from{opacity:0}to{opacity:1}}';
+  const scoped = ctx.scopeCardCss(css, 'rr-card-test');
+  assert.ok(!scoped.includes('@import'), scoped);
+  assert.ok(scoped.includes('.rr-card-test,.rr-card-test *{margin:0;box-sizing:border-box}'), scoped);
+  assert.ok(scoped.includes('.rr-card-test{width:100%;font-family:serif}'), scoped);
+  assert.ok(scoped.includes('.rr-card-test .stb-wb-wrapper{max-width:340px'), scoped);
+  assert.ok(scoped.includes('.rr-card-test .stb-wb-wrapper *{box-sizing:border-box}'), scoped);
+  assert.ok(scoped.includes('.rr-card-test .stb-wb-header img{width:100%;height:120px;object-fit:cover}'), scoped);
+  assert.ok(scoped.includes('.rr-card-test img{max-width:100%}'), scoped);
+  assert.ok(scoped.includes('.rr-card-test #stb-wb-toggle:checked ~ .stb-wb-main{display:block}'), scoped);
+  assert.ok(scoped.includes('@media (max-width:400px){.rr-card-test .stb-wb-wrapper{max-width:100%}}'), scoped);
+  assert.ok(scoped.includes('@keyframes stb-fade'), scoped);
+  // 净化包装与预览路径守卫：作用域容器 + img 约束在，预览不再严格净化剥样式。
+  assert.ok(runtime.includes('rr-card-scope'));
+  assert.ok(runtime.includes('img{max-width:100%;height:auto}'));
+  const preview = fs.readFileSync('modules/rendering-rule-preview.js', 'utf8');
+  assert.ok(preview.includes('sanitizeCardHtml(result.content)'));
+  const workbench = fs.readFileSync('modules/rendering-rule-workbench.js', 'utf8');
+  assert.ok(workbench.includes('sanitizeCardHtml(result.content)'));
+});

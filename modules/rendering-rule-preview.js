@@ -90,7 +90,11 @@
       <div class="rrp-body">${body}</div>${foot}<div class="rrp-home"></div>`;
     const slot = screen.querySelector('.rrp-text');
     if (result.excluded) slot.hidden = true;
-    else if (result.isHtml) slot.innerHTML = window.RenderingRuleRuntime.sanitizeNewHtml(result.content);
+    // 带 <style>/checkbox 展开的卡走卡片净化：严格净化会剥样式与 label/input，
+    // 预览里图片按原图撑满、布局散架，和正式聊天对不上。
+    else if (result.isHtml) slot.innerHTML = /<style[\s>]|type=["']?(?:checkbox|radio)|<label[\s>]/i.test(result.content)
+      ? window.RenderingRuleRuntime.sanitizeCardHtml(result.content)
+      : window.RenderingRuleRuntime.sanitizeNewHtml(result.content);
     else slot.textContent = result.content;
     const prefix = phone === 'myphone' ? 'myphone' : 'char';
     if (phone !== 'ephone') {
