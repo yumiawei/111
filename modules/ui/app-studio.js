@@ -381,6 +381,18 @@
     </svg>`;
     return el('div','pw-cover pw-studio-cover',el('div','',heading('制作或修改应用'),note('可选择一个原应用作为入口。关闭作品时保留自己的记录。')),art);
   }
+  async function deleteWork(w){
+    const name=w.def.name;
+    const message='确定要删除「'+name+'」吗？\n删除后这个应用和它保存的记录都会一起没掉，不能恢复哦。';
+    const confirmed=typeof showCustomConfirm==='function'
+      ?await showCustomConfirm('删除应用',message,{confirmText:'删除',cancelText:'先不删'})
+      :window.confirm(message);
+    if(!confirmed)return;
+    data.works=data.works.filter(item=>item.id!==w.id);
+    if(data.privateData)delete data.privateData[w.id];
+    for(const g of Object.values(data.grants||{}))if(g)g.works=(g.works||[]).filter(id=>id!==w.id);
+    await save();refresh();await studio();notice('已删除「'+name+'」');
+  }
   function workItem(w){
     const d=w.def;
     const status=el('span','pw-state',w.enabled?'已开启':'已关闭，本机数据保留');
@@ -389,7 +401,8 @@
     if(w.enabled)head.append(btn('打开',()=>run(w),'pw-open'));
     const controls=el('div','pw-tools',
       action('power',w.enabled?'关闭':'开启',async()=>{w.enabled=!w.enabled;await save();refresh();await studio();}),
-      action('edit','编辑',()=>d.html?codeEditor(d,w):visual(d,w)),action('magic','AI 修改',()=>aiEditor(w)),action('export','导出',()=>share(w)));
+      action('edit','编辑',()=>d.html?codeEditor(d,w):visual(d,w)),action('magic','AI 修改',()=>aiEditor(w)),action('export','导出',()=>share(w)),
+      action('trash','删除',()=>deleteWork(w),'pw-danger'));
     return el('article',w.enabled?'pw-work':'pw-work pw-off',head,controls);
   }
   async function studio(){

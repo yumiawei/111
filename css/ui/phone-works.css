@@ -333,9 +333,10 @@
   background:var(--pw-soft); min-height:40px;
 }
 #phone-works .pw-tools {
-  display:grid; grid-template-columns:1fr 1fr 1.2fr 1fr; margin:7px -5px 0; align-items:center;
+  display:grid; grid-template-columns:1fr 1fr 1.2fr 1fr 1fr; margin:7px -5px 0; align-items:center;
 }
 #phone-works .pw-tools button { color:var(--pw-dim); font-size:13px; font-weight:500; padding:8px 0; gap:5px }
+#phone-works .pw-tools button.pw-danger { color:#e0508a }
 #phone-works .pw-tools .pw-icon { width:16px; height:16px }
 #phone-works .pw-off .pw-tools button:first-child { color:var(--pw-accent) }
 #phone-works[data-workspace] .pw-block {
