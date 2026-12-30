@@ -279,7 +279,9 @@
     const d=w.def,main=page('run',d.name,back,...(original?[btn('原功能',original)]:[]));
     if(!w.enabled&&!preview)return main.append(note('此作品已关闭。'));
     const vars=preview?{}:(data.privateData[w.id]||={});
-    const role=select({'':'选择联动角色',...Object.fromEntries(chats().filter(c=>active(w,c.id)).map(c=>[c.id,c.name]))});
+    const authorized=chats().filter(c=>active(w,c.id));
+    const role=select({'':'选择联动角色',...Object.fromEntries(authorized.map(c=>[c.id,c.name]))});
+    if(authorized.length===1)role.value=authorized[0].id;
     const usesAI=!!d.html||d.blocks.some(b=>['send','ask'].includes(b.op));
     if(preview)main.append(el('div','pw-hint',icon('eye'),note('试用不会保存数据、读取角色或发送消息。')));
     if(d.description)main.append(note(d.description));
@@ -290,16 +292,50 @@
       frame.className='pw-html-frame';
       frame.setAttribute('sandbox','allow-scripts');
       frame.title=d.name;
-      frame.style.cssText='width:100%;height:min(72vh,640px);border:2px solid #f7c8dc;border-radius:24px;background:linear-gradient(160deg,#fff5f9,#ffe4f0);box-shadow:0 8px 24px rgba(244,143,177,.25);display:block;';
-      const helper='<script>(function(){var seq=0,pending={};window.addEventListener("message",function(e){var m=e.data||{};if(m.type==="ephone-ask-result"&&pending[m.id]){var p=pending[m.id];delete pending[m.id];if(m.error)p.reject(new Error(m.error));else p.resolve(m.text||"");}});function call(type,payload){return new Promise(function(resolve,reject){var id="m"+(++seq);pending[id]={resolve:resolve,reject:reject};parent.postMessage(Object.assign({type:type,id:id},payload||{}),"*");setTimeout(function(){if(pending[id]){delete pending[id];reject(new Error("等太久啦，再试一次"));}},120000);});}window.ephone={ask:function(prompt){return call("ephone-ask",{prompt:String(prompt||"")});},send:function(text){return call("ephone-send",{text:String(text||"")});},role:function(){return call("ephone-role",{});}};})();<\/script>';
-      const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; frame-src \'none\'; form-action \'none\'; base-uri \'none\'">';
-      frame.srcdoc=csp+(d.html.includes('</body>')?d.html.replace('</body>',helper+'</body>'):d.html+helper);
+      frame.style.cssText='width:100%;height:min(72vh,640px);border:2px solid #f7c8dc;border-radius:24px;background:linear-gradient(160deg,#fff5f9,#ffe4f0);box-shadow:0 8px 24px rgba(244,143,177,.25);display:block;position:relative;z-index:1;touch-action:manipulation;-webkit-tap-highlight-color:transparent;';
+      // Shim runs before the work's own scripts (injected into <head>):
+      // ephone bridge ready immediately, in-memory localStorage (sandboxed
+      // opaque origin throws on the real one, which silently kills many
+      // AI-generated apps), and a visible tip instead of a dead page when
+      // the work's script errors. Storage syncs back to the work record.
+      const stored=(!preview&&vars.__storage&&typeof vars.__storage==='object')?vars.__storage:{};
+      const shim='<script>(function(){var seq=0,pending={};window.addEventListener("message",function(e){var m=e.data||{};if(m.type==="ephone-ask-result"&&pending[m.id]){var p=pending[m.id];delete pending[m.id];if(m.error)p.reject(new Error(m.error));else p.resolve(m.text||"");}});function call(type,payload){return new Promise(function(resolve,reject){var id="m"+(++seq);pending[id]={resolve:resolve,reject:reject};parent.postMessage(Object.assign({type:type,id:id},payload||{}),"*");setTimeout(function(){if(pending[id]){delete pending[id];reject(new Error("等太久啦，再试一次"));}},120000);});}window.ephone={ask:function(prompt){return call("ephone-ask",{prompt:String(prompt||"")});},send:function(text){return call("ephone-send",{text:String(text||"")});},role:function(){return call("ephone-role",{});}};'
+        +'var mem='+JSON.stringify(stored).replace(/</g,'\\u003c')+';function storage(){return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(mem,k)?mem[k]:null;},setItem:function(k,v){k=String(k);v=String(v);mem[k]=v;try{parent.postMessage({type:"ephone-storage",key:k,value:v},"*");}catch(e){}},removeItem:function(k){k=String(k);delete mem[k];try{parent.postMessage({type:"ephone-storage",key:k,value:null},"*");}catch(e){}},clear:function(){mem={};try{parent.postMessage({type:"ephone-storage-clear"},"*");}catch(e){}},key:function(i){return Object.keys(mem)[i]||null;},get length(){return Object.keys(mem).length;}};}'
+        +'["localStorage","sessionStorage"].forEach(function(name){var ok=false;try{var real=window[name];real.setItem("__ephone_probe__","1");real.removeItem("__ephone_probe__");ok=true;}catch(e){}if(!ok){try{Object.defineProperty(window,name,{value:storage(),configurable:true});}catch(e){try{window[name]=storage();}catch(e2){}}}});'
+        +'window.addEventListener("error",function(e){try{var tip=document.getElementById("__ephone_tip__");if(!tip){tip=document.createElement("div");tip.id="__ephone_tip__";tip.style.cssText="position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#fff0f6;border:1.5px solid #f7c8dc;color:#c2185b;border-radius:14px;padding:8px 12px;font-size:12px;";(document.body||document.documentElement).appendChild(tip);}tip.textContent="小应用脚本出错啦："+(e.message||"未知错误");}catch(err){}});'
+        +'})();<\/script>';
+      const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; script-src-attr \'unsafe-inline\'; style-src \'unsafe-inline\'; style-src-attr \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; frame-src \'none\'; form-action \'none\'; base-uri \'none\'">';
+      // CSP meta must live inside <head>; putting it before <!DOCTYPE html>
+      // can make some mobile browsers parse the work in quirks mode and
+      // mishandle inline handlers. Inject CSP+shim right after <head>,
+      // else after the doctype, else at the very top.
+      const headAt=d.html.search(/<head[^>]*>/i);
+      if(headAt>=0){
+        const insertAt=headAt+d.html.slice(headAt).indexOf('>')+1;
+        frame.srcdoc=d.html.slice(0,insertAt)+csp+shim+d.html.slice(insertAt);
+      }else if(/<!doctype[^>]*>/i.test(d.html)){
+        frame.srcdoc=d.html.replace(/<!doctype[^>]*>/i,m=>m+'<head>'+csp+shim+'</head>');
+      }else{
+        frame.srcdoc=csp+shim+d.html;
+      }
       let askBusy=false,lastSend=0;
       const onMessage=async event=>{
         if(event.source!==frame.contentWindow||!frame.isConnected)return;
         const m=event.data||{};
         const reply=(text,error)=>frame.contentWindow?.postMessage({type:'ephone-ask-result',id:m.id,text:text||'',error:error||''},'*');
         try{
+          if(m.type==='ephone-storage'||m.type==='ephone-storage-clear'){
+            if(!preview){
+              if(m.type==='ephone-storage-clear')vars.__storage={};
+              else{
+                vars.__storage=vars.__storage&&typeof vars.__storage==='object'?vars.__storage:{};
+                const k=String(m.key||'').slice(0,200);
+                if(k){if(m.value==null)delete vars.__storage[k];else vars.__storage[k]=String(m.value).slice(0,20000);}
+              }
+              save();
+            }
+            return;
+          }
           if(preview)throw Error('试用不访问角色，安装后就能用啦。');
           const c=chat(role.value);
           if(m.type==='ephone-role'){reply(c?.name||'');return;}
