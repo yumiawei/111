@@ -196,7 +196,10 @@
   }
 
   async function run(input, rules, chatId, meta = {}, stage = 'display', preview = false) {
-    if (window.areRenderingRulesPaused?.() && !preview) return { content: input, isHtml: false, trace: [], warnings: [], excluded: false };
+    // 参考 lingsha：显示阶段直接对整条原文跑脚本。编辑器测试走 preview 会绕过
+    // 「暂时停用」，正式聊天却被它挡住只剩粉卡、测试却能匹配——状态栏兜底
+    // 同样不吃这个开关，免得两边结果不一致还查不出原因。
+    if (window.areRenderingRulesPaused?.() && !preview && !meta.rrStatusFallback) return { content: input, isHtml: false, trace: [], warnings: [], excluded: false };
     // 酒馆规则绑导入时的聊天 ID，同一张卡的聊天副本 ID 不同；把绑定聊天的角色名
     // 与当前聊天名一并带上，引擎按角色名认对应聊天（旧规则没有 sourceChatName 时靠这里补）。
     if (typeof state !== 'undefined' && state.chats) {
@@ -225,7 +228,9 @@
       let active = rules;
       let result;
       const warnings = [];
-      const needsIsolation = rules.some(rule => rule.options && (rule.options.matchMode || 'regex') === 'regex' && !['map', 'format'].includes(rule.options.action));
+      // 状态栏兜底照 lingsha 在主线程直接跑：正式聊天每条消息都要排 Worker 队列，
+      // Via 上队列慢/超时会把状态规则跳过落粉卡，编辑器单条测试却正常。
+      const needsIsolation = !meta.rrStatusFallback && rules.some(rule => rule.options && (rule.options.matchMode || 'regex') === 'regex' && !['map', 'format'].includes(rule.options.action));
       // 旧版规则继续同步执行；新增正则规则仍隔离，普通文字规则无需异步往返。
       if (!needsIsolation) result = engine.run(input, active, chatId, meta, stage, preview);
       else if (typeof Worker === 'undefined') result = directFallback(input, active, chatId, meta, stage, preview);
@@ -277,14 +282,14 @@
       return result;
     };
     // 同步路径不排在其他聊天的正则 Worker 后面。
-    if (!rules.some(rule => rule.options && (rule.options.matchMode || 'regex') === 'regex' && !['map', 'format'].includes(rule.options.action))) return execute();
+    if (meta.rrStatusFallback || !rules.some(rule => rule.options && (rule.options.matchMode || 'regex') === 'regex' && !['map', 'format'].includes(rule.options.action))) return execute();
     const pending = queue.then(execute, execute);
     queue = pending.then(() => {}, () => {});
     return pending;
   }
 
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all4';
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all5';
   if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick 已被净化剥掉；点赞/评论/转发计数用委托安全等价：点一下数字 +1，再点 -1。
   if (typeof document !== 'undefined' && !window.__rrCounterBound) {

@@ -687,7 +687,16 @@
       return { content: rawContent, isHtml: false };
     }
 
-    if (!ruleCache.activeRules) {
+    // 参考 lingsha：脚本存每份聊天+全局，显示时现读现跑。EPhone 规则在独立表里
+    // 靠缓存，缓存若在规则导入/启用前就填好（甚至填了空表），正式聊天永远匹配不上、
+    // 编辑器测试现读草稿却正常。状态栏兜底每次现读数据库，不吃缓存。
+    if (metadata.rrStatusFallback && window.RenderingRuleRuntime) {
+      const fresh = (await db.renderingRules.toArray())
+        .filter(r => r.isEnabled !== false && r.enabled !== false);
+      return window.RenderingRuleRuntime.run(rawContent, fresh, chatId, metadata);
+    }
+
+    if (!ruleCache.activeRules?.length && Date.now() - (ruleCache.emptyAt || 0) > 3000) {
       const cacheToPopulate = ruleCache;
       if (!cacheToPopulate.activeRulesPromise) {
         cacheToPopulate.activeRulesPromise = db.renderingRules.toArray().then(allRules => {
@@ -723,6 +732,8 @@
             };
           });
           cacheToPopulate.applicableRulesByChat = new Map();
+          // 空表不钉死：规则可能随后才导入/启用，下次调用重新读（并发仍共用同一 promise）。
+          if (!cacheToPopulate.activeRules.length) { cacheToPopulate.activeRulesPromise = null; cacheToPopulate.emptyAt = Date.now(); }
         });
       }
       await cacheToPopulate.activeRulesPromise;

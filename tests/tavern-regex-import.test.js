@@ -439,3 +439,18 @@ test('酒馆正则默认 dotAll：.* 跨行匹配整段内容', () => {
   assert.equal(result.isHtml, true, JSON.stringify(result));
   assert.ok(result.content.includes('第二行'));
 });
+
+test('正式聊天状态兜底照 lingsha 现读现跑：不吃规则缓存/暂停开关/Worker 队列', () => {
+  const rules = fs.readFileSync('modules/rendering-rules.js', 'utf8');
+  const runtime = fs.readFileSync('modules/rendering-rule-runtime.js', 'utf8');
+  // 状态兜底现读数据库，不走可能为空/过期的 activeRules 缓存。
+  assert.ok(rules.includes('metadata.rrStatusFallback && window.RenderingRuleRuntime'));
+  assert.ok(rules.includes('const fresh = (await db.renderingRules.toArray())'));
+  // 空缓存不钉死，规则随后导入/启用能重新读到。
+  assert.ok(rules.includes('cacheToPopulate.activeRulesPromise = null'));
+  // 暂停开关与 Worker 队列不挡状态兜底（测试 preview 本就绕过暂停，两边须一致）。
+  assert.ok(runtime.includes('!preview && !meta.rrStatusFallback'));
+  assert.ok(runtime.includes('const needsIsolation = !meta.rrStatusFallback'));
+  assert.ok(runtime.includes('if (meta.rrStatusFallback || !rules.some'));
+  assert.ok(runtime.includes('tavern-all5'));
+});
