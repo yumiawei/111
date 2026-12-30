@@ -534,6 +534,13 @@
 .rr-card-scope.rr-fit-floor { overflow-x: auto; overflow-y: hidden; }
 .rr-card-scope *, .rr-card-scope *::before, .rr-card-scope *::after { box-sizing: border-box; }
 .rr-card-scope img { max-width: 100%; }
+/* 卡内点击展开（onclick/script 委托模拟）：触发元素给手型；fixed 弹窗改
+   absolute 后不能被气泡 overflow 裁掉，弹窗打开时整链放开溢出。 */
+.rr-card-scope [data-rr-actions], .rr-card-scope [data-rr-onclick-unknown],
+.rr-card-scope label, .rr-card-scope summary { cursor: pointer; }
+.rr-card-scope.rr-modal-open { overflow: visible; }
+#phone-screen .message-bubble:has(.rr-modal-open),
+#phone-screen .message-bubble .content:has(.rr-modal-open) { overflow: visible; }
 #phone-screen .chat-list-item:has(.rr-rich) { height: auto !important; align-items: flex-start; }
 #phone-screen .chat-list-item:has(.rr-rich) .info { min-width: 0; flex: 1; }
 #phone-screen.dark-mode #rule-editor-modal #rule-scope-checkboxes { background: #1c1c1e !important; border-color: #38383a !important; }

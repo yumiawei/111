@@ -123,7 +123,17 @@
         if (/^@(media|supports|layer)\b/i.test(head)) out += `${prelude}{${walk(inner)}}`;
         else if (/^@(-webkit-)?keyframes\b/i.test(head)) out += `${prelude}{${inner}}`;
         else if (head.startsWith('@')) { /* @font-face 等外部资源规则丢弃 */ }
-        else if (head) out += `${scopeSelector(head)}{${cleanBody(inner)}}`;
+        else if (head) {
+          out += `${scopeSelector(head)}{${cleanBody(inner)}}`;
+          // 展开靠 :hover/:active/:focus-within/:target 的卡，触屏点不开：
+          // 复制一份 .rr-open/.rr-target 版选择器，点击委托切换类名等价展开。
+          if (/:(?:hover|active|focus-within|target)\b/.test(head)) {
+            const tapped = head
+              .replace(/:(?:hover|active|focus-within)\b/g, '.rr-open')
+              .replace(/:target\b/g, '.rr-target');
+            out += `${scopeSelector(tapped)}{${cleanBody(inner)}}`;
+          }
+        }
         i = j;
       }
       return out;
@@ -132,6 +142,187 @@
       .replace(/@import[^;]+;/gi, '')
       .replace(/expression\s*\([^)]*\)/gi, '')
       .replace(/url\s*\(\s*['"]?\s*javascript:[^)]*\)/gi, 'none'));
+  }
+
+  // 卡内 JS 永不执行，但「轻触弹开」这类展开全靠 onclick + <script> 函数
+  // （toggleSubDials/openPwModal/closePwModal 之类），直接剥掉就点不开。
+  // 通用委托模拟：净化时静态解析 onclick 与 script 函数体，只提取安全的
+  // DOM 操作（classList 增删切换、style 显隐、hidden、open 属性、jQuery
+  // toggle/show/hide），编码进 data-rr-actions，点击时在卡作用域内执行。
+  // 解析不出的任意 JS 一律不跑，靠下面的启发式展开兜底。
+  function extractCardFunctions(scriptText) {
+    const functions = {};
+    const text = String(scriptText || '');
+    const patterns = [
+      /function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{/g,
+      /(?:const|let|var|window\.)\s*([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?function\s*\(([^)]*)\)\s*\{/g,
+      /(?:const|let|var|window\.)\s*([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?\(([^)]*)\)\s*=>\s*\{/g,
+      /(?:const|let|var|window\.)\s*([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?([A-Za-z_$][\w$]*)\s*=>\s*\{/g
+    ];
+    for (const pattern of patterns) {
+      for (const match of text.matchAll(pattern)) {
+        const open = match.index + match[0].length - 1;
+        let depth = 1, i = open + 1, quote = '';
+        while (i < text.length && depth) {
+          const c = text[i];
+          if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; }
+          else if (c === '"' || c === "'" || c === '`') quote = c;
+          else if (c === '{') depth++;
+          else if (c === '}') depth--;
+          i++;
+        }
+        if (!depth && !functions[match[1]]) {
+          functions[match[1]] = {
+            params: match[2].split(',').map(p => p.trim().split('=')[0].trim()).filter(Boolean),
+            body: text.slice(open + 1, i - 1)
+          };
+        }
+      }
+    }
+    return functions;
+  }
+  function remapCardSelector(selector, idMap) {
+    return String(selector).replace(/#([A-Za-z_][\w-]*)/g,
+      (m, id) => '#' + (idMap.get(id) || id));
+  }
+  function resolveCardTargetExpr(expr, vars, idMap) {
+    let e = String(expr || '').trim().replace(/;$/, '').trim();
+    e = e.replace(/^(?:return|await|!+)\s*/, '').replace(/^\((.*)\)$/, '$1').trim();
+    if (!e) return null;
+    if (vars[e]) return vars[e].literal !== undefined ? null : vars[e].map(s => ({ ...s }));
+    if (e === 'this' || e === 'event.currentTarget' || e === 'event.target' || e === 'currentTarget') return [{ t: 'self' }];
+    if (e === 'document.body' || e === 'document.documentElement') return [{ t: 'scope' }];
+    let m = /^document\.getElementById\(\s*(?:['"]([^'"]+)['"]|([A-Za-z_$][\w$]*))\s*\)$/.exec(e);
+    if (m) {
+      const id = m[1] || vars[m[2]]?.literal;
+      return id ? [{ t: 'id', v: idMap.get(id) || id }] : null;
+    }
+    m = /^document\.querySelector(All)?\(\s*(?:['"]([^'"]+)['"]|([A-Za-z_$][\w$]*))\s*\)$/.exec(e);
+    if (m) {
+      const sel = m[2] || vars[m[3]]?.literal;
+      return sel ? [{ t: 'sel', v: remapCardSelector(sel, idMap), all: !!m[1] }] : null;
+    }
+    m = /^(.+)\.(parentElement|parentNode|nextElementSibling|previousElementSibling|firstElementChild)$/.exec(e);
+    if (m) {
+      const base = resolveCardTargetExpr(m[1], vars, idMap);
+      const step = { parentElement: 'parent', parentNode: 'parent', nextElementSibling: 'next', previousElementSibling: 'prev', firstElementChild: 'firstChild' }[m[2]];
+      return base ? [...base, { t: step }] : null;
+    }
+    m = /^(.+)\.closest\(\s*['"]([^'"]+)['"]\s*\)$/.exec(e);
+    if (m) {
+      const base = resolveCardTargetExpr(m[1], vars, idMap);
+      return base ? [...base, { t: 'closest', v: remapCardSelector(m[2], idMap) }] : null;
+    }
+    m = /^(.+)\.querySelector(All)?\(\s*['"]([^'"]+)['"]\s*\)$/.exec(e);
+    if (m) {
+      const base = resolveCardTargetExpr(m[1], vars, idMap);
+      return base ? [...base, { t: 'query', v: remapCardSelector(m[3], idMap), all: !!m[2] }] : null;
+    }
+    m = /^(.+)\.children\[(\d+)\]$/.exec(e);
+    if (m) {
+      const base = resolveCardTargetExpr(m[1], vars, idMap);
+      return base ? [...base, { t: 'child', v: Number(m[2]) }] : null;
+    }
+    return null;
+  }
+  function exprBefore(code, index) {
+    let i = index, depth = 0, quote = '';
+    while (i > 0) {
+      const c = code[i - 1];
+      if (quote) { if (c === quote && code[i - 2] !== '\\') quote = ''; }
+      else if (c === '"' || c === "'" || c === '`') quote = c;
+      else if (c === ')' || c === ']') depth++;
+      else if (c === '(' || c === '[') { if (!depth) break; depth--; }
+      else if (!depth && /[;{}\n=]/.test(c)) break;
+      i--;
+    }
+    return code.slice(i, index).trim()
+      .replace(/^(?:else\s+)?(?:if|while)\s*\(?\s*/, '')
+      .replace(/^(?:return|await)\s+/, '');
+  }
+  function parseCardClickOps(code, functions, idMap, depth = 0, boundVars = {}) {
+    const text = String(code || '');
+    if (!text.trim() || depth > 4) return [];
+    const vars = { ...boundVars };
+    for (const m of text.matchAll(/(?:^|[;{\n])\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;]+)/g)) {
+      const chain = resolveCardTargetExpr(m[2], vars, idMap);
+      if (chain) vars[m[1]] = chain;
+      else {
+        const lit = /^\s*['"]([^'"]*)['"]\s*$/.exec(m[2]);
+        if (lit) vars[m[1]] = { literal: lit[1] };
+      }
+    }
+    // querySelectorAll(...).forEach(el => el.classList...)：把回调参数绑到集合。
+    for (const m of text.matchAll(/document\.querySelectorAll\(\s*['"]([^'"]+)['"]\s*\)\s*\.forEach\(\s*(?:function\s*)?\(?\s*([A-Za-z_$][\w$]*)/g)) {
+      vars[m[2]] = [{ t: 'sel', v: remapCardSelector(m[1], idMap), all: true }];
+    }
+    const ops = [];
+    const push = op => { if (op && op.target) ops.push(op); };
+    for (const m of text.matchAll(/\.classList\.(toggle|add|remove)\(\s*['"]([^'"]+)['"]/g)) {
+      push({ target: resolveCardTargetExpr(exprBefore(text, m.index), vars, idMap),
+        op: m[1] + 'Class', v: m[2] });
+    }
+    for (const m of text.matchAll(/\.style\.([A-Za-z]+)\s*=(?!=)\s*([^;]+)/g)) {
+      const target = resolveCardTargetExpr(exprBefore(text, m.index), vars, idMap);
+      const value = m[2].trim();
+      const ternary = /\?\s*['"]([^'"]*)['"]\s*:\s*['"]([^'"]*)['"]/.exec(value);
+      const literal = /^['"]([^'"]*)['"]$/.exec(value);
+      if (ternary && /style\.|classList\.contains|hidden/.test(value)) {
+        push({ target, op: 'toggleStyle', prop: m[1], v: ternary[1], v2: ternary[2] });
+      } else if (literal && !/url\s*\(|javascript:|expression/i.test(literal[1])) {
+        push({ target, op: 'setStyle', prop: m[1], v: literal[1] });
+      }
+    }
+    for (const m of text.matchAll(/\.style\.setProperty\(\s*['"](--[\w-]+|[a-z-]+)['"]\s*,\s*['"]([^'"]*)['"]/g)) {
+      push({ target: resolveCardTargetExpr(exprBefore(text, m.index), vars, idMap),
+        op: 'setStyle', prop: m[1], v: m[2] });
+    }
+    for (const m of text.matchAll(/\.hidden\s*=(?!=)\s*([^;]+)/g)) {
+      const target = resolveCardTargetExpr(exprBefore(text, m.index), vars, idMap);
+      const value = m[1].trim();
+      if (/^!/.test(value)) push({ target, op: 'toggleHidden' });
+      else if (/^(?:true|false)$/.test(value)) push({ target, op: 'setHidden', v: value === 'true' });
+    }
+    for (const m of text.matchAll(/\.(setAttribute|removeAttribute)\(\s*['"](open|hidden|aria-expanded|class)['"](?:\s*,\s*['"]([^'"]*)['"])?/g)) {
+      push({ target: resolveCardTargetExpr(exprBefore(text, m.index), vars, idMap),
+        op: m[1] === 'setAttribute' ? 'setAttr' : 'removeAttr', prop: m[2], v: m[3] || '' });
+    }
+    for (const m of text.matchAll(/\.className\s*(\+?=)(?!=)\s*['"]([^'"]*)['"]/g)) {
+      push({ target: resolveCardTargetExpr(exprBefore(text, m.index), vars, idMap),
+        op: m[1] === '+=' ? 'addClass' : 'setClass', v: m[2].trim() });
+    }
+    for (const m of text.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)\s*\.\s*(toggle|slideToggle|fadeToggle|show|hide|fadeIn|fadeOut|slideDown|slideUp|toggleClass|addClass|removeClass)\s*\(\s*(?:['"]([^'"]+)['"])?/g)) {
+      const target = [{ t: 'sel', v: remapCardSelector(m[1], idMap), all: true }];
+      if (/Class$/.test(m[2])) push({ target, op: m[2], v: m[3] || '' });
+      else if (/^(?:show|fadeIn|slideDown)$/.test(m[2])) push({ target, op: 'setStyle', prop: 'display', v: 'block' });
+      else if (/^(?:hide|fadeOut|slideUp)$/.test(m[2])) push({ target, op: 'setStyle', prop: 'display', v: 'none' });
+      else push({ target, op: 'toggleStyle', prop: 'display', v: 'block', v2: 'none' });
+    }
+    // onclick 直接调用 script 里定义的函数：展开函数体，参数绑 this/字面量。
+    for (const m of text.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(([^()]*)\)/g)) {
+      const fn = functions[m[1]];
+      if (!fn || /^(?:if|while|for|switch|return|function)$/.test(m[1])) continue;
+      const args = m[2].split(',').map(a => a.trim()).filter(Boolean);
+      const innerVars = {};
+      fn.params.forEach((param, i) => {
+        const arg = args[i] || '';
+        const chain = resolveCardTargetExpr(arg, vars, idMap);
+        const lit = /^['"]([^'"]*)['"]$/.exec(arg);
+        if (chain) innerVars[param] = chain;
+        else if (lit) innerVars[param] = { literal: lit[1] };
+      });
+      ops.push(...parseCardClickOps(fn.body, functions, idMap, depth + 1, innerVars));
+    }
+    const seen = new Set();
+    return ops.filter(op => {
+      const key = JSON.stringify(op);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 40);
+  }
+  function isCounterClick(code) {
+    return /\+\+|\+=\s*1|parseInt|Number\s*\([^)]*textContent/.test(String(code || ''));
   }
 
   // 酒馆卡状态栏专用净化：保留 <style> 与 style 属性（卡片靠它排版），
@@ -145,6 +336,11 @@
     // 这类计数点击转成 data 标记，由下面的委托处理安全地 +1。
     const uid = 'rr' + Math.random().toString(36).slice(2, 9);
     const scopeClass = 'rr-card-' + uid;
+    // script 先收集再剥：onclick 调的展开函数定义都在里面，静态解析成委托操作。
+    const cardFunctions = extractCardFunctions(
+      [...template.content.querySelectorAll('script')].map(s => s.textContent).join('\n'));
+    const hasHoverExpand = [...template.content.querySelectorAll('style')]
+      .some(s => /:(?:hover|active|focus-within|target)\b/.test(s.textContent));
     const idMap = new Map();
     for (const element of template.content.querySelectorAll('[id]')) {
       const oldId = element.getAttribute('id');
@@ -169,10 +365,25 @@
       for (const attribute of [...element.attributes]) {
         const name = attribute.name.toLowerCase();
         const value = attribute.value;
-        if (name === 'onclick') { element.setAttribute('data-rr-counter', '1'); element.removeAttribute(name); continue; }
+        if (name === 'onclick' || name === 'ondblclick') {
+          const ops = parseCardClickOps(value, cardFunctions, idMap);
+          const calledBodies = [...value.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)]
+            .map(m => cardFunctions[m[1]]?.body || '').join('\n');
+          if (ops.length) element.setAttribute('data-rr-actions', JSON.stringify(ops));
+          else if (isCounterClick(value + '\n' + calledBodies)) element.setAttribute('data-rr-counter', '1');
+          else element.setAttribute('data-rr-onclick-unknown', '1');
+          element.removeAttribute(name);
+          continue;
+        }
         if (name.startsWith('on') || name === 'srcdoc' || name === 'formaction' || name === 'xlink:href') { element.removeAttribute(name); continue; }
         if (name === 'id' && idMap.has(value)) { element.setAttribute('id', idMap.get(value)); continue; }
         if (name === 'for' && idMap.has(value)) { element.setAttribute('for', idMap.get(value)); continue; }
+        if ((name === 'href' || name === 'data-target' || name === 'data-bs-target')
+          && value.startsWith('#') && idMap.has(value.slice(1))) {
+          element.setAttribute(name, '#' + idMap.get(value.slice(1)));
+          continue;
+        }
+        if (name === 'aria-controls' && idMap.has(value)) { element.setAttribute(name, idMap.get(value)); continue; }
         if (name === 'name' && element.tagName === 'INPUT') { element.setAttribute('name', value + '-' + uid); continue; }
         if (name === 'disabled' && element.tagName === 'INPUT') { element.removeAttribute(name); continue; }
         if (name === 'style') {
@@ -183,14 +394,14 @@
           continue;
         }
         if ((name === 'href' || name === 'src') && !/^(https?:\/\/|data:image\/|\/[^/]|#)/i.test(value.trim())) { element.removeAttribute(name); continue; }
-        if (!['class', 'id', 'title', 'open', 'alt', 'colspan', 'rowspan', 'href', 'src', 'style', 'type', 'value', 'max', 'min', 'for', 'name', 'checked'].includes(name) && !name.startsWith('data-')) element.removeAttribute(name);
+        if (!['class', 'id', 'title', 'open', 'alt', 'colspan', 'rowspan', 'href', 'src', 'style', 'type', 'value', 'max', 'min', 'for', 'name', 'checked', 'hidden', 'role', 'tabindex', 'aria-expanded', 'aria-controls', 'aria-label'].includes(name) && !name.startsWith('data-')) element.removeAttribute(name);
       }
       if (element.tagName === 'A') element.setAttribute('rel', 'noopener noreferrer');
       if (element.tagName === 'BUTTON') element.setAttribute('type', 'button');
     }
     // 包一层本卡作用域：卡样式只管自己；约束样式放最前，卡自带 img 尺寸规则后写覆盖。
     // 没写尺寸的外部图片不再按原图撑爆气泡，整页卡宽度收进气泡。
-    return `<div class="rr-card-scope ${scopeClass}" style="width:100%;max-width:100%;overflow:hidden;position:relative;box-sizing:border-box">`
+    return `<div class="rr-card-scope ${scopeClass}"${hasHoverExpand ? ' data-rr-hover="1"' : ''} style="width:100%;max-width:100%;overflow:hidden;position:relative;box-sizing:border-box">`
       + `<style>.${scopeClass}{width:100%;max-width:100%;box-sizing:border-box}`
       + `.${scopeClass} *, .${scopeClass} *::before, .${scopeClass} *::after{box-sizing:border-box}`
       + `.${scopeClass} img{max-width:100%;height:auto}</style>`
@@ -454,37 +665,213 @@
   }
 
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all8';
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all9';
   if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
-  // 卡内 onclick 已被净化剥掉；点赞/评论/转发计数用委托安全等价：点一下数字 +1，再点 -1。
+  // 卡内 onclick/script 已被净化剥掉，点击展开靠委托模拟：解析出的安全操作
+  // （data-rr-actions）、checkbox hack、details、aria/data-toggle、锚点
+  // :target、:hover 展开、计数，解析不出的靠「展开提示 + 隐藏区」启发式。
   if (typeof document !== 'undefined' && !window.__rrCounterBound) {
     window.__rrCounterBound = true;
-    // checkbox hack 展开兜底：Via WebView 里 label[for] 点 display:none 的
-    // checkbox 有时不切换，展开区（字段都在里面）就永远打不开、卡里没字。
-    // 在卡作用域内手动切换并拦掉默认行为，避免和原生切换抵消成没点。
+    const resolveChain = (chain, trigger, scope) => {
+      let els = [trigger];
+      for (const step of chain || []) {
+        const next = [];
+        for (const el of els) {
+          if (!el) continue;
+          try {
+            if (step.t === 'self') next.push(trigger);
+            else if (step.t === 'scope') next.push(scope);
+            else if (step.t === 'id') next.push(scope.querySelector('#' + CSS.escape(step.v)) || document.getElementById(step.v));
+            else if (step.t === 'sel') next.push(...(step.all ? scope.querySelectorAll(step.v) : [scope.querySelector(step.v)]));
+            else if (step.t === 'closest') next.push(el.closest(step.v));
+            else if (step.t === 'parent') next.push(el.parentElement);
+            else if (step.t === 'next') next.push(el.nextElementSibling);
+            else if (step.t === 'prev') next.push(el.previousElementSibling);
+            else if (step.t === 'firstChild') next.push(el.firstElementChild);
+            else if (step.t === 'child') next.push(el.children[step.v]);
+            else if (step.t === 'query') next.push(...(step.all ? el.querySelectorAll(step.v) : [el.querySelector(step.v)]));
+          } catch (_) { /* 选择器不合法就跳过这步 */ }
+        }
+        els = [...new Set(next.filter(Boolean))].filter(el => el === scope || scope.contains(el));
+        if (!els.length) break;
+      }
+      return els;
+    };
+    const syncModalScope = scope => {
+      const open = [...scope.querySelectorAll('[class*="modal"],[class*="popup"],[class*="dialog"],[class*="overlay"],[class*="drawer"]')]
+        .some(el => getComputedStyle(el).display !== 'none' && getComputedStyle(el).visibility !== 'hidden'
+          && (el.classList.contains('rr-open') || el.dataset.rrHeuristicOpen
+            || [...el.classList].some(c => /open|show|active|visible/i.test(c))
+            || (el.style.display && el.style.display !== 'none')));
+      scope.classList.toggle('rr-modal-open', open);
+      // fixed 弹窗已被改成 absolute，作用域 overflow:hidden 会把弹窗裁掉。
+      scope.style.overflow = open ? 'visible' : '';
+    };
+    const applyOps = (ops, trigger, scope) => {
+      for (const op of ops) {
+        for (const el of resolveChain(op.target, trigger, scope)) {
+          if (op.op === 'toggleClass') el.classList.toggle(op.v);
+          else if (op.op === 'addClass') el.classList.add(...String(op.v).split(/\s+/).filter(Boolean));
+          else if (op.op === 'removeClass') el.classList.remove(op.v);
+          else if (op.op === 'setClass') el.className = op.v;
+          else if (op.op === 'setStyle' && /^--[\w-]+$|^[a-zA-Z]+$/.test(op.prop)) el.style[op.prop] = op.v;
+          else if (op.op === 'toggleStyle' && /^[a-zA-Z]+$/.test(op.prop)) {
+            const current = el.style[op.prop] || getComputedStyle(el)[op.prop];
+            el.style[op.prop] = current === op.v ? op.v2 : op.v;
+          }
+          else if (op.op === 'toggleHidden') el.hidden = !el.hidden;
+          else if (op.op === 'setHidden') el.hidden = !!op.v;
+          else if (op.op === 'setAttr' && ['open', 'hidden', 'aria-expanded', 'class'].includes(op.prop)) el.setAttribute(op.prop, op.v);
+          else if (op.op === 'removeAttr' && ['open', 'hidden', 'aria-expanded', 'class'].includes(op.prop)) el.removeAttribute(op.prop);
+        }
+      }
+      syncModalScope(scope);
+    };
+    const isHiddenCandidate = el => {
+      if (!el || ['STYLE', 'INPUT', 'SCRIPT'].includes(el.tagName)) return false;
+      if (!el.textContent.trim() && !el.querySelector('img')) return false;
+      if (el.dataset.rrHeuristicOpen) return true;
+      if (el.hidden) return true;
+      const style = getComputedStyle(el);
+      return style.display === 'none' || style.visibility === 'hidden'
+        || (style.opacity === '0' && /modal|popup|dialog|overlay|drawer|panel|more|detail|extra|expand|sub/i.test(el.className || ''));
+    };
+    const toggleHeuristic = (hint, scope) => {
+      // 关闭提示：先关最近的弹窗祖先。
+      if (/关闭|收起|close|×|✕/i.test(hint.textContent || '') || /close/i.test(hint.className || '')) {
+        const box = hint.closest('[class*="modal"],[class*="popup"],[class*="dialog"],[class*="overlay"],[class*="drawer"],[data-rr-heuristic-open]');
+        if (box && scope.contains(box)) {
+          box.style.display = 'none';
+          delete box.dataset.rrHeuristicOpen;
+          box.classList.remove('rr-open');
+          syncModalScope(scope);
+          return true;
+        }
+      }
+      let candidate = null;
+      for (let root = hint.parentElement; root && !candidate; root = root === scope ? null : root.parentElement) {
+        candidate = [...root.querySelectorAll('*')].find(el =>
+          el !== hint && !el.contains(hint) && isHiddenCandidate(el));
+        if (root === scope) break;
+      }
+      if (!candidate) return false;
+      if (candidate.dataset.rrHeuristicOpen) {
+        candidate.style.display = candidate.dataset.rrPrevDisplay || 'none';
+        candidate.style.visibility = candidate.dataset.rrPrevVisibility || '';
+        candidate.style.opacity = candidate.dataset.rrPrevOpacity || '';
+        candidate.style.maxHeight = candidate.dataset.rrPrevMaxHeight || '';
+        delete candidate.dataset.rrHeuristicOpen;
+        candidate.classList.remove('rr-open');
+      } else {
+        candidate.dataset.rrPrevDisplay = candidate.style.display || '';
+        candidate.dataset.rrPrevVisibility = candidate.style.visibility || '';
+        candidate.dataset.rrPrevOpacity = candidate.style.opacity || '';
+        candidate.dataset.rrPrevMaxHeight = candidate.style.maxHeight || '';
+        candidate.hidden = false;
+        candidate.style.display = 'block';
+        candidate.style.visibility = 'visible';
+        candidate.style.opacity = '1';
+        candidate.style.maxHeight = 'none';
+        candidate.dataset.rrHeuristicOpen = '1';
+        candidate.classList.add('rr-open');
+      }
+      syncModalScope(scope);
+      return true;
+    };
+    const hintOf = (target, scope) => {
+      for (let el = target; el && el !== scope; el = el.parentElement) {
+        const text = (el.textContent || '').trim();
+        if (text.length <= 40 && /轻触|点击|点开|展开|弹开|打开|查看|详情|更多|收起|关闭|▾|▼|⌄|›/.test(text)) return el;
+        if (/toggle|expand|open-btn|modal|popup|close/i.test(el.className || '')
+          || el.style?.cursor === 'pointer' || el.hasAttribute?.('data-rr-onclick-unknown')) return el;
+      }
+      return null;
+    };
     document.addEventListener('click', event => {
-      const label = event.target.closest?.('.rr-card-scope label[for]');
-      if (!label) return;
-      const input = document.getElementById(label.getAttribute('for'));
-      if (!input || !['checkbox', 'radio'].includes(input.type)) return;
-      event.preventDefault();
-      input.checked = input.type === 'radio' ? true : !input.checked;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    document.addEventListener('click', event => {
-      const target = event.target.closest?.('[data-rr-counter]');
-      if (!target) return;
-      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
-      let node;
-      while ((node = walker.nextNode())) {
-        const match = /\d[\d,]*/.exec(node.textContent);
-        if (!match) continue;
-        const current = Number(match[0].replace(/,/g, ''));
-        const next = target.dataset.rrCounted ? current - 1 : current + 1;
-        node.textContent = node.textContent.slice(0, match.index) + next + node.textContent.slice(match.index + match[0].length);
-        if (target.dataset.rrCounted) delete target.dataset.rrCounted; else target.dataset.rrCounted = '1';
-        target.classList.toggle('rr-counted', !!target.dataset.rrCounted);
-        break;
+      const scope = event.target.closest?.('.rr-card-scope');
+      if (!scope) return;
+      const triggerSelector = '[data-rr-actions],[data-rr-counter],[data-rr-onclick-unknown],label,summary,a[href^="#"],[aria-expanded],[data-toggle],[data-bs-toggle]';
+      let trigger = event.target.closest?.(triggerSelector);
+      if (trigger && !scope.contains(trigger)) trigger = null;
+      if (!trigger && event.clientX !== undefined) {
+        // 装饰层/图片盖在触发元素上面时，点到的不是触发元素本身：
+        // 从点击点往下找被盖住的触发/提示元素。
+        for (const el of document.elementsFromPoint(event.clientX, event.clientY)) {
+          if (!scope.contains(el)) continue;
+          trigger = el.closest?.(triggerSelector) || hintOf(el, scope);
+          if (trigger && scope.contains(trigger)) break;
+          trigger = null;
+        }
+      }
+      if (trigger?.tagName === 'LABEL') {
+        // checkbox hack：Via 里 label 点 display:none 的 checkbox 有时不切换，
+        // 手动切换并拦默认行为，避免和原生切换抵消。label 包 input 同样处理。
+        const input = (trigger.getAttribute('for') && document.getElementById(trigger.getAttribute('for')))
+          || trigger.querySelector('input[type="checkbox"],input[type="radio"]');
+        if (input && ['checkbox', 'radio'].includes(input.type)) {
+          event.preventDefault();
+          input.checked = input.type === 'radio' ? true : !input.checked;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          return;
+        }
+      }
+      if (trigger?.tagName === 'SUMMARY') return; // details 原生展开
+      if (trigger?.dataset.rrActions) {
+        event.preventDefault();
+        try { applyOps(JSON.parse(trigger.dataset.rrActions), trigger, scope); } catch (_) { /* 编码损坏就走启发式 */ }
+        return;
+      }
+      const toggleTargetId = trigger?.getAttribute('aria-controls')
+        || (trigger?.dataset.target || trigger?.dataset.bsTarget || '').replace(/^#/, '');
+      if (trigger && (trigger.hasAttribute('aria-expanded') || trigger.dataset.toggle || trigger.dataset.bsToggle)) {
+        const box = toggleTargetId && document.getElementById(toggleTargetId);
+        if (box && scope.contains(box)) {
+          event.preventDefault();
+          const open = getComputedStyle(box).display === 'none';
+          box.hidden = !open;
+          box.style.display = open ? 'block' : 'none';
+          box.classList.toggle('rr-open', open);
+          trigger.setAttribute('aria-expanded', String(open));
+          syncModalScope(scope);
+          return;
+        }
+      }
+      if (trigger?.tagName === 'A' && trigger.getAttribute('href')?.startsWith('#')) {
+        const box = document.getElementById(trigger.getAttribute('href').slice(1));
+        if (box && scope.contains(box)) {
+          event.preventDefault();
+          const was = box.classList.contains('rr-target');
+          scope.querySelectorAll('.rr-target').forEach(el => el.classList.remove('rr-target'));
+          box.classList.toggle('rr-target', !was);
+          syncModalScope(scope);
+          return;
+        }
+      }
+      if (trigger?.dataset.rrCounter) {
+        const walker = document.createTreeWalker(trigger, NodeFilter.SHOW_TEXT);
+        let node;
+        while ((node = walker.nextNode())) {
+          const match = /\d[\d,]*/.exec(node.textContent);
+          if (!match) continue;
+          const current = Number(match[0].replace(/,/g, ''));
+          const next = trigger.dataset.rrCounted ? current - 1 : current + 1;
+          node.textContent = node.textContent.slice(0, match.index) + next + node.textContent.slice(match.index + match[0].length);
+          if (trigger.dataset.rrCounted) delete trigger.dataset.rrCounted; else trigger.dataset.rrCounted = '1';
+          trigger.classList.toggle('rr-counted', !!trigger.dataset.rrCounted);
+          break;
+        }
+        return;
+      }
+      const hint = (trigger?.hasAttribute('data-rr-onclick-unknown') ? trigger : null)
+        || hintOf(event.target, scope);
+      if (hint && toggleHeuristic(hint, scope)) { event.preventDefault(); return; }
+      if (scope.dataset.rrHover) {
+        // :hover 展开卡：点一下给祖先链加 .rr-open（复制的选择器生效），再点收起。
+        const chain = [];
+        for (let el = event.target; el && el !== scope; el = el.parentElement) chain.push(el);
+        const opening = !chain.some(el => el.classList?.contains('rr-open'));
+        chain.forEach(el => el.classList?.toggle('rr-open', opening));
+        syncModalScope(scope);
       }
     });
   }

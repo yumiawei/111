@@ -420,7 +420,7 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   assert.ok(runtime.includes('scope.scrollWidth'));
   assert.ok(runtime.includes('scale(${extra})'));
   assert.ok(runtime.includes('IntersectionObserver'));
-  assert.ok(runtime.includes('tavern-all8'));
+  assert.ok(runtime.includes('tavern-all9'));
   const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
   assert.ok(renderingCss.includes('.message-bubble:has(.rr-card-scope)'));
   assert.ok(renderingCss.includes('.content:has(.rr-card-scope)'));
@@ -433,7 +433,7 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   const scopedVh = ctx.scopeCardCss('.stb-wb-main{max-height:0;overflow:hidden}#stb-wb-toggle:checked ~ .stb-wb-main{max-height:100vh}', 'rr-card-test');
   assert.ok(scopedVh.includes('max-height:100vh'), scopedVh);
   // Via label[for] 兜底委托 + 版本标记在。
-  assert.ok(runtime.includes(".rr-card-scope label[for]"));
+  assert.ok(runtime.includes("trigger?.tagName === 'LABEL'"));
   assert.ok(runtime.includes('__EPHONE_RENDER_VERSION'));
   assert.ok(workbench.includes('渲染版本'));
   // 正文带 HTML 卡 + 纯文字状态串时不能跳过重组（正式聊天一直粉卡的关卡）。
@@ -493,7 +493,7 @@ test('正式聊天状态兜底照 lingsha 现读现跑：不吃规则缓存/暂�
   assert.ok(runtime.includes('!preview && !meta.rrStatusFallback'));
   assert.ok(runtime.includes('const needsIsolation = !meta.rrStatusFallback'));
   assert.ok(runtime.includes('if (meta.rrStatusFallback || !rules.some'));
-  assert.ok(runtime.includes('tavern-all8'));
+  assert.ok(runtime.includes('tavern-all9'));
 });
 
 test('管道段状态栏解析重组 + HTML 卡缩放下限可读', () => {
@@ -523,4 +523,71 @@ test('管道段状态栏解析重组 + HTML 卡缩放下限可读', () => {
   const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
   assert.ok(renderingCss.includes('align-self: stretch'));
   assert.ok(renderingCss.includes('.rr-card-scope.rr-fit-floor'));
+});
+
+test('卡内 onclick+script 点击展开：委托模拟通用解析，不执行任意 JS', () => {
+  const runtime = fs.readFileSync('modules/rendering-rule-runtime.js', 'utf8');
+  const start = runtime.indexOf('function extractCardFunctions');
+  const end = runtime.indexOf('// 酒馆卡状态栏专用净化');
+  const ctx = vm.createContext({ console });
+  vm.runInContext(runtime.slice(start, end)
+    + '\nthis.extractCardFunctions = extractCardFunctions;'
+    + '\nthis.parseCardClickOps = parseCardClickOps;'
+    + '\nthis.isCounterClick = isCounterClick;', ctx);
+  const script = `
+    function toggleSubDials(el) {
+      var d = document.getElementById('sub-dials');
+      d.classList.toggle('open');
+      el.classList.toggle('active');
+    }
+    function openPwModal() {
+      const m = document.querySelector('.pw-modal');
+      m.style.display = 'flex';
+      document.body.classList.add('modal-open');
+    }
+    function closePwModal(ev) {
+      ev.stopPropagation();
+      document.getElementById('pw-modal').style.display = 'none';
+    }
+    const likeIt = (el) => { el.textContent = parseInt(el.textContent) + 1; };
+  `;
+  const functions = ctx.extractCardFunctions(script);
+  const idMap = new Map([['sub-dials', 'sub-dials-rr1'], ['pw-modal', 'pw-modal-rr1']]);
+  const toggle = ctx.parseCardClickOps('toggleSubDials(this)', functions, idMap);
+  assert.ok(toggle.some(op => op.op === 'toggleClass' && op.v === 'open'
+    && op.target[0].t === 'id' && op.target[0].v === 'sub-dials-rr1'), JSON.stringify(toggle));
+  assert.ok(toggle.some(op => op.op === 'toggleClass' && op.target[0].t === 'self'));
+  const open = ctx.parseCardClickOps('openPwModal()', functions, idMap);
+  assert.ok(open.some(op => op.op === 'setStyle' && op.prop === 'display' && op.v === 'flex'
+    && op.target[0].v === '.pw-modal'), JSON.stringify(open));
+  const close = ctx.parseCardClickOps('closePwModal(event)', functions, idMap);
+  assert.ok(close.some(op => op.op === 'setStyle' && op.v === 'none'
+    && op.target[0].v === 'pw-modal-rr1'), JSON.stringify(close));
+  // 内联 onclick 直接切换显隐、closest/querySelector 链、hidden 切换。
+  const inline = ctx.parseCardClickOps(
+    "this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'block':'none'",
+    functions, idMap);
+  assert.ok(inline.some(op => op.op === 'toggleStyle' && op.prop === 'display'), JSON.stringify(inline));
+  const chained = ctx.parseCardClickOps(
+    "this.closest('.watch').querySelector('.sub').classList.toggle('show')", functions, idMap);
+  assert.deepEqual(chained[0].target.map(s => s.t), ['self', 'closest', 'query']);
+  // 计数与未知函数不误判成展开；未知 onclick 走启发式兜底标记。
+  assert.equal(ctx.isCounterClick(functions.likeIt.body), true);
+  assert.deepEqual(ctx.parseCardClickOps('doSomethingCrazy()', functions, idMap), []);
+  assert.ok(runtime.includes('data-rr-actions'));
+  assert.ok(runtime.includes('data-rr-onclick-unknown'));
+  assert.ok(runtime.includes('elementsFromPoint'));
+  assert.ok(runtime.includes('toggleHeuristic'));
+  assert.ok(runtime.includes('rr-modal-open'));
+  assert.ok(runtime.includes('tavern-all9'));
+  // :hover/:target 展开复制成 .rr-open/.rr-target 选择器，触屏点得开。
+  const cssStart = runtime.indexOf('function scopeCardCss');
+  const cssCtx = vm.createContext({ console });
+  vm.runInContext(runtime.slice(cssStart, start) + '\nthis.scopeCardCss = scopeCardCss;', cssCtx);
+  const scoped = cssCtx.scopeCardCss(
+    '.watch:hover .sub{display:block}#panel:target{display:block}', 'rr-card-test');
+  assert.ok(scoped.includes('.rr-card-test .watch.rr-open .sub{display:block}'), scoped);
+  assert.ok(scoped.includes('.rr-card-test #panel.rr-target{display:block}'), scoped);
+  const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
+  assert.ok(renderingCss.includes('.rr-card-scope.rr-modal-open'));
 });
