@@ -259,6 +259,38 @@ window.initEventBindingsB = function(state, db) {
       return offline;
     }
 
+    // 心声整包：开关（开/关/跟随全局）+注入设置+当前心声/散记/自定义心声+历史
+    // 随存档一起存，不同线不同（有的线开心声、有的不开，历史也各是各的）。
+    // 设置页还开着时，以开关/下拉里当前编辑为准（还没点保存的也带上）。
+    function captureThoughtsBundle(chat) {
+      const clone = value => value == null ? value : JSON.parse(JSON.stringify(value));
+      const settings = chat.settings || {};
+      const bundle = {
+        enableThoughts: typeof settings.enableThoughts === 'boolean' ? settings.enableThoughts : null,
+        injectLatestThought: !!settings.injectLatestThought,
+        thoughtInjectionRounds: getThoughtInjectionRounds(settings.thoughtInjectionRounds),
+        heartfeltVoice: chat.heartfeltVoice ?? '...',
+        randomJottings: chat.randomJottings ?? '...',
+        customThoughts: clone(chat.customThoughts || {}),
+        rrThoughtFields: clone(chat.rrThoughtFields || {}),
+        thoughtsHistory: clone(chat.thoughtsHistory || []),
+        thoughtInjectionAfter: chat.thoughtInjectionAfter ?? null
+      };
+      const settingsOpen = document.getElementById('chat-settings-screen')?.classList.contains('active')
+        || document.getElementById('chat-settings-modal')?.classList.contains('visible');
+      if (settingsOpen) {
+        const thoughtsSelect = document.getElementById('chat-enable-thoughts-select');
+        if (thoughtsSelect) {
+          bundle.enableThoughts = thoughtsSelect.value === 'null' ? null : thoughtsSelect.value === 'true';
+        }
+        const injectToggle = document.getElementById('inject-thought-toggle');
+        if (injectToggle) bundle.injectLatestThought = injectToggle.checked === true;
+        const roundsInput = document.getElementById('inject-thought-rounds');
+        if (roundsInput) bundle.thoughtInjectionRounds = getThoughtInjectionRounds(roundsInput.value);
+      }
+      return bundle;
+    }
+
     // 世界书/正则/预设整包：以前存档只记世界书和预设的 ID、正则根本没存，
     // 切回不同线（BL/BG 等）时书被改过/删了、正则还是另一条线的，都对不上。
     // 现在把关联世界书、绑当前聊天的渲染正则、线下预设的内容整包快照进存档，
@@ -402,6 +434,7 @@ window.initEventBindingsB = function(state, db) {
       try {
         const personaBundle = capturePersonaBundle(chat);
         const offlineSettings = captureOfflineSettings(chat);
+        const thoughtsBundle = captureThoughtsBundle(chat);
         const lineBundle = await captureLineBundle(chat, offlineSettings);
         // 创建存档对象
         const archive = {
@@ -431,6 +464,9 @@ window.initEventBindingsB = function(state, db) {
 
             // 世界书/正则/预设整包（内容快照，读档整包换回）
             lineBundle,
+
+            // 心声整包（开关/注入/当前心声/历史，不同线不同，读档整包换回）
+            thoughtsBundle,
 
             // 人设和头像
             settings: {
@@ -513,8 +549,9 @@ window.initEventBindingsB = function(state, db) {
               offlineMinLength: offlineSettings.offlineMinLength,
               offlineMaxLength: offlineSettings.offlineMaxLength,
               enableAutoOfflineDetect: offlineSettings.enableAutoOfflineDetect !== false,
-              injectLatestThought: !!chat.settings.injectLatestThought,
-              thoughtInjectionRounds: getThoughtInjectionRounds(chat.settings.thoughtInjectionRounds),
+              enableThoughts: thoughtsBundle.enableThoughts,
+              injectLatestThought: thoughtsBundle.injectLatestThought,
+              thoughtInjectionRounds: thoughtsBundle.thoughtInjectionRounds,
               weather: chat.settings.weather ? JSON.parse(JSON.stringify(chat.settings.weather)) : null,
               enableSynthMusic: chat.settings.enableSynthMusic,
               enableNarratorMode: chat.settings.enableNarratorMode,
@@ -523,18 +560,19 @@ window.initEventBindingsB = function(state, db) {
             },
 
             // 角色状态
-            thoughtsHistory: JSON.parse(JSON.stringify(chat.thoughtsHistory || [])),
-            thoughtInjectionAfter: chat.thoughtInjectionAfter ?? null,
-            heartfeltVoice: chat.heartfeltVoice,
-            randomJottings: chat.randomJottings,
-            customThoughts: chat.customThoughts ? JSON.parse(JSON.stringify(chat.customThoughts)) : {},
+            thoughtsHistory: thoughtsBundle.thoughtsHistory,
+            thoughtInjectionAfter: thoughtsBundle.thoughtInjectionAfter,
+            heartfeltVoice: thoughtsBundle.heartfeltVoice,
+            randomJottings: thoughtsBundle.randomJottings,
+            customThoughts: thoughtsBundle.customThoughts,
+            rrThoughtFields: thoughtsBundle.rrThoughtFields,
             status: chat.status ? JSON.parse(JSON.stringify(chat.status)) : null
           }
         };
 
         await updateMemoryArchives(chat, archives => [...archives, archive]);
 
-        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设、线下设置、世界书、正则和预设也一起存好啦！`);
+        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设、线下设置、心声、世界书、正则和预设也一起存好啦！`);
       } catch (error) {
         console.error('保存记忆存档失败:', error);
         await showCustomAlert('保存失败', '保存记忆存档时出错，请重试。');
@@ -612,7 +650,15 @@ window.initEventBindingsB = function(state, db) {
       const offlineLengths = [offlineSettings.offlineMinLength, offlineSettings.offlineMaxLength]
         .every(value => Number.isFinite(value) && value > 0)
         ? `${offlineSettings.offlineMinLength}–${offlineSettings.offlineMaxLength} 字` : '';
+      const thoughtsBundle = data.thoughtsBundle ?? {};
+      const thoughtsHistoryCount = Array.isArray(thoughtsBundle.thoughtsHistory)
+        ? thoughtsBundle.thoughtsHistory.length
+        : Array.isArray(data.thoughtsHistory) ? data.thoughtsHistory.length : null;
+      const enableThoughts = Object.prototype.hasOwnProperty.call(thoughtsBundle, 'enableThoughts')
+        ? thoughtsBundle.enableThoughts : settings.enableThoughts;
       renderArchiveFields(archivePreviewSettings, [
+        ['心声', enableThoughts === undefined && thoughtsHistoryCount == null ? null
+          : `${enableThoughts == null ? '跟随全局' : enableThoughts ? '开' : '关'}${thoughtsHistoryCount != null ? ` · 历史 ${thoughtsHistoryCount} 条` : ''}${(thoughtsBundle.injectLatestThought ?? settings.injectLatestThought) ? ` · 注入最近 ${getThoughtInjectionRounds(thoughtsBundle.thoughtInjectionRounds ?? settings.thoughtInjectionRounds)} 轮` : ''}`],
         ['线下模式', offlineSettings.isOfflineMode == null ? null
           : `${offlineSettings.isOfflineMode ? '开' : '关'}${offlineLengths ? ` · ${offlineLengths}` : ''}`],
         ['角色备注', personaBundle.name],
@@ -807,7 +853,7 @@ window.initEventBindingsB = function(state, db) {
       const includesThoughtHistory = !chat.isGroup && Array.isArray(archive.data.thoughtsHistory);
       const confirmed = await showCustomConfirm(
         '读取存档',
-        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录、设置、人设、线下开关字数、世界书、正则和预设将被存档中的整包换回。${includesThoughtHistory ? '当前心声历史也会被存档中的心声历史覆盖。' : ''}`,
+        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录、设置、人设、线下开关字数、心声、世界书、正则和预设将被存档中的整包换回。${includesThoughtHistory ? '当前心声历史也会被存档中的心声历史覆盖。' : ''}`,
         { confirmButtonClass: 'btn-danger' }
       );
 
@@ -931,9 +977,16 @@ window.initEventBindingsB = function(state, db) {
         if (Object.prototype.hasOwnProperty.call(offlineSettings, 'enableAutoOfflineDetect')) {
           chat.settings.enableAutoOfflineDetect = offlineSettings.enableAutoOfflineDetect !== false;
         }
-        if (Object.hasOwn(savedSettings, 'injectLatestThought')) chat.settings.injectLatestThought = !!savedSettings.injectLatestThought;
-        if (Object.hasOwn(savedSettings, 'thoughtInjectionRounds')) {
-          chat.settings.thoughtInjectionRounds = getThoughtInjectionRounds(savedSettings.thoughtInjectionRounds);
+        // 心声整包换回：开关/注入按这条线存的来，不同线不同。
+        // 旧存档没存心声开关时不动当前开关（不知道那条线开没开，不猜）。
+        const thoughtsBundle = archive.data.thoughtsBundle ?? savedSettings;
+        if (Object.hasOwn(thoughtsBundle, 'enableThoughts')) {
+          chat.settings.enableThoughts = typeof thoughtsBundle.enableThoughts === 'boolean'
+            ? thoughtsBundle.enableThoughts : null;
+        }
+        if (Object.hasOwn(thoughtsBundle, 'injectLatestThought')) chat.settings.injectLatestThought = !!thoughtsBundle.injectLatestThought;
+        if (Object.hasOwn(thoughtsBundle, 'thoughtInjectionRounds')) {
+          chat.settings.thoughtInjectionRounds = getThoughtInjectionRounds(thoughtsBundle.thoughtInjectionRounds);
         }
         chat.settings.weather = savedSettings.weather ? JSON.parse(JSON.stringify(savedSettings.weather)) : null;
         chat.settings.enableSynthMusic = savedSettings.enableSynthMusic;
@@ -941,12 +994,14 @@ window.initEventBindingsB = function(state, db) {
         chat.settings.showSeconds = savedSettings.showSeconds;
         chat.settings.lyricsPosition = savedSettings.lyricsPosition ? JSON.parse(JSON.stringify(savedSettings.lyricsPosition)) : null;
 
-        // 恢复角色状态
-        setCurrentThought(chat, archive.data);
+        // 恢复角色状态（当前心声/散记/自定义心声整包换回）
+        setCurrentThought(chat, archive.data.thoughtsBundle ?? archive.data);
         if (!chat.isGroup) {
           if (includesThoughtHistory) {
-            chat.thoughtsHistory = JSON.parse(JSON.stringify(archive.data.thoughtsHistory));
-            chat.thoughtInjectionAfter = archive.data.thoughtInjectionAfter ?? null;
+            chat.thoughtsHistory = JSON.parse(JSON.stringify(
+              archive.data.thoughtsBundle?.thoughtsHistory ?? archive.data.thoughtsHistory));
+            chat.thoughtInjectionAfter = archive.data.thoughtsBundle?.thoughtInjectionAfter
+              ?? archive.data.thoughtInjectionAfter ?? null;
           } else {
             restartThoughtInjection(chat);
             if (hasThoughtText(chat)) appendThoughtSnapshot(chat);
