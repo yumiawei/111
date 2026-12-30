@@ -4185,6 +4185,8 @@ window.initEventBindingsA = async function(state, db) {
       const offlineMinInput = document.getElementById('offline-min-length-input');
       const offlineMaxInput = document.getElementById('offline-max-length-input');
       offlineModeToggle.checked = chat.settings.isOfflineMode || false;
+      const autoOfflineToggle = document.getElementById('auto-offline-detect-toggle');
+      if (autoOfflineToggle) autoOfflineToggle.checked = chat.settings.enableAutoOfflineDetect !== false;
       offlineModeOptions.style.display = offlineModeToggle.checked ? 'block' : 'none';
       offlineMinInput.value = chat.settings.offlineMinLength || 1500;
       offlineMaxInput.value = chat.settings.offlineMaxLength || 2000;
@@ -4855,6 +4857,7 @@ window.initEventBindingsA = async function(state, db) {
         // 保存群聊线下模式设置
         const newOfflineModeState = document.getElementById('offline-mode-toggle').checked;
         chat.settings.isOfflineMode = newOfflineModeState;
+        chat.settings.enableAutoOfflineDetect = document.getElementById('auto-offline-detect-toggle')?.checked !== false;
         chat.settings.offlineMinLength = parseInt(document.getElementById('offline-min-length-input').value) || 1500;
         chat.settings.offlineMaxLength = parseInt(document.getElementById('offline-max-length-input').value) || 2000;
         chat.settings.offlinePresetId = document.getElementById('offline-preset-select').value || null;
@@ -4888,6 +4891,7 @@ window.initEventBindingsA = async function(state, db) {
         chat.settings.enableTodoList = document.getElementById('enable-todo-list-switch').checked;
         const newOfflineModeState = document.getElementById('offline-mode-toggle').checked;
         chat.settings.isOfflineMode = newOfflineModeState;
+        chat.settings.enableAutoOfflineDetect = document.getElementById('auto-offline-detect-toggle')?.checked !== false;
         const weatherEnabled = document.getElementById('enable-weather-switch').checked;
         const weatherSettings = {
           enabled: weatherEnabled,

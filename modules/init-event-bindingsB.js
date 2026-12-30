@@ -239,7 +239,8 @@ window.initEventBindingsB = function(state, db) {
         isOfflineMode: settings.isOfflineMode === true,
         offlineMinLength: positiveInt(settings.offlineMinLength, 1500),
         offlineMaxLength: positiveInt(settings.offlineMaxLength, 2000),
-        offlinePresetId: settings.offlinePresetId ?? null
+        offlinePresetId: settings.offlinePresetId ?? null,
+        enableAutoOfflineDetect: settings.enableAutoOfflineDetect !== false
       };
       const settingsOpen = document.getElementById('chat-settings-screen')?.classList.contains('active')
         || document.getElementById('chat-settings-modal')?.classList.contains('visible');
@@ -252,6 +253,8 @@ window.initEventBindingsB = function(state, db) {
         if (maxInput) offline.offlineMaxLength = positiveInt(maxInput.value, offline.offlineMaxLength);
         const presetSelect = document.getElementById('offline-preset-select');
         if (presetSelect) offline.offlinePresetId = presetSelect.value || null;
+        const autoToggle = document.getElementById('auto-offline-detect-toggle');
+        if (autoToggle) offline.enableAutoOfflineDetect = autoToggle.checked === true;
       }
       return offline;
     }
@@ -509,6 +512,7 @@ window.initEventBindingsB = function(state, db) {
               isOfflineMode: offlineSettings.isOfflineMode,
               offlineMinLength: offlineSettings.offlineMinLength,
               offlineMaxLength: offlineSettings.offlineMaxLength,
+              enableAutoOfflineDetect: offlineSettings.enableAutoOfflineDetect !== false,
               injectLatestThought: !!chat.settings.injectLatestThought,
               thoughtInjectionRounds: getThoughtInjectionRounds(chat.settings.thoughtInjectionRounds),
               weather: chat.settings.weather ? JSON.parse(JSON.stringify(chat.settings.weather)) : null,
@@ -924,6 +928,9 @@ window.initEventBindingsB = function(state, db) {
         }
         // 预设整包换回后关联到解析出的那份（原物/补回的/副本）。
         if (lineRestore) chat.settings.offlinePresetId = lineRestore.offlinePresetId ?? null;
+        if (Object.prototype.hasOwnProperty.call(offlineSettings, 'enableAutoOfflineDetect')) {
+          chat.settings.enableAutoOfflineDetect = offlineSettings.enableAutoOfflineDetect !== false;
+        }
         if (Object.hasOwn(savedSettings, 'injectLatestThought')) chat.settings.injectLatestThought = !!savedSettings.injectLatestThought;
         if (Object.hasOwn(savedSettings, 'thoughtInjectionRounds')) {
           chat.settings.thoughtInjectionRounds = getThoughtInjectionRounds(savedSettings.thoughtInjectionRounds);

@@ -299,7 +299,7 @@
   }
   // 她定的默认开项：未设置时默认打开，已有显式 true/false 不覆盖；
   // 用户默认模板仍可覆盖新聊天。已有聊天的存量开关由启动迁移一次性打开。
-  const DEFAULT_ON_CHAT_SETTINGS = ['enableAutoMemory', 'enableStickerVision', 'enableStickerSmartMatch', 'enableTimePerception', 'enableChatFiles', 'enableMusicTimeAwareness', 'enableSynthMusic', 'enableNarratorMode', 'phoneViewingAwareness', 'enableCoupleSpacePrompt', 'enableCoupleSpaceContent', 'enableCoupleSpaceNotify', 'enableCharacterSpark', 'enableTodoList', 'enableAutoCartClear'];
+  const DEFAULT_ON_CHAT_SETTINGS = ['enableAutoMemory', 'enableStickerVision', 'enableStickerSmartMatch', 'enableTimePerception', 'enableChatFiles', 'enableMusicTimeAwareness', 'enableSynthMusic', 'enableNarratorMode', 'phoneViewingAwareness', 'enableCoupleSpacePrompt', 'enableCoupleSpaceContent', 'enableCoupleSpaceNotify', 'enableCharacterSpark', 'enableTodoList', 'enableAutoCartClear', 'enableAutoOfflineDetect'];
   function applyDefaultOnChatSettings(chat) {
     if (!chat) return chat;
     chat.settings = chat.settings || {};

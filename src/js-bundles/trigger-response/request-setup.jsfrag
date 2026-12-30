@@ -18,6 +18,7 @@
       }
     });
     const traceApi = (action, details) => inspector?.step(apiOperation, action, details);
+    if (!preview && !options.candidateContent) await window.AutoOfflineDetect?.applyBeforeReply?.(chat, triggerMessage);
     const customNarratorPrompt = chat.settings.enableNarratorMode && !chat.settings.isOfflineMode
       && typeof chat.settings.customNarratorPrompt === 'string' ? chat.settings.customNarratorPrompt.trim() : '';
     let narratorInstruction = '';

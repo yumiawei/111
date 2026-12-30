@@ -976,6 +976,8 @@
       const offlineMinInput = document.getElementById('offline-min-length-input');
       const offlineMaxInput = document.getElementById('offline-max-length-input');
       offlineModeToggle.checked = chat.settings.isOfflineMode || false;
+      const autoOfflineToggle = document.getElementById('auto-offline-detect-toggle');
+      if (autoOfflineToggle) autoOfflineToggle.checked = chat.settings.enableAutoOfflineDetect !== false;
       offlineModeOptions.style.display = offlineModeToggle.checked ? 'block' : 'none';
       offlineMinInput.value = chat.settings.offlineMinLength || 1500;
       offlineMaxInput.value = chat.settings.offlineMaxLength || 2000;

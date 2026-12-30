@@ -315,6 +315,148 @@
     }
   });
 
+
+  // 自动识别线上/线下：生成回复前看最新一条用户消息（必要时结合上一条角色消息），
+  // 见面/同处一地切线下，分开/回到手机聊天切线上。只认已经发生的场景变化，
+  // 明天见、想见你、梦见、约好等未来/假设/回忆不切；顶栏胶囊随时可手动纠正，
+  // 同一条消息只识别一次，手动纠正后重新生成不会被自动切回去。
+  function autoOfflineMessageText(message) {
+    if (!message) return '';
+    const content = message.content;
+    if (typeof content === 'string') {
+      const trimmed = content.trim();
+      if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          const rows = Array.isArray(parsed) ? parsed : [parsed];
+          const texts = rows.map(row => typeof row === 'string' ? row : (row?.content || row?.text || '')).filter(Boolean);
+          if (texts.length) return texts.join('\n');
+        } catch (_) {}
+      }
+      return content;
+    }
+    if (Array.isArray(content)) {
+      return content.map(row => typeof row === 'string' ? row : (row?.content || row?.text || '')).filter(Boolean).join('\n');
+    }
+    return '';
+  }
+
+  const AUTO_OFFLINE_PATTERNS = [
+    /(?:切(?:到|成)?|转|进入|开启)线下|线下模式|面对面(?:聊|说|讲)?/,
+    /(?:我|我们|他|她)?(?:已经)?(?:到|来)了?(?:你|他|她)?(?:家|楼下|门口|面前|身边|这儿|这里|店里|餐厅|咖啡馆|包间|房间)/,
+    /(?:^|[，。！？\s（(])(?:我)?(?:已经)?(?:到了|到啦|来啦|来了)(?:[，。！？\s）)]|$)/,
+    /(?:在|到)(?:你|他|她)(?:家|楼下|门口|面前|身边|对面)/,
+    /(?:在|到)(?:楼下|门口|店门口|小区门口|校门口)/,
+    /开门(?:啦|了)?|敲(?:了)?门|推门(?:进来|而入)|走进(?:来|屋|房间|客厅|包间)|进来啦|进来了/,
+    /见到你了|看见你了|看到你了|你来啦|你来了|你到了|抬头(?:就)?(?:看见|看到)你/,
+    /坐在(?:你|他|她)?(?:对面|旁边|身边)|站在(?:你|他|她)?(?:面前|身边|身后)|走到(?:你|他|她)?(?:面前|身边)|就在(?:你|他|她)?(?:面前|身边|对面)/,
+    /(?:抱住|抱着|牵着|握住|搂住|靠在|扑进|吻住|亲了|摸了摸|揉了揉)[^，。！？\n]{0,10}(?:你|他|她|怀里|手|肩|腰|头)/,
+    /(?:我)?(?:来找你了|来找你啦|过来了|过来啦)/
+  ];
+  const AUTO_ONLINE_PATTERNS = [
+    /(?:切(?:回|到|成)?|转|回到)线上|线上模式|手机上聊|微信(?:上)?聊|(?:在)?(?:手机|微信|线上)(?:上)?(?:聊|说)/,
+    /(?:我|我们|他|她)?(?:已经)?(?:到家了|回到家了|回宿舍了|到宿舍了|回去了|先走了|先回去了|我走了|离开了)/,
+    /(?:到家|回去|回宿舍)(?:了)?[^，。！？\n]{0,8}(?:发消息|联系你|跟你说|聊)/,
+    /(?:我)?先走(?:啦|了)|先回去(?:啦|了)|路上小心/,
+    /挂(?:了)?(?:电话|视频)|视频(?:通话)?里|电话里|语音通话里/
+  ];
+  const AUTO_SCENE_GUARD = /明天|后天|下次|以后|将来|等会儿|待会儿|一会儿|马上|准备|打算|计划|如果|要是|假如|梦里|梦见|昨天|上次|之前|曾经|约好|约了|能不能|要不要|可以吗|想见|想去|想来/;
+
+  function autoOfflineLastCue(text, patterns) {
+    let best = null;
+    for (const pattern of patterns) {
+      const flags = pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g';
+      const regex = new RegExp(pattern.source, flags);
+      let match;
+      while ((match = regex.exec(text))) {
+        if (!best || match.index >= best.index) best = { index: match.index, text: match[0] };
+        if (!match[0]) regex.lastIndex += 1;
+      }
+    }
+    return best;
+  }
+
+  function detectAutoOfflineScene(latestText, previousText = '') {
+    const latest = String(latestText || '').trim();
+    if (!latest) return null;
+    const explicitOffline = /(?:切(?:到|成)?|转|进入|开启)线下|线下模式/.test(latest);
+    const explicitOnline = /(?:切(?:回|到|成)?|转|回到)线上|线上模式/.test(latest);
+    if (explicitOffline && !explicitOnline) return { mode: 'offline', reason: '你说了切线下' };
+    if (explicitOnline && !explicitOffline) return { mode: 'online', reason: '你说了切线上' };
+
+    // 最新消息只是短短应答时，结合上一条角色消息判断场景是否已经变了
+    // （如角色说“我到你楼下了”，她回“来啦/开门啦”）。
+    const shortReply = latest.replace(/[\s，。！？~～…,.!?]/g, '').length <= 8;
+    const combined = shortReply && previousText ? `${previousText}\n${latest}` : latest;
+    if (AUTO_SCENE_GUARD.test(combined) && !/(?:已经)?(?:到了|到啦|见到你了|看见你了|到家了|回到家了)/.test(latest)) {
+      return null;
+    }
+    const offlineCue = autoOfflineLastCue(combined, AUTO_OFFLINE_PATTERNS);
+    const onlineCue = autoOfflineLastCue(combined, AUTO_ONLINE_PATTERNS);
+    // 长段动作/对话描写本身也像线下场景，但只在已有同处一地线索时才切，避免误判长消息。
+    if (offlineCue && onlineCue) {
+      return offlineCue.index > onlineCue.index
+        ? { mode: 'offline', reason: '检测到见面啦' }
+        : { mode: 'online', reason: '检测到分开啦' };
+    }
+    if (offlineCue) return { mode: 'offline', reason: '检测到见面啦' };
+    if (onlineCue) return { mode: 'online', reason: '检测到分开啦' };
+    return null;
+  }
+
+  async function applyAutoOfflineDetect(chat, triggerMessage) {
+    if (!chat || chat.isSpectatorGroup) return null;
+    chat.settings = chat.settings || {};
+    if (chat.settings.enableAutoOfflineDetect === false) return null;
+    const history = Array.isArray(chat.history) ? chat.history : [];
+    const latestUser = triggerMessage?.role === 'user' && !triggerMessage.isHidden
+      ? triggerMessage
+      : [...history].reverse().find(message => message.role === 'user' && !message.isHidden);
+    if (!latestUser) return null;
+    const latestText = autoOfflineMessageText(latestUser);
+    const messageKey = `${latestUser.timestamp || ''}:${latestText.slice(0, 120)}`;
+    if (chat.settings.autoOfflineLastMessageKey === messageKey) return null;
+    const latestIndex = history.lastIndexOf(latestUser);
+    const previous = latestIndex > 0
+      ? [...history.slice(0, latestIndex)].reverse().find(message => message.role === 'assistant' && !message.isHidden)
+      : null;
+    const result = detectAutoOfflineScene(latestText, autoOfflineMessageText(previous));
+    if (!result) return null;
+    const nowOffline = result.mode === 'offline';
+    const wasOffline = chat.settings.isOfflineMode === true;
+    chat.settings.autoOfflineLastMessageKey = messageKey;
+    if (wasOffline === nowOffline) return null;
+    chat.settings.isOfflineMode = nowOffline;
+    if (nowOffline) {
+      if (!(Number(chat.settings.offlineMinLength) > 0)) chat.settings.offlineMinLength = 1500;
+      if (!(Number(chat.settings.offlineMaxLength) > 0)) chat.settings.offlineMaxLength = 2000;
+      chat.history.push({
+        role: 'system',
+        content: '[系统指令：场景已切换！你们现在已经见面、同处一地，进入线下模式。请按线下模式用动作、神态、心理与对白描写当面互动，不要再写成隔着手机发消息。]',
+        timestamp: Date.now(),
+        isHidden: true
+      });
+    } else {
+      chat.history.push({
+        role: 'system',
+        content: '[系统指令：模式已切换！你们已经分开，你现在回到了线上聊天模式。你的回复【必须】严格遵守线上模式的JSON数组格式，例如 [{"type": "text", "content": "你好"}]]',
+        timestamp: Date.now(),
+        isHidden: true
+      });
+    }
+    await db.chats.put(chat);
+    const toggle = document.getElementById('offline-mode-toggle');
+    if (toggle) toggle.checked = nowOffline;
+    const options = document.getElementById('offline-mode-options');
+    if (options) options.style.display = nowOffline ? 'block' : 'none';
+    updateOfflineQuickToggle(chat);
+    showToast(nowOffline
+      ? `${result.reason}，已自动切到线下模式（${chat.settings.offlineMinLength}–${chat.settings.offlineMaxLength}字）`
+      : `${result.reason}，已自动切回线上模式`);
+    return result;
+  }
+  window.AutoOfflineDetect = { detect: detectAutoOfflineScene, applyBeforeReply: applyAutoOfflineDetect };
+
   async function renderChatInterface(chatId, options = {}) {
     window.ChatFiles?.sync(state.chats[chatId]);
     const scrollPosition = options.preserveScroll ? captureChatScrollPosition(chatId) : null;
