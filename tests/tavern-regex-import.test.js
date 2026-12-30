@@ -113,6 +113,30 @@ test('纯文本状态兜底解析：截图同款成卡、普通聊天不误伤',
   assert.equal(parse('今天天气: 晴朗，我们去吃饭吧，地点: 家里'), null);
   assert.equal(parse('时间: 明天见'), null);
   assert.equal(parse('她说心情: 很好，然后聊了很久很久，中间隔了好多话好多话好多话好多话好多话好多话好多话好多话好多话，地点: 湖边，天气: 晴'), null);
+  // 其他卡格式：复合键（当前时间/内心想法）与 【键】值 写法也要能解析。
+  const compound = parse('当前时间: 夜里十点 当前地点: 书房 当前状态: 疲惫 内心想法: 想早点休息了');
+  assert.equal(compound.items.length, 4);
+  assert.equal(compound.items[0].key, '当前时间');
+  const bracket = parse('【时间】夜里十点 【地点】书房 【心情】平静 【好感度】80');
+  assert.equal(bracket.items.length, 4);
+  assert.equal(bracket.items[3].value, '80');
+  assert.equal(bracket.prefix, '');
+});
+
+test('通用直跑兜底：普通路径没产出 HTML 时现读直跑本角色酒馆规则', () => {
+  const rules = fs.readFileSync('modules/rendering-rules.js', 'utf8');
+  assert.ok(rules.includes('metadata.rrDirectTavern'));
+  assert.ok(rules.includes('bound.length ? bound : fresh'));
+  const messageElement = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  assert.ok(messageElement.includes('tryDirectTavernRules'));
+  // 导入字段别名与存放位置别名。
+  const { mapTavernRegexScripts, findTavernRegexScripts } = loadMapper();
+  const aliased = mapTavernRegexScripts([
+    { script_name: '状态', find_regex: '<status>(.*?)</status>', replace_string: '<div>$1</div>', placement: [2] }
+  ], 'chat_9');
+  assert.equal(aliased.length, 1);
+  assert.equal(aliased[0].name, '状态');
+  assert.equal(findTavernRegexScripts({ data: { extensions: { regex: [{ findRegex: 'x' }] } } }).length, 1);
 });
 
 test('旧消息纯文字状态串：重组 <STATUS> 后走卡正则出微博卡、不是粉色兜底', async () => {
@@ -390,9 +414,17 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   assert.ok(runtime.includes('function fitCardScope'));
   assert.ok(runtime.includes('kid.style.zoom'));
   assert.ok(runtime.includes('MutationObserver'));
+  // all7：zoom 后复量、没缩到位 transform scale 兜底，量宽含绝对定位与 scrollWidth，
+  // 进视口/延迟补量（插入时聊天页藏着量宽为 0 的卡不能一直缺右边）。
+  assert.ok(runtime.includes('measureCardSpan'));
+  assert.ok(runtime.includes('scope.scrollWidth'));
+  assert.ok(runtime.includes('scale(${extra})'));
+  assert.ok(runtime.includes('IntersectionObserver'));
+  assert.ok(runtime.includes('tavern-all7'));
   const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
   assert.ok(renderingCss.includes('.message-bubble:has(.rr-card-scope)'));
   assert.ok(renderingCss.includes('.content:has(.rr-card-scope)'));
+  assert.ok(renderingCss.includes('.message-wrapper:has(.rr-card-scope) { max-width: 100%; }'));
   const preview = fs.readFileSync('modules/rendering-rule-preview.js', 'utf8');
   assert.ok(preview.includes('sanitizeCardHtml(result.content)'));
   const workbench = fs.readFileSync('modules/rendering-rule-workbench.js', 'utf8');
@@ -461,5 +493,5 @@ test('正式聊天状态兜底照 lingsha 现读现跑：不吃规则缓存/暂�
   assert.ok(runtime.includes('!preview && !meta.rrStatusFallback'));
   assert.ok(runtime.includes('const needsIsolation = !meta.rrStatusFallback'));
   assert.ok(runtime.includes('if (meta.rrStatusFallback || !rules.some'));
-  assert.ok(runtime.includes('tavern-all6'));
+  assert.ok(runtime.includes('tavern-all7'));
 });

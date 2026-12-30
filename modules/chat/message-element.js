@@ -28,15 +28,19 @@
   // 纯文本状态栏兜底：卡的正则没匹配上（标签被 AI 漏发等）时，
   // 「关注: 128 粉丝: … 心声: …」这种键值串渲染成粉色状态卡。
   // 只在规则没产出 HTML 时用，不盖卡自带样式；至少 3 个状态键才成卡，普通聊天不误伤。
-  const STATUS_KEYS = ['关注', '粉丝', '好感度', '好感', '亲密度', '羁绊', '时间', '日期', '星期', '季节', '天气', '温度', '地点', '位置', '场景', '心声', '心情', '状态', '想法', '内心', '独白', '动作', '表情', '服装', '穿着', '身份', '称号', '关系', '阶段', '健康', '体力', '精力', '金钱', '余额', '人气', '热度', '等级', '经验', '任务', '目标', '剧情', '章节', '在场', '备注', '提示', '欲望', '饥饿', '疲劳', '昵称', '年龄', '职业', '身高', '体重', '血量', '蓝量', '金币', '积分', '声望', '魅力', '智力', '力量', '敏捷', '幸运', '心情值', '黑化值', '病娇值', '占有欲', '安全感', '信任度', '依赖度'];
-  const STATUS_LONG_KEYS = new Set(['心声', '想法', '内心', '独白', '备注', '提示', '动作', '剧情']);
+  // 复合键排前面：当前时间/内心想法 这类写法里基础键前面不是分隔符，
+  // 只认基础键会整段解析不到、其他卡的状态栏就进不了重组兜底。
+  const STATUS_KEYS = ['当前时间', '当前地点', '当前状态', '内心想法', '身体状态', '好感等级', '关系阶段', '服装穿着', '关注', '粉丝', '好感度', '好感', '亲密度', '羁绊', '时间', '日期', '星期', '季节', '天气', '温度', '地点', '位置', '场景', '心声', '心情', '状态', '想法', '内心', '独白', '动作', '表情', '服装', '穿着', '身份', '称号', '关系', '阶段', '健康', '体力', '精力', '金钱', '余额', '人气', '热度', '等级', '经验', '任务', '目标', '剧情', '章节', '在场', '备注', '提示', '欲望', '饥饿', '疲劳', '昵称', '年龄', '职业', '身高', '体重', '血量', '蓝量', '金币', '积分', '声望', '魅力', '智力', '力量', '敏捷', '幸运', '心情值', '黑化值', '病娇值', '占有欲', '安全感', '信任度', '依赖度'];
+  const STATUS_LONG_KEYS = new Set(['心声', '想法', '内心', '独白', '备注', '提示', '动作', '剧情', '内心想法']);
   function parsePlainStatus(text) {
     const source = String(text || '');
-    const keyPattern = new RegExp('(?:^|[\\s\\n【\\[|｜/\\-—·])(' + STATUS_KEYS.join('|') + ')\\s*[:：]\\s*', 'g');
+    // 两种写法都认：键: 值，以及 【键】值 / [键] 值（其他卡常用后者）。
+    const keyPattern = new RegExp('(?:^|[\\s\\n|｜/\\-—·])(?:【(' + STATUS_KEYS.join('|') + ')】|\\[(' + STATUS_KEYS.join('|') + ')\\]|(' + STATUS_KEYS.join('|') + ')\\s*[:：])\\s*', 'g');
     const hits = [];
     for (const match of source.matchAll(keyPattern)) {
-      const keyStart = match.index + match[0].indexOf(match[1]);
-      hits.push({ key: match[1], keyStart, valueStart: match.index + match[0].length });
+      const key = match[1] || match[2] || match[3];
+      const keyStart = match.index + match[0].indexOf(key);
+      hits.push({ key, keyStart, valueStart: match.index + match[0].length });
     }
     const distinct = new Set(hits.map(hit => hit.key));
     if (hits.length < 3 || distinct.size < 3) return null;
@@ -52,7 +56,7 @@
     });
     if (items.some(item => !item.value)) return null;
     if (items.some(item => !STATUS_LONG_KEYS.has(item.key) && item.value.length > 60)) return null;
-    return { prefix: source.slice(0, hits[0].keyStart).trim(), items };
+    return { prefix: source.slice(0, hits[0].keyStart).replace(/[【[]\s*$/, '').trim(), items };
   }
   function renderPlainStatusCard(text, rich) {
     const parsed = parsePlainStatus(text);
@@ -89,8 +93,15 @@
     // 卡的 find 匹配不到时先剥标签、按解析出的键值重组成规范 <STATUS> 再跑一遍。
     // 状态段常跟在正文末尾（世界书要求每条回复末尾输出）：只解析标签内的键值，
     // 标签外的正文作 prefix/suffix 保留，别让尾随文字污染最后一个字段（如心声）。
-    const tagged = /<STATUS>([\s\S]*?)<\/STATUS>/i.exec(raw);
-    const inner = tagged ? tagged[1] : raw.replace(/<\/?STATUS>/gi, '\n');
+    // 不只 <STATUS>：其他卡用 <status>/<状态栏>/<char_status> 等自定义标签包状态，
+    // 找第一个内里能解析出状态键值的标签段，同样重组规范块跑卡规则。
+    let tagged = /<STATUS>([\s\S]*?)<\/STATUS>/i.exec(raw);
+    if (!tagged) {
+      for (const candidate of raw.matchAll(/<([a-zA-Z_][\w-]*)>([\s\S]*?)<\/\1>/g)) {
+        if (parsePlainStatus(candidate[2])) { tagged = candidate; break; }
+      }
+    }
+    const inner = tagged ? tagged[tagged.length - 1] : raw.replace(/<\/?STATUS>/gi, '\n');
     const rebuilt = rebuildPlainStatusBlock(inner);
     if (!rebuilt) return null;
     const prefix = [tagged ? raw.slice(0, tagged.index).trim() : '', rebuilt.prefix]
@@ -107,6 +118,15 @@
       { ...(ruleMeta || {}), rrStatusFallback: true });
     if (!fallback?.isHtml || fallback.content === rebuilt.block) return null;
     return { prefix, suffix, html: fallback.content, excluded: fallback.excluded };
+  }
+
+  // 普通路径（缓存+Worker）没产出 HTML 时，现读直跑本角色酒馆规则再试一次：
+  // 其他卡的状态格式不一定是 <STATUS> 键值串，进不了重组兜底，只能靠这条
+  // 通用路。只接受产出 HTML 且内容变了的结果，普通消息不受影响。
+  async function tryDirectTavernRules(text, chatId, ruleMeta) {
+    const direct = await applyRenderingRulesDetailed(text, chatId,
+      { ...(ruleMeta || {}), rrDirectTavern: true });
+    return direct?.isHtml && direct.content !== text ? direct : null;
   }
 
   function renderMixedCardHtml(text) {
@@ -480,7 +500,11 @@
       // 以前直接净化会把标签剥掉只剩纯文字，状态栏正则永远匹配不到。
       const ruled = !isUser ? await applyRenderingRulesDetailed(rawContent, chat.id, ruleMeta) : null;
       if (ruled?.excluded) wrapper.hidden = true;
-      if (ruled?.isHtml && ruled.content !== rawContent) {
+      const directWhole = !isUser && !(ruled?.isHtml && ruled.content !== rawContent)
+        ? await tryDirectTavernRules(rawContent, chat.id, ruleMeta) : null;
+      if (directWhole) {
+        contentHtml = directWhole.content;
+      } else if (ruled?.isHtml && ruled.content !== rawContent) {
         contentHtml = ruled.content;
       } else if (ruled && ruled.content !== rawContent) {
         const richBase = value => typeof window.renderSafeRichText === 'function'
@@ -520,7 +544,12 @@
           ? await tryRebuiltStatusRules(combinedText, chat.id, ruleMeta) : null;
         if (rebuiltOfflineStatus?.excluded) wrapper.hidden = true;
 
-        if (renderedOfflineText.isHtml && !renderedOfflineText.inlineOnly && combinedText !== originalText) {
+        const directOffline = !isUser && !(renderedOfflineText.isHtml && combinedText !== originalText)
+          ? await tryDirectTavernRules(originalText, chat.id, ruleMeta) : null;
+        if (directOffline) {
+          contentHtml = directOffline.content;
+          bubble.classList.add('is-card-like');
+        } else if (renderedOfflineText.isHtml && !renderedOfflineText.inlineOnly && combinedText !== originalText) {
           contentHtml = combinedText;
           if (!renderedOfflineText.inlineOnly) bubble.classList.add('is-card-like');
         } else if (rebuiltOfflineStatus) {
@@ -1201,7 +1230,13 @@
       const renderedText = await applyRenderingRulesDetailed(processedContent, chat.id, ruleMeta);
       const processedByRule = renderedText.content;
       if (renderedText.excluded) wrapper.hidden = true;
-      if (renderedText.isHtml && processedByRule !== processedContent) {
+      // 普通路径没产出 HTML 时直跑本角色酒馆规则（其他卡格式通用兜底）。
+      const directTavern = !isUser && !(renderedText.isHtml && processedByRule !== processedContent)
+        ? await tryDirectTavernRules(processedContent, chat.id, ruleMeta) : null;
+      if (directTavern) {
+        contentHtml = directTavern.content;
+        bubble.classList.add('is-card-like');
+      } else if (renderedText.isHtml && processedByRule !== processedContent) {
         contentHtml = processedByRule;
         if (!renderedText.inlineOnly) bubble.classList.add('is-card-like');
       } else {

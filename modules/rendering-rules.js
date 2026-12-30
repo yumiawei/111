@@ -696,6 +696,30 @@
       return window.RenderingRuleRuntime.run(rawContent, fresh, chatId, metadata);
     }
 
+    // 通用直跑兜底（照 lingsha 现读现跑）：普通路径吃规则缓存 + Worker 队列，
+    // 规则一多（多个角色都导入了渲染器）Worker 超时会把无辜规则丢掉、缓存
+    // 也可能没跟上新导入的规则，结果只有走 STATUS 重组兜底的那张卡能匹配，
+    // 其他角色的状态格式（<status>/【状态栏】/自定义标签等）全落纯文字。
+    // 普通路径没产出 HTML 时，现读数据库、主线程直跑本角色绑定的酒馆规则
+    // （绑的聊天 ID 对不上且没记角色名时退到全部酒馆规则，find 本身够 specific；
+    // 调用方只接受产出 HTML 的结果，普通消息不会被误改）。暂停开关仍尊重。
+    if (metadata.rrDirectTavern && window.RenderingRuleRuntime && window.RenderingRuleEngine) {
+      if (window.areRenderingRulesPaused?.()) return { content: rawContent, isHtml: false };
+      const fresh = (await db.renderingRules.toArray())
+        .filter(r => r.isEnabled !== false && r.enabled !== false
+          && window.RenderingRuleEngine.isTavernRule(r));
+      const chat = typeof state !== 'undefined' ? state.chats?.[chatId] : null;
+      const chatName = window.RenderingRuleEngine.baseCharacterName(chat?.originalName || chat?.name || metadata.originalName || metadata.chatName);
+      const bound = fresh.filter(rule => {
+        const scope = (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).map(id => String(id));
+        if (scope.includes('global') || scope.includes(String(chatId))) return true;
+        const ruleName = window.RenderingRuleEngine.baseCharacterName(rule.sourceChatName || rule.scopeChatName);
+        return !!ruleName && !!chatName && ruleName === chatName;
+      });
+      return window.RenderingRuleRuntime.run(rawContent, bound.length ? bound : fresh,
+        chatId, { ...metadata, rrStatusFallback: true });
+    }
+
     if (!ruleCache.activeRules?.length && Date.now() - (ruleCache.emptyAt || 0) > 3000) {
       const cacheToPopulate = ruleCache;
       if (!cacheToPopulate.activeRulesPromise) {

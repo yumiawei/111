@@ -104,7 +104,12 @@
       cardData.data?.extensions?.regex_scripts,
       cardData.extensions?.regex_scripts,
       cardData.data?.regex_scripts,
-      cardData.regex_scripts
+      cardData.regex_scripts,
+      // 其他卡/工具的存放位置：regex 别名、tavern_helper 扩展里。
+      cardData.data?.extensions?.regex,
+      cardData.extensions?.regex,
+      cardData.data?.extensions?.tavern_helper?.regex_scripts,
+      cardData.extensions?.tavern_helper?.regex_scripts
     ];
     for (const list of candidates) {
       if (Array.isArray(list) && list.length > 0) return list;
@@ -116,6 +121,16 @@
     const seen = new Set();
     const rules = [];
     (Array.isArray(scripts) ? scripts : []).forEach((script, index) => {
+      // 字段别名都认：有些卡/工具写 find_regex/replace_string/script_name，
+      // 只认驼峰会把整卡正则静默丢掉，导入了也永远匹配不上。
+      if (script && typeof script === 'object') {
+        script = {
+          ...script,
+          findRegex: script.findRegex ?? script.find_regex ?? script.regex,
+          replaceString: script.replaceString ?? script.replace_string ?? script.template,
+          scriptName: script.scriptName ?? script.script_name ?? script.name
+        };
+      }
       if (!script || typeof script.findRegex !== 'string' || !script.findRegex) return;
       const sourceId = script.id ? String(script.id) : '';
       if (sourceId && seen.has(sourceId)) return;

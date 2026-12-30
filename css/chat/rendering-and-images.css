@@ -521,9 +521,12 @@
    右边被屏幕截掉）；超宽卡由 runtime 量宽后整卡等比缩小，不裁右边。 */
 #phone-screen .message-bubble.is-raw-html { max-width: 100%; min-width: 0; }
 #phone-screen .message-bubble.is-raw-html .content { max-width: 100%; min-width: 0; overflow: hidden; }
-#phone-screen .message-bubble:has(.rr-card-scope) { flex: 1 1 auto; min-width: 0; max-width: 100%; }
-#phone-screen .message-bubble .content:has(.rr-card-scope) { flex: 1 1 auto; min-width: 0; max-width: 100%; }
-.rr-card-scope { width: 100%; max-width: 100%; overflow: hidden; box-sizing: border-box; }
+#phone-screen .message-bubble:has(.rr-card-scope) { flex: 1 1 auto; min-width: 0; max-width: 100%; gap: 8px; }
+/* 带卡气泡内边距收窄到 0：普通气泡 8px 12px 会再吃掉卡的可用宽，右边缺一截。 */
+#phone-screen .message-bubble .content:has(.rr-card-scope) { flex: 1 1 auto; min-width: 0; max-width: 100%; padding: 0; }
+/* 卡消息放宽到整行（普通消息 max-width:90%），给卡多留右边空间。 */
+#phone-screen .message-wrapper:has(.rr-card-scope) { max-width: 100%; }
+.rr-card-scope { width: 100%; max-width: 100%; overflow: hidden; box-sizing: border-box; padding: 2px; }
 .rr-card-scope *, .rr-card-scope *::before, .rr-card-scope *::after { box-sizing: border-box; }
 .rr-card-scope img { max-width: 100%; }
 #phone-screen .chat-list-item:has(.rr-rich) { height: auto !important; align-items: flex-start; }

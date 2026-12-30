@@ -292,17 +292,14 @@
 
   // 卡模板常按固定宽度（如 360/380px）或 width:100%+padding 设计，进了气泡
   // （还要给头像留位）就比可用宽还宽；作用域容器 overflow:hidden 只会把右边
-  // 裁掉，卡显示不全。量出卡的实际内容宽，超宽就整卡等比缩小（zoom 在
-  // Chromium/WebView 里连布局一起缩，展开/点击不受影响），完整显示不截边。
-  function fitCardScope(scope) {
-    if (!scope || !scope.isConnected) return;
-    const avail = scope.clientWidth;
-    if (!avail) return;
-    const kids = [...scope.children].filter(el => el.tagName !== 'STYLE');
-    if (!kids.length) return;
-    for (const kid of kids) kid.style.zoom = '';
+  // 裁掉，卡显示不全。量出卡的实际内容宽，超宽就整卡等比缩小，完整显示不截边。
+  // all6 只靠 zoom 且量宽跳过绝对定位，用户实机右边仍缺一截：可能是 Via 里
+  // zoom 没生效、也可能是右边框/角标是绝对定位没量进去。现在量宽把绝对定位
+  // 一并算（超大背景层除外）、留内边距给边框阴影，zoom 后立刻复量，没缩到位
+  // 就再叠 transform scale 兜底（负 margin 补回占高，免得下面留一大块空白）。
+  function measureCardSpan(scope, useScrollWidth = true) {
     const scopeRect = scope.getBoundingClientRect();
-    let need = 0;
+    let left = 0, right = 0;
     const descendants = scope.querySelectorAll('*');
     const limit = Math.min(descendants.length, 3000);
     for (let i = 0; i < limit; i++) {
@@ -310,17 +307,55 @@
       if (el.tagName === 'STYLE') continue;
       const rect = el.getBoundingClientRect();
       if (!rect.width) continue;
-      // 绝对定位的装饰（贴纸/角标）探出卡外是设计，不拿它把整卡缩小。
-      const position = getComputedStyle(el).position;
-      if (position === 'absolute' || position === 'fixed') continue;
-      need = Math.max(need, rect.right - scopeRect.left);
+      // 比气泡宽一倍半以上的多半是背景层/全屏装饰，拿它量会把卡缩没。
+      if (rect.width > scope.clientWidth * 1.5) continue;
+      left = Math.min(left, rect.left - scopeRect.left);
+      right = Math.max(right, rect.right - scopeRect.left);
     }
-    if (need > avail + 1) {
-      const ratio = Math.max(0.3, avail / need);
-      for (const kid of kids) kid.style.zoom = String(ratio);
-      scope.dataset.rrFit = ratio.toFixed(3);
+    // scrollWidth 能量到被 overflow 裁掉的溢出部分，和 rect 取大者。
+    // zoom 后 scrollWidth 可能仍报缩小前的值，复量时不能用它，会二次缩小。
+    if (useScrollWidth) right = Math.max(right, scope.scrollWidth);
+    return { left, right, span: right - left };
+  }
+  function fitCardScope(scope) {
+    if (!scope || !scope.isConnected) return;
+    const avail = scope.clientWidth - 2; // 作用域左右各 2px 内边距给边框阴影
+    if (avail <= 0) return;
+    const kids = [...scope.children].filter(el => el.tagName !== 'STYLE');
+    if (!kids.length) return;
+    for (const kid of kids) {
+      kid.style.zoom = '';
+      if (kid.dataset.rrFitTransform) {
+        kid.style.transform = kid.dataset.rrOrigTransform || '';
+        kid.style.marginBottom = kid.dataset.rrOrigMarginBottom || '';
+        delete kid.dataset.rrFitTransform;
+      }
+    }
+    const { left, span } = measureCardSpan(scope);
+    if (span <= avail + 1 && left >= -1) { delete scope.dataset.rrFit; return; }
+    const ratio = Math.max(0.3, avail / span);
+    for (const kid of kids) kid.style.zoom = String(ratio);
+    // 复量：zoom 在 Via 里若被忽略，右边还是溢出，叠 transform scale 兜底。
+    const after = measureCardSpan(scope, false);
+    if (after.span > avail + 1) {
+      const extra = Math.max(0.3, avail / after.span);
+      for (const kid of kids) {
+        if (kid.dataset.rrOrigTransform === undefined) {
+          kid.dataset.rrOrigTransform = kid.style.transform || '';
+          kid.dataset.rrOrigMarginBottom = kid.style.marginBottom || '';
+        }
+        const shift = after.left < 0 ? -after.left * extra : 0;
+        kid.style.transformOrigin = 'top left';
+        kid.style.transform = `translateX(${shift}px) scale(${extra})`
+          + (kid.dataset.rrOrigTransform ? ' ' + kid.dataset.rrOrigTransform : '');
+        const height = kid.getBoundingClientRect().height;
+        const origMb = parseFloat(getComputedStyle(kid).marginBottom) || 0;
+        kid.style.marginBottom = `${origMb - height * (1 - extra)}px`;
+        kid.dataset.rrFitTransform = '1';
+      }
+      scope.dataset.rrFit = (ratio * extra).toFixed(3) + 't';
     } else {
-      delete scope.dataset.rrFit;
+      scope.dataset.rrFit = ratio.toFixed(3);
     }
   }
   const pendingFitScopes = new Set();
@@ -347,9 +382,28 @@
     };
     const startFitObserver = () => {
       scheduleFitCardScopes();
+      // 卡插入时聊天页可能还藏着（量宽为 0 直接跳过）或字体/图片没到位，
+      // 之后没人再量、右边就一直缺。进视口时和插入后延迟各补量一次。
+      const seen = typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(entries => {
+            const scopes = entries.filter(e => e.isIntersecting).map(e => e.target);
+            if (scopes.length) scheduleFitCardScopes(scopes);
+          })
+        : null;
+      const watch = scopes => {
+        for (const scope of scopes) {
+          seen?.observe(scope);
+          if (!scope.dataset.rrFitRetry) {
+            scope.dataset.rrFitRetry = '1';
+            setTimeout(() => scheduleFitCardScopes([scope]), 350);
+            setTimeout(() => scheduleFitCardScopes([scope]), 1200);
+          }
+        }
+      };
+      watch([...document.querySelectorAll('.rr-card-scope')]);
       new MutationObserver(mutations => {
         const scopes = mutations.flatMap(mutation => [...mutation.addedNodes].flatMap(collectScopes));
-        if (scopes.length) scheduleFitCardScopes(scopes);
+        if (scopes.length) { watch(scopes); scheduleFitCardScopes(scopes); }
       }).observe(document.body, { childList: true, subtree: true });
     };
     if (document.body) startFitObserver();
@@ -367,7 +421,7 @@
   }
 
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all6';
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all7';
   if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick 已被净化剥掉；点赞/评论/转发计数用委托安全等价：点一下数字 +1，再点 -1。
   if (typeof document !== 'undefined' && !window.__rrCounterBound) {
