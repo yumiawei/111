@@ -222,7 +222,9 @@
       'service-center': '服务中心',
       'desktop-pet': '桌宠',
       'script': '剧本',
-      'widget-market': '小组件商城'
+      'widget-market': '小组件商城',
+      'receipts': '购物小票',
+      'app-studio': '自制应用'
     };
 
 

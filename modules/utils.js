@@ -712,7 +712,10 @@ const DEFAULT_APP_ICONS = {
     'api-call-inspector': KITTY_ICON_STICKERS[4],
     'service-center': KITTY_ICON_STICKERS[5],
     'desktop-pet': "data:image/svg+xml,%3Csvg xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox%3D'0 0 60 60'%3E%3Cstyle%3E%3Aroot%7B--tile%3A%23755045%3B--glyph%3A%23fff%7D%40media(prefers-color-scheme%3Alight)%7B%3Aroot%7B--tile%3A%23fff%3B--glyph%3A%23755045%7D%7D%3C%2Fstyle%3E%3Crect width%3D'60' height%3D'60' rx%3D'13' fill%3D'var(--tile)'%2F%3E%3Cg fill%3D'none' stroke%3D'var(--glyph)' stroke-width%3D'2.5' stroke-linecap%3D'round' stroke-linejoin%3D'round'%3E%3Cpath d%3D'M16 29V18q0-3 2.5-1.5l8 5.5a20 20 0 0 1 7 0l8-5.5Q44 15 44 18v11a11 11 0 0 1 2 6c0 7-7 11-16 11s-16-4-16-11a11 11 0 0 1 2-6Z'%2F%3E%3C%2Fg%3E%3Cg fill%3D'var(--glyph)'%3E%3Ccircle cx%3D'23' cy%3D'31' r%3D'1.65'%2F%3E%3Ccircle cx%3D'37' cy%3D'31' r%3D'1.65'%2F%3E%3Cpath d%3D'M27 35h6l-3 3Z'%2F%3E%3C%2Fg%3E%3Cpath d%3D'm13 35 6 1m-6 4 6-1m22-3 6-1m-6 4 6 1' fill%3D'none' stroke%3D'var(--glyph)' stroke-width%3D'1.7' stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E",
-    'script': KITTY_ICON_STICKERS[6]  };
+    'script': KITTY_ICON_STICKERS[6],
+    // 1.0.7 新功能：从贴纸清单最后往前取没用过的（前面她已逐个换过，避免重复）
+    'receipts': KITTY_ICON_STICKERS[39],
+    'app-studio': KITTY_ICON_STICKERS[40]  };
 
 
   const DEFAULT_CPHONE_ICONS = {
