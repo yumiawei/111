@@ -516,10 +516,15 @@
 }
 #phone-screen :is(.quoted-message,#reply-preview-bar,.cphone-item-info,.music-item-info):has(.rr-rich) { min-width: 0; max-height: none; height: auto; }
 #phone-screen .rr-rich img, .rrp-text img { max-width: 100%; height: auto; }
-/* 整页卡模板进气泡：容器封顶、图片不撑爆，卡自带尺寸规则仍可覆盖 */
+/* 整页卡模板进气泡：容器封顶、图片不撑爆，卡自带尺寸规则仍可覆盖。
+   带卡的气泡要能收缩（is-card-like 的 flex:initial 会按卡的固定宽撑开，
+   右边被屏幕截掉）；超宽卡由 runtime 量宽后整卡等比缩小，不裁右边。 */
 #phone-screen .message-bubble.is-raw-html { max-width: 100%; min-width: 0; }
 #phone-screen .message-bubble.is-raw-html .content { max-width: 100%; min-width: 0; overflow: hidden; }
-.rr-card-scope { max-width: 100%; overflow: hidden; }
+#phone-screen .message-bubble:has(.rr-card-scope) { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+#phone-screen .message-bubble .content:has(.rr-card-scope) { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+.rr-card-scope { width: 100%; max-width: 100%; overflow: hidden; box-sizing: border-box; }
+.rr-card-scope *, .rr-card-scope *::before, .rr-card-scope *::after { box-sizing: border-box; }
 .rr-card-scope img { max-width: 100%; }
 #phone-screen .chat-list-item:has(.rr-rich) { height: auto !important; align-items: flex-start; }
 #phone-screen .chat-list-item:has(.rr-rich) .info { min-width: 0; flex: 1; }

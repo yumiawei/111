@@ -384,6 +384,15 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   // 净化包装与预览路径守卫：作用域容器 + img 约束在，预览不再严格净化剥样式。
   assert.ok(runtime.includes('rr-card-scope'));
   assert.ok(runtime.includes('img{max-width:100%;height:auto}'));
+  // 超宽卡完整显示：作用域内 box-sizing + 量宽等比缩小，不靠 overflow 裁右边。
+  assert.ok(runtime.includes('*::before'));
+  assert.ok(runtime.includes('box-sizing:border-box'));
+  assert.ok(runtime.includes('function fitCardScope'));
+  assert.ok(runtime.includes('kid.style.zoom'));
+  assert.ok(runtime.includes('MutationObserver'));
+  const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
+  assert.ok(renderingCss.includes('.message-bubble:has(.rr-card-scope)'));
+  assert.ok(renderingCss.includes('.content:has(.rr-card-scope)'));
   const preview = fs.readFileSync('modules/rendering-rule-preview.js', 'utf8');
   assert.ok(preview.includes('sanitizeCardHtml(result.content)'));
   const workbench = fs.readFileSync('modules/rendering-rule-workbench.js', 'utf8');
@@ -452,5 +461,5 @@ test('正式聊天状态兜底照 lingsha 现读现跑：不吃规则缓存/暂�
   assert.ok(runtime.includes('!preview && !meta.rrStatusFallback'));
   assert.ok(runtime.includes('const needsIsolation = !meta.rrStatusFallback'));
   assert.ok(runtime.includes('if (meta.rrStatusFallback || !rules.some'));
-  assert.ok(runtime.includes('tavern-all5'));
+  assert.ok(runtime.includes('tavern-all6'));
 });

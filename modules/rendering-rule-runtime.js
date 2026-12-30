@@ -190,8 +190,10 @@
     }
     // 包一层本卡作用域：卡样式只管自己；约束样式放最前，卡自带 img 尺寸规则后写覆盖。
     // 没写尺寸的外部图片不再按原图撑爆气泡，整页卡宽度收进气泡。
-    return `<div class="rr-card-scope ${scopeClass}" style="max-width:100%;overflow:hidden;position:relative">`
-      + `<style>.${scopeClass}{max-width:100%}.${scopeClass} img{max-width:100%;height:auto}</style>`
+    return `<div class="rr-card-scope ${scopeClass}" style="width:100%;max-width:100%;overflow:hidden;position:relative;box-sizing:border-box">`
+      + `<style>.${scopeClass}{width:100%;max-width:100%;box-sizing:border-box}`
+      + `.${scopeClass} *, .${scopeClass} *::before, .${scopeClass} *::after{box-sizing:border-box}`
+      + `.${scopeClass} img{max-width:100%;height:auto}</style>`
       + template.innerHTML + '</div>';
   }
 
@@ -288,8 +290,84 @@
     return pending;
   }
 
+  // 卡模板常按固定宽度（如 360/380px）或 width:100%+padding 设计，进了气泡
+  // （还要给头像留位）就比可用宽还宽；作用域容器 overflow:hidden 只会把右边
+  // 裁掉，卡显示不全。量出卡的实际内容宽，超宽就整卡等比缩小（zoom 在
+  // Chromium/WebView 里连布局一起缩，展开/点击不受影响），完整显示不截边。
+  function fitCardScope(scope) {
+    if (!scope || !scope.isConnected) return;
+    const avail = scope.clientWidth;
+    if (!avail) return;
+    const kids = [...scope.children].filter(el => el.tagName !== 'STYLE');
+    if (!kids.length) return;
+    for (const kid of kids) kid.style.zoom = '';
+    const scopeRect = scope.getBoundingClientRect();
+    let need = 0;
+    const descendants = scope.querySelectorAll('*');
+    const limit = Math.min(descendants.length, 3000);
+    for (let i = 0; i < limit; i++) {
+      const el = descendants[i];
+      if (el.tagName === 'STYLE') continue;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width) continue;
+      // 绝对定位的装饰（贴纸/角标）探出卡外是设计，不拿它把整卡缩小。
+      const position = getComputedStyle(el).position;
+      if (position === 'absolute' || position === 'fixed') continue;
+      need = Math.max(need, rect.right - scopeRect.left);
+    }
+    if (need > avail + 1) {
+      const ratio = Math.max(0.3, avail / need);
+      for (const kid of kids) kid.style.zoom = String(ratio);
+      scope.dataset.rrFit = ratio.toFixed(3);
+    } else {
+      delete scope.dataset.rrFit;
+    }
+  }
+  const pendingFitScopes = new Set();
+  let fitScheduled = false;
+  function scheduleFitCardScopes(scopes) {
+    if (scopes) for (const scope of scopes) pendingFitScopes.add(scope);
+    if (fitScheduled) return;
+    fitScheduled = true;
+    requestAnimationFrame(() => {
+      fitScheduled = false;
+      const list = pendingFitScopes.size
+        ? [...pendingFitScopes]
+        : [...document.querySelectorAll('.rr-card-scope')];
+      pendingFitScopes.clear();
+      for (const scope of list) fitCardScope(scope);
+    });
+  }
+  if (typeof document !== 'undefined' && !window.__rrFitBound) {
+    window.__rrFitBound = true;
+    const collectScopes = node => {
+      if (!node || node.nodeType !== 1) return [];
+      const found = node.classList?.contains('rr-card-scope') ? [node] : [];
+      return found.concat([...node.querySelectorAll?.('.rr-card-scope') || []]);
+    };
+    const startFitObserver = () => {
+      scheduleFitCardScopes();
+      new MutationObserver(mutations => {
+        const scopes = mutations.flatMap(mutation => [...mutation.addedNodes].flatMap(collectScopes));
+        if (scopes.length) scheduleFitCardScopes(scopes);
+      }).observe(document.body, { childList: true, subtree: true });
+    };
+    if (document.body) startFitObserver();
+    else document.addEventListener('DOMContentLoaded', startFitObserver, { once: true });
+    // 图片后加载、展开动画结束都会改变卡宽，重新量一次。
+    document.addEventListener('load', event => {
+      const scope = event.target.closest?.('.rr-card-scope');
+      if (scope) scheduleFitCardScopes([scope]);
+    }, true);
+    document.addEventListener('click', event => {
+      const scope = event.target.closest?.('.rr-card-scope');
+      if (scope) setTimeout(() => scheduleFitCardScopes([scope]), 380);
+    });
+    window.addEventListener('resize', () => scheduleFitCardScopes());
+  }
+
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all5';
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all6';
   if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick 已被净化剥掉；点赞/评论/转发计数用委托安全等价：点一下数字 +1，再点 -1。
   if (typeof document !== 'undefined' && !window.__rrCounterBound) {
@@ -324,7 +402,7 @@
     });
   }
 
-  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, clear() { results.clear(); resultBytes = 0; reported.clear(); } };
+  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fitCardScope, scheduleFitCardScopes, clear() { results.clear(); resultBytes = 0; reported.clear(); } };
   window.applyRenderingRulesForStage = async (content, chatId, meta = {}, stage = 'copy') => {
     const rules = await db.renderingRules.toArray();
     return run(content, rules, chatId, meta, stage);
