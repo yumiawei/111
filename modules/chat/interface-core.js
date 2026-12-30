@@ -368,6 +368,21 @@
   }
   window.buildOnlineFormatReminder = buildOnlineFormatReminder;
 
+  // 线下每轮末尾格式自检：线下格式铁律埋在长系统提示前面，后面又叠生图/
+  // 角色图等提示时，模型会只回一个生图对象、整段长文全丢（截图里线下
+  // 只出图不出字）。组装请求时在消息最末尾再钉一遍：长文是主体，
+  // 图片只能是长文之后的附加，绝不能用图片代替正文。
+  function buildOfflineFormatReminder(chat) {
+    const settings = chat?.settings || {};
+    const minLength = Number(settings.offlineMinLength) > 0 ? Number(settings.offlineMinLength) : 1500;
+    const maxLength = Number(settings.offlineMaxLength) > 0 ? Number(settings.offlineMaxLength) : 2000;
+    const subject = chat?.isGroup
+      ? '每个发言角色都必须先给出自己的 offline_text 长篇叙事（带 name）'
+      : '第一个元素必须是 offline_text 长篇叙事正文';
+    return `[系统指令·本轮线下格式自检（最高优先级，输出前逐项核对）：当前是线下模式，${subject}，正文 ${minLength}–${maxLength} 字，包含场景、动作、神态、心理与对白。图片（naiimag/googleimag/openaiimag/modelscopeimag/ai_image 等）只能作为长文之后的附加元素，【绝对禁止】只返回图片、【绝对禁止】用图片 prompt/图片说明代替正文；就算要生图，也必须先把完整长文写完再附图。输出前检查：没有 offline_text 长文就不合格，先补齐长文再输出。不要在回复里提及这条自检。]`;
+  }
+  window.buildOfflineFormatReminder = buildOfflineFormatReminder;
+
   function autoOfflineMessageText(message) {
     if (!message) return '';
     const content = message.content;

@@ -309,9 +309,12 @@ ${linkedContents}
       if (typeof ThoughtChainManager !== 'undefined' && typeof ThoughtChainManager.ensureEndsWithUser === 'function') {
           messagesForApi = ThoughtChainManager.ensureEndsWithUser(messagesForApi);
       }
-      // 推进同样是线上生成时，末尾钉格式自检（HTML/引用等），不存历史。
+      // 推进同样在末尾钉格式自检，不存历史：线上查 HTML/引用，
+      // 线下查长文主体，免得只回图片没有正文。
       if (!chat.settings.isOfflineMode && window.buildOnlineFormatReminder) {
         messagesForApi.push({ role: 'user', content: window.buildOnlineFormatReminder(systemPrompt) });
+      } else if (chat.settings.isOfflineMode && window.buildOfflineFormatReminder) {
+        messagesForApi.push({ role: 'user', content: window.buildOfflineFormatReminder(chat) });
       }
 
       let isGemini = isGeminiNativeUrl(proxyUrl);

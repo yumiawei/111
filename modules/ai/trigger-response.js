@@ -2471,10 +2471,13 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       if (typeof ThoughtChainManager !== 'undefined' && typeof ThoughtChainManager.ensureEndsWithUser === 'function') {
           messagesPayload = ThoughtChainManager.ensureEndsWithUser(messagesPayload);
       }
-      // 线上每轮在消息最末尾钉格式自检（HTML 个数/引用/状态栏/心声），
-      // 只进本次请求不存历史；线下不加，避免干扰长篇叙事。
+      // 每轮在消息最末尾钉格式自检，只进本次请求不存历史：
+      // 线上查 HTML 个数/引用/状态栏/心声；线下查长文主体，
+      // 免得模型只回生图对象、整段正文全丢。
       if (!chat.settings.isOfflineMode && window.buildOnlineFormatReminder) {
         messagesPayload.push({ role: 'user', content: window.buildOnlineFormatReminder(systemPrompt) });
+      } else if (chat.settings.isOfflineMode && window.buildOfflineFormatReminder) {
+        messagesPayload.push({ role: 'user', content: window.buildOfflineFormatReminder(chat) });
       }
 
       if (window.GenerationAdjustments && !options.candidateContent && !options.wechatProfile) {
