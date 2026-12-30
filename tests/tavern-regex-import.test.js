@@ -301,3 +301,54 @@ test('编辑器测当前规则：范围/来源/阶段/保护HTML 都不挡，纯
   const disabled = { ...rule, isEnabled: false };
   assert.equal(engine.run(tagged, [disabled], 'chat_linxiayi', { ...meta, rrTestCurrent: true }, 'display', true).trace[0].matched, 0);
 });
+
+test('正式聊天正文末尾带状态段：混合渲染不再抢先粉卡，重组出微博卡且保留正文', async () => {
+  // 复现：编辑器测试 1 处匹配，正式聊天还是粉卡。世界书要求状态段在回复末尾，
+  // 整条消息是「正文 + <STATUS>…</STATUS>」，走不到整条标签块分支；
+  // 而 <STATUS> 本身会被 hasCardHtml 当自定义标签命中混合渲染直接做粉卡，
+  // 卡规则（含放宽兜底）根本没机会跑。修复后带状态标签先重组跑卡规则。
+  const window = {};
+  const ctx = vm.createContext({ window, console, document: { createElement: () => ({}) } });
+  const source = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  const cardStart = source.indexOf('const CARD_BLOCK_TAGS');
+  const cardEnd = source.indexOf('// 纯文本状态栏兜底');
+  const start = source.indexOf('const STATUS_KEYS');
+  const end = source.indexOf('function renderMixedCardHtml');
+  vm.runInContext('const escapeHTML = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");\n'
+    + source.slice(cardStart, cardEnd) + source.slice(start, end), ctx);
+  const message = '她笑了笑，靠近过来。\n<STATUS>\n关注: 128\n粉丝: 5200万\n好感: 100\n'
+    + '时间: 2026-12-30 14:35\n天气: 冬日晴朗\n地点: 湖畔顶层大平层客厅\n心声: 想亲她。\n</STATUS>';
+  // 病灶确认：正文+状态段会被混合渲染抢先（旧顺序下 rebuilt 永远不跑）。
+  assert.equal(vm.runInContext(`hasCardHtml(${JSON.stringify(message)})`, ctx), true);
+  // 规则按存储形态：绑异名聊天、targets 没勾普通聊天，正常筛选匹配不到，
+  // 只能靠状态放宽兜底——编辑器测当前规则绕过筛选所以能匹配。
+  const rule = {
+    name: '微博状态栏', chatId: ['chat_jingmingyuan'], isEnabled: true,
+    sourceKind: 'tavern-card-regex', sourceChatName: '京明远',
+    regex: '<STATUS>\\s*关注:\\s*([^\\n]*?)\\s*粉丝:\\s*([^\\n]*?)\\s*好感:\\s*([^\\n]*?)\\s*时间:\\s*([^\\n]*?)\\s*天气:\\s*([^\\n]*?)\\s*地点:\\s*([^\\n]*?)\\s*心声:\\s*([\\s\\S]*?)\\s*</STATUS>',
+    template: '<div class="stb-wb-wrapper"><span>$1</span> 关注 <span>$2</span> 粉丝 专属好感 $3% $4 $5 发布于 $6 <div>$7</div></div>',
+    options: { stages: ['display'], roles: ['assistant'], allowStyleHtml: true,
+      targets: { origins: [], views: ['ephone.thoughts'], afterEdit: true } }
+  };
+  const meta = { role: 'assistant', depth: 0, rrView: 'ephone.chat', rrOrigin: 'ai',
+    chatName: '林夏宜（影后线）', originalName: '林夏宜（影后线）' };
+  assert.equal(engine.run(message, [rule], 'chat_linxiayi', meta, 'display').isHtml, false);
+  ctx.applyRenderingRulesDetailed = async (block, chatId, ruleMeta) =>
+    engine.run(block, [rule], chatId, { ...meta, ...(ruleMeta || {}) }, 'display');
+  const viaHelper = await vm.runInContext(
+    `tryRebuiltStatusRules(${JSON.stringify(message)}, 'chat_linxiayi', {})`, ctx);
+  assert.ok(viaHelper.html.includes('stb-wb-wrapper'), JSON.stringify(viaHelper));
+  assert.ok(viaHelper.html.includes('5200万'));
+  assert.ok(!viaHelper.html.includes('rr-status-card'));
+  assert.equal(viaHelper.prefix, '她笑了笑，靠近过来。');
+  assert.equal(viaHelper.suffix, '');
+  // 状态段后还有尾随文字：作 suffix 保留，不污染心声字段。
+  const tailed = await vm.runInContext(
+    `tryRebuiltStatusRules(${JSON.stringify(message + '\n（未完待续）')}, 'chat_linxiayi', {})`, ctx);
+  assert.equal(tailed.suffix, '（未完待续）');
+  assert.ok(tailed.html.includes('想亲她。'));
+  assert.ok(!tailed.html.includes('未完待续'));
+  // 源码顺序守卫：普通分支带状态标签必须先跑重组、混合渲染在后。
+  const branch = source.slice(source.indexOf('const rebuiltStatus = !isUser && (/<'));
+  assert.ok(branch.indexOf('tryRebuiltStatusRules') < branch.indexOf('renderMixedCardHtml(plainText)'));
+});

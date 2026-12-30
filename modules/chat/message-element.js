@@ -87,12 +87,18 @@
     const raw = String(text || '');
     // 带标签的新消息也要走这里：AI 常写全角冒号/小写标签/字段间多空格，
     // 卡的 find 匹配不到时先剥标签、按解析出的键值重组成规范 <STATUS> 再跑一遍。
-    const inner = raw.replace(/<\/?STATUS>/gi, '\n');
+    // 状态段常跟在正文末尾（世界书要求每条回复末尾输出）：只解析标签内的键值，
+    // 标签外的正文作 prefix/suffix 保留，别让尾随文字污染最后一个字段（如心声）。
+    const tagged = /<STATUS>([\s\S]*?)<\/STATUS>/i.exec(raw);
+    const inner = tagged ? tagged[1] : raw.replace(/<\/?STATUS>/gi, '\n');
     const rebuilt = rebuildPlainStatusBlock(inner);
     if (!rebuilt) return null;
+    const prefix = [tagged ? raw.slice(0, tagged.index).trim() : '', rebuilt.prefix]
+      .filter(Boolean).join('\n');
+    const suffix = tagged ? raw.slice(tagged.index + tagged[0].length).trim() : '';
     const ruled = await applyRenderingRulesDetailed(rebuilt.block, chatId, ruleMeta);
     if (ruled?.isHtml && ruled.content !== rebuilt.block) {
-      return { prefix: rebuilt.prefix, html: ruled.content, excluded: ruled.excluded };
+      return { prefix, suffix, html: ruled.content, excluded: ruled.excluded };
     }
     // 正常筛选没命中（规则绑别的聊天/角色、targets 没勾普通聊天、来源缺标记等）时，
     // 粉色兜底前再放宽试一遍所有启用的酒馆导入规则：状态格式够 specific，
@@ -100,7 +106,7 @@
     const fallback = await applyRenderingRulesDetailed(rebuilt.block, chatId,
       { ...(ruleMeta || {}), rrStatusFallback: true });
     if (!fallback?.isHtml || fallback.content === rebuilt.block) return null;
-    return { prefix: rebuilt.prefix, html: fallback.content, excluded: fallback.excluded };
+    return { prefix, suffix, html: fallback.content, excluded: fallback.excluded };
   }
 
   function renderMixedCardHtml(text) {
@@ -484,6 +490,7 @@
           ? await tryRebuiltStatusRules(ruled.content, chat.id, ruleMeta) : null;
         contentHtml = rebuiltStatus
           ? (rebuiltStatus.prefix ? richBase(rebuiltStatus.prefix) : '') + rebuiltStatus.html
+            + (rebuiltStatus.suffix ? richBase(rebuiltStatus.suffix) : '')
           : renderPlainStatusCard(ruled.content, richBase) ?? richBase(ruled.content);
       } else {
         // 规则没产出（全角冒号/小写标签等匹配不到）时先重组规范块再跑一遍卡规则，
@@ -508,9 +515,22 @@
 
         const useContinuousLayout = chat && chat.settings && chat.settings.offlineContinuousLayout;
 
+        // 线下文本里带状态段时同样先重组跑卡规则，别只剩纯文字/粉卡。
+        const rebuiltOfflineStatus = !isUser && !(renderedOfflineText.isHtml && combinedText !== originalText)
+          && (/<\/?STATUS>/i.test(combinedText) || !hasCardHtml(combinedText))
+          ? await tryRebuiltStatusRules(combinedText, chat.id, ruleMeta) : null;
+        if (rebuiltOfflineStatus?.excluded) wrapper.hidden = true;
+
         if (renderedOfflineText.isHtml && !renderedOfflineText.inlineOnly && combinedText !== originalText) {
           contentHtml = combinedText;
           if (!renderedOfflineText.inlineOnly) bubble.classList.add('is-card-like');
+        } else if (rebuiltOfflineStatus) {
+          const richBase = value => typeof window.renderSafeRichText === 'function'
+            ? window.renderSafeRichText(value) : parseMarkdown(value).replace(/\n/g, '<br>');
+          contentHtml = (rebuiltOfflineStatus.prefix ? richBase(rebuiltOfflineStatus.prefix) : '')
+            + rebuiltOfflineStatus.html
+            + (rebuiltOfflineStatus.suffix ? richBase(rebuiltOfflineStatus.suffix) : '');
+          bubble.classList.add('is-card-like');
         } else if (useContinuousLayout) {
           // 连续排版模式：整体渲染，对话部分只加样式不拆段
           const dialogueRegex = /(「.*?」|".*?")/gs;
@@ -1230,22 +1250,28 @@
             plainText = cleanedContent.replace(/[〖【][^〗】]*[〗】]/g, '');
           }
           
-          const mixedCard = !isUser && hasCardHtml(plainText) ? renderMixedCardHtml(plainText) : null;
-          if (mixedCard) bubble.classList.add('is-card-like');
           const richBase = value => typeof window.renderSafeRichText === 'function'
             ? window.renderSafeRichText(value)
             : parseMarkdown(value).replace(/\n/g, '<br>');
-          // 纯文字状态串先重组 <STATUS> 再跑卡规则（如微博卡），
-          // 规则没产出 HTML 时才用粉色纯文本状态兜底，不盖卡自带样式。
-          const rebuiltStatus = !isUser && !mixedCard
+          // 状态段跟在正文末尾时整条不是标签块、走不到上面的整条分支；
+          // 而 <STATUS>…</STATUS> 本身会被 hasCardHtml 当自定义标签命中混合渲染，
+          // 直接做成粉色兜底卡，卡规则（含放宽兜底）根本没机会跑——编辑器测试
+          // 能匹配、正式聊天却一直粉卡就是这个顺序问题。所以带状态标签、或
+          // 纯文字状态串时，先重组 <STATUS> 跑卡规则（如微博卡），没产出才混合渲染/粉卡。
+          const rebuiltStatus = !isUser && (/<\/?STATUS>/i.test(plainText) || !hasCardHtml(plainText))
             ? await tryRebuiltStatusRules(plainText, chat.id, ruleMeta) : null;
           if (rebuiltStatus?.excluded) wrapper.hidden = true;
+          const mixedCard = !isUser && !rebuiltStatus && hasCardHtml(plainText)
+            ? renderMixedCardHtml(plainText) : null;
+          if (mixedCard) bubble.classList.add('is-card-like');
           const statusCard = !isUser && !mixedCard && !rebuiltStatus
             ? renderPlainStatusCard(plainText, richBase) : null;
           if (rebuiltStatus || statusCard) bubble.classList.add('is-card-like');
+          const richPart = value => !value ? ''
+            : hasCardHtml(value) ? (renderMixedCardHtml(value) ?? richBase(value)) : richBase(value);
           contentHtml = mixedCard
             ?? (rebuiltStatus
-              ? (rebuiltStatus.prefix ? richBase(rebuiltStatus.prefix) : '') + rebuiltStatus.html
+              ? richPart(rebuiltStatus.prefix) + rebuiltStatus.html + richPart(rebuiltStatus.suffix)
               : null)
             ?? statusCard ?? richBase(plainText);
         }
