@@ -1,4 +1,6 @@
-// Portable works are declarative instructions. Never run imported JS, HTML, CSS, URLs or selectors.
+// Portable works are declarative instructions, or an HTML page that only ever
+// runs inside a sandboxed iframe (allow-scripts, never allow-same-origin),
+// so imported code cannot reach the parent page, keys, or chat data.
 ((W)=>{
   'use strict';
   const {data,uid,save,el,btn,input,select,field,pick,row,note,heading,notice,chat,chats,close,refresh,action,icon,section,emptyState}=W;
@@ -42,13 +44,14 @@
     return s;
   }
   function validate(source){
-    checkKeys(source,['format','name','description','target','permissions','prompt','blocks']);
+    checkKeys(source,['format','name','description','target','permissions','prompt','blocks','html']);
     if(source.format!==format||!clean(source.name,60))throw Error('需要填写应用名称并使用小手机作品格式。');
-    const d={format,name:clean(source.name,60),description:clean(source.description),target:clean(source.target,100),prompt:clean(source.prompt),permissions:[],blocks:[]};
+    const d={format,name:clean(source.name,60),description:clean(source.description),target:clean(source.target,100),prompt:clean(source.prompt),html:clean(source.html,200000),permissions:[],blocks:[]};
     if(d.target&&!Object.hasOwn(apps(),d.target))throw Error('本机没有对应的原应用或功能。');
     if(!Array.isArray(source.permissions)||source.permissions.some(k=>!Object.hasOwn(permissions,k)))throw Error('权限声明不正确。');
     d.permissions=[...new Set(source.permissions)];
-    if(!Array.isArray(source.blocks)||source.blocks.length>100)throw Error('请检查作品中的控件。');
+    if(source.blocks!=null&&(!Array.isArray(source.blocks)||source.blocks.length>100))throw Error('请检查作品中的控件。');
+    source.blocks=source.blocks||[];
     for(const b of source.blocks){
       checkKeys(b,['kind','key','label','value','op','to']);
       if(!Object.hasOwn(kinds,b.kind))throw Error('不支持这种控件。');
@@ -64,7 +67,7 @@
       d.blocks.push(block);
     }
     if(d.prompt&&!d.permissions.includes('send'))throw Error('聊天联动需要声明单聊发言权限。');
-    if(!d.blocks.length&&!d.prompt)throw Error('请添加控件或聊天联动。');
+    if(!d.blocks.length&&!d.prompt&&!d.html)throw Error('请添加控件、聊天联动或 HTML 页面。');
     return d;
   }
   const serialize=d=>JSON.stringify(validate(d),null,2);
@@ -91,6 +94,7 @@
   function describe(main,d){
     main.append(el('div','pw-work-head',monogram(d),el('div','',heading(d.name),note(d.target?'修改入口 · '+apps()[d.target]:'独立应用'))));
     if(d.description)main.append(el('div','pw-text',d.description));
+    if(d.html)main.append(note('🎀 HTML 小应用 · 在沙箱里运行，碰不到你的钥匙和聊天数据，也不能联网。'));
     main.append(section('将使用的权限','shield'),note(rights(d)));
     if(d.prompt)main.append(section('聊天提示词','link'),el('div','pw-text',d.prompt));
     for(const b of d.blocks)if(['ask','send'].includes(b.op))main.append(note(ops[b.op]+' · '+b.value));
@@ -128,16 +132,17 @@
       file.onchange=W.safe(async()=>{const f=file.files[0];if(!f)return;if(f.size>600000)throw Error('文件过大。');area.value=await f.text();});
       main.append(field('选择作品文件',file));
     }
-    main.append(el('div','pw-hint',icon('code'),note('JSON 是描述界面和操作的文字格式。这里使用小手机的作品指令，不执行外部网页或脚本。')),area,
+    main.append(el('div','pw-hint',icon('code'),note('JSON 是描述界面和操作的文字格式。带 html 字段的作品是 HTML 小应用，只在沙箱里运行，碰不到钥匙和聊天数据，也不能联网。')),area,
       btn('检查并预览',()=>install(parse(area.value),old,()=>codeEditor(parse(area.value),old,back)),'pw-primary'),
-      action('layout','切换到可视化编辑',()=>visual(parse(area.value),old),'pw-secondary'));
+      action('layout','切换到可视化编辑',()=>{const parsed=parse(area.value);if(parsed.html){notice('HTML 小应用请用代码编辑，可视化编辑会弄丢页面。');return;}visual(parsed,old);},'pw-secondary'));
     const help=el('details','',el('summary','','作品指令说明'),el('p','pw-text',manual()));
     main.append(help);
   }
   function manual(){
     return '请制作可导入 EPhone 的独立 JSON 对象，只返回 JSON。按此例的字段填写：\n'+JSON.stringify(sample())+
       '\n控件 kind 可用 '+JSON.stringify(kinds)+'。输入控件用 key 保存变量。display 的 value 或按钮的 value 用 {{变量名}} 引用保存值，{{role}} 表示所选角色名字，{{date}} 表示日期。变量用英文字母和数字。按钮 op 可用 '+JSON.stringify(ops)+
-      '，to 为写入变量名，send 不需要 to。ask 将 value 作为提示词，生成文字。prompt 是可选的单聊触发说明，未启用留空。permissions 按需填入权限名数组：'+JSON.stringify(permissions)+'。单聊回复或 send 需要 send。target 留空表示新应用，也可以填以下入口编号：'+JSON.stringify(W.homeApps())+'。不使用脚本或外部地址。';
+      '，to 为写入变量名，send 不需要 to。ask 将 value 作为提示词，生成文字。prompt 是可选的单聊触发说明，未启用留空。permissions 按需填入权限名数组：'+JSON.stringify(permissions)+'。单聊回复或 send 需要 send。target 留空表示新应用，也可以填以下入口编号：'+JSON.stringify(W.homeApps())+
+      '。也可以做漂亮的 HTML 小应用：加一个 html 字段，值是单文件 HTML（内嵌 CSS 和 JS、全中文、粉色圆润好看、手机宽度适配），此时 blocks 可留空数组。HTML 在沙箱 iframe 里运行，不能联网、不能读钥匙和聊天数据、不要引用外部地址或图片。HTML 里可用 window.ephone.ask(提示词) 返回 Promise 生成文字（走主 API、需用户选好已授权角色）、window.ephone.send(文字) 发到单聊（需 permissions 含 send）、window.ephone.role() 返回 Promise 得到所选角色名。';
   }
   function aiEditor(old=null){
     const main=page('ai','让 AI 制作',studio);
@@ -275,11 +280,47 @@
     if(!w.enabled&&!preview)return main.append(note('此作品已关闭。'));
     const vars=preview?{}:(data.privateData[w.id]||={});
     const role=select({'':'选择联动角色',...Object.fromEntries(chats().filter(c=>active(w,c.id)).map(c=>[c.id,c.name]))});
-    const usesAI=d.blocks.some(b=>['send','ask'].includes(b.op));
+    const usesAI=!!d.html||d.blocks.some(b=>['send','ask'].includes(b.op));
     if(preview)main.append(el('div','pw-hint',icon('eye'),note('试用不会保存数据、读取角色或发送消息。')));
     if(d.description)main.append(note(d.description));
     if(usesAI)main.append(field('单聊已授权的角色',role),note('在单聊设置 → 权限与恢复里开启。'));
     const display=el('div');main.append(display);
+    if(d.html){
+      const frame=document.createElement('iframe');
+      frame.className='pw-html-frame';
+      frame.setAttribute('sandbox','allow-scripts');
+      frame.title=d.name;
+      frame.style.cssText='width:100%;height:min(72vh,640px);border:2px solid #f7c8dc;border-radius:24px;background:linear-gradient(160deg,#fff5f9,#ffe4f0);box-shadow:0 8px 24px rgba(244,143,177,.25);display:block;';
+      const helper='<script>(function(){var seq=0,pending={};window.addEventListener("message",function(e){var m=e.data||{};if(m.type==="ephone-ask-result"&&pending[m.id]){var p=pending[m.id];delete pending[m.id];if(m.error)p.reject(new Error(m.error));else p.resolve(m.text||"");}});function call(type,payload){return new Promise(function(resolve,reject){var id="m"+(++seq);pending[id]={resolve:resolve,reject:reject};parent.postMessage(Object.assign({type:type,id:id},payload||{}),"*");setTimeout(function(){if(pending[id]){delete pending[id];reject(new Error("等太久啦，再试一次"));}},120000);});}window.ephone={ask:function(prompt){return call("ephone-ask",{prompt:String(prompt||"")});},send:function(text){return call("ephone-send",{text:String(text||"")});},role:function(){return call("ephone-role",{});}};})();<\/script>';
+      const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; frame-src \'none\'; form-action \'none\'; base-uri \'none\'">';
+      frame.srcdoc=csp+(d.html.includes('</body>')?d.html.replace('</body>',helper+'</body>'):d.html+helper);
+      let askBusy=false,lastSend=0;
+      const onMessage=async event=>{
+        if(event.source!==frame.contentWindow||!frame.isConnected)return;
+        const m=event.data||{};
+        const reply=(text,error)=>frame.contentWindow?.postMessage({type:'ephone-ask-result',id:m.id,text:text||'',error:error||''},'*');
+        try{
+          if(preview)throw Error('试用不访问角色，安装后就能用啦。');
+          const c=chat(role.value);
+          if(m.type==='ephone-role'){reply(c?.name||'');return;}
+          if(!c)throw Error('请先在上方选择已授权的角色。');
+          if(m.type==='ephone-ask'){
+            if(askBusy)throw Error('上一句还在生成，等一下下。');
+            askBusy=true;
+            try{reply(await generate(w,c,String(m.prompt||'').slice(0,4000),vars));}
+            finally{askBusy=false;}
+          }else if(m.type==='ephone-send'){
+            if(Date.now()-lastSend<1000)throw Error('发太快啦，等一下下。');
+            lastSend=Date.now();
+            await dispatch(w,c,String(m.text||'').slice(0,4000));
+            notice('已发送到单聊');reply('好啦');
+          }
+        }catch(error){reply('',error.message);}
+      };
+      window.addEventListener('message',onMessage);
+      display.append(frame,note('🎀 HTML 小应用在沙箱里运行，碰不到你的钥匙和聊天数据。'));
+      return;
+    }
     const redraw=()=>{
       display.replaceChildren();
       const outputs=[];
@@ -343,12 +384,12 @@
   function workItem(w){
     const d=w.def;
     const status=el('span','pw-state',w.enabled?'已开启':'已关闭，本机数据保留');
-    const meta=el('div','pw-meta',el('span','',d.target?'修改 · '+apps()[d.target]:'独立应用'),status);
+    const meta=el('div','pw-meta',el('span','',(d.html?'🎀 HTML 小应用':d.target?'修改 · '+apps()[d.target]:'独立应用')),status);
     const head=el('div','pw-work-head',monogram(d),el('div','',heading(d.name),meta));
     if(w.enabled)head.append(btn('打开',()=>run(w),'pw-open'));
     const controls=el('div','pw-tools',
       action('power',w.enabled?'关闭':'开启',async()=>{w.enabled=!w.enabled;await save();refresh();await studio();}),
-      action('edit','编辑',()=>visual(d,w)),action('magic','AI 修改',()=>aiEditor(w)),action('export','导出',()=>share(w)));
+      action('edit','编辑',()=>d.html?codeEditor(d,w):visual(d,w)),action('magic','AI 修改',()=>aiEditor(w)),action('export','导出',()=>share(w)));
     return el('article',w.enabled?'pw-work':'pw-work pw-off',head,controls);
   }
   async function studio(){
@@ -362,7 +403,7 @@
     for(const w of data.works)main.append(workItem(w));
   }
   function studioSettings(main,id){
-    const works=data.works.filter(w=>w.enabled&&(w.def.permissions.length||w.def.prompt||w.def.blocks.some(b=>b.op==='ask')));
+    const works=data.works.filter(w=>w.enabled&&(w.def.html||w.def.permissions.length||w.def.prompt||w.def.blocks.some(b=>b.op==='ask')));
     const old=W.grants(id).works||[];
     const box=pick(works.map(w=>[w.id,w.def.name+' · '+rights(w.def)]),old);
     if(works.length)main.append(heading('自制应用'),note('按角色开启联动。有聊天提示词的作品会在你发文字后按提示词处理，可能额外调用 AI。'),box);
