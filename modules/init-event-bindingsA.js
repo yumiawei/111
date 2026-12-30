@@ -4186,8 +4186,8 @@ window.initEventBindingsA = async function(state, db) {
       const offlineMaxInput = document.getElementById('offline-max-length-input');
       offlineModeToggle.checked = chat.settings.isOfflineMode || false;
       offlineModeOptions.style.display = offlineModeToggle.checked ? 'block' : 'none';
-      offlineMinInput.value = chat.settings.offlineMinLength || 100;
-      offlineMaxInput.value = chat.settings.offlineMaxLength || 300;
+      offlineMinInput.value = chat.settings.offlineMinLength || 1500;
+      offlineMaxInput.value = chat.settings.offlineMaxLength || 2000;
       const offlineContinuousToggle = document.getElementById('offline-continuous-layout-toggle');
       if (offlineContinuousToggle) offlineContinuousToggle.checked = chat.settings.offlineContinuousLayout || false;
       await renderOfflinePresetSelector(chat);
@@ -4855,8 +4855,8 @@ window.initEventBindingsA = async function(state, db) {
         // 保存群聊线下模式设置
         const newOfflineModeState = document.getElementById('offline-mode-toggle').checked;
         chat.settings.isOfflineMode = newOfflineModeState;
-        chat.settings.offlineMinLength = parseInt(document.getElementById('offline-min-length-input').value) || 100;
-        chat.settings.offlineMaxLength = parseInt(document.getElementById('offline-max-length-input').value) || 300;
+        chat.settings.offlineMinLength = parseInt(document.getElementById('offline-min-length-input').value) || 1500;
+        chat.settings.offlineMaxLength = parseInt(document.getElementById('offline-max-length-input').value) || 2000;
         chat.settings.offlinePresetId = document.getElementById('offline-preset-select').value || null;
         const offlineContinuousEl = document.getElementById('offline-continuous-layout-toggle');
         if (offlineContinuousEl) chat.settings.offlineContinuousLayout = offlineContinuousEl.checked;
@@ -4968,8 +4968,8 @@ window.initEventBindingsA = async function(state, db) {
         chat.settings.enableMultiReply = replyCountEnabled;
         if (replyCountDraft.settings) Object.assign(chat.settings, replyCountDraft.settings);
 
-        chat.settings.offlineMinLength = parseInt(document.getElementById('offline-min-length-input').value) || 100;
-        chat.settings.offlineMaxLength = parseInt(document.getElementById('offline-max-length-input').value) || 300;
+        chat.settings.offlineMinLength = parseInt(document.getElementById('offline-min-length-input').value) || 1500;
+        chat.settings.offlineMaxLength = parseInt(document.getElementById('offline-max-length-input').value) || 2000;
         chat.settings.offlinePresetId = document.getElementById('offline-preset-select').value || null;
         const offlineContinuousEl = document.getElementById('offline-continuous-layout-toggle');
         if (offlineContinuousEl) chat.settings.offlineContinuousLayout = offlineContinuousEl.checked;

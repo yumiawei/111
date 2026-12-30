@@ -977,8 +977,8 @@
       const offlineMaxInput = document.getElementById('offline-max-length-input');
       offlineModeToggle.checked = chat.settings.isOfflineMode || false;
       offlineModeOptions.style.display = offlineModeToggle.checked ? 'block' : 'none';
-      offlineMinInput.value = chat.settings.offlineMinLength || 100;
-      offlineMaxInput.value = chat.settings.offlineMaxLength || 300;
+      offlineMinInput.value = chat.settings.offlineMinLength || 1500;
+      offlineMaxInput.value = chat.settings.offlineMaxLength || 2000;
       const offlineContinuousToggle = document.getElementById('offline-continuous-layout-toggle');
       if (offlineContinuousToggle) offlineContinuousToggle.checked = chat.settings.offlineContinuousLayout || false;
       await renderOfflinePresetSelector(chat);

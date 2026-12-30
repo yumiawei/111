@@ -253,6 +253,68 @@
     }, 100);
   }
 
+  // 快速线上/线下切换：顶栏标题旁的小胶囊，点一下切换当前聊天模式并落库，
+  // 不用进聊天设置翻开关。字数/预设沿用该聊天已存的线下设置。
+  function updateOfflineQuickToggle(chat) {
+    const btn = document.getElementById('offline-quick-toggle-btn');
+    if (!btn) return;
+    const target = chat || state.chats[state.activeChatId];
+    if (!target || target.isSpectatorGroup) {
+      btn.style.display = 'none';
+      return;
+    }
+    btn.style.display = '';
+    const offline = target.settings?.isOfflineMode === true;
+    btn.textContent = offline ? '🎀 线下' : '💬 线上';
+    btn.classList.toggle('is-offline', offline);
+    btn.setAttribute('aria-pressed', String(offline));
+    btn.title = offline ? '当前线下模式，点一下切回线上' : '当前线上模式，点一下切到线下';
+  }
+  window.updateOfflineQuickToggle = updateOfflineQuickToggle;
+
+  let offlineQuickToggleBusy = false;
+  document.addEventListener('click', async (event) => {
+    const btn = event.target.closest?.('#offline-quick-toggle-btn');
+    if (!btn || offlineQuickToggleBusy) return;
+    const chat = state.chats[state.activeChatId];
+    if (!chat || chat.isSpectatorGroup) return;
+    offlineQuickToggleBusy = true;
+    try {
+      chat.settings = chat.settings || {};
+      const wasOffline = chat.settings.isOfflineMode === true;
+      const nowOffline = !wasOffline;
+      chat.settings.isOfflineMode = nowOffline;
+      if (nowOffline) {
+        if (!(Number(chat.settings.offlineMinLength) > 0)) chat.settings.offlineMinLength = 1500;
+        if (!(Number(chat.settings.offlineMaxLength) > 0)) chat.settings.offlineMaxLength = 2000;
+      }
+      if (wasOffline && !nowOffline) {
+        // 与聊天设置页保存时一致：切回线上注入格式指令，免得角色还按线下长篇回
+        chat.history.push({
+          role: 'system',
+          content: '[系统指令：模式已切换！你现在回到了线上聊天模式。你的回复【必须】严格遵守线上模式的JSON数组格式，例如 [{"type": "text", "content": "你好"}]]',
+          timestamp: Date.now(),
+          isHidden: true
+        });
+      }
+      await db.chats.put(chat);
+      // 设置页开关同步，避免之后打开设置看到旧状态
+      const toggle = document.getElementById('offline-mode-toggle');
+      if (toggle) toggle.checked = nowOffline;
+      const options = document.getElementById('offline-mode-options');
+      if (options) options.style.display = nowOffline ? 'block' : 'none';
+      updateOfflineQuickToggle(chat);
+      showToast(nowOffline
+        ? `已切到线下模式（${chat.settings.offlineMinLength}–${chat.settings.offlineMaxLength}字）`
+        : '已切回线上模式');
+    } catch (error) {
+      showToast('切换失败：' + error.message, 'error');
+      updateOfflineQuickToggle(chat);
+    } finally {
+      offlineQuickToggleBusy = false;
+    }
+  });
+
   async function renderChatInterface(chatId, options = {}) {
     window.ChatFiles?.sync(state.chats[chatId]);
     const scrollPosition = options.preserveScroll ? captureChatScrollPosition(chatId) : null;
@@ -304,6 +366,7 @@
     window.refreshAppearanceVariables?.(chat);
 
     document.getElementById('chat-header-title').textContent = chat.name;
+    updateOfflineQuickToggle(chat);
     const statusContainer = document.getElementById('chat-header-status');
     const statusTextEl = statusContainer.querySelector('.status-text');
 

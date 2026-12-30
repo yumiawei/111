@@ -1,4 +1,38 @@
 
+           .chat-header-title-row {
+               display: flex;
+               align-items: center;
+               justify-content: center;
+               gap: 6px;
+               max-width: 100%;
+               min-width: 0;
+           }
+
+           #offline-quick-toggle-btn {
+               flex-shrink: 0;
+               border: 1px solid var(--border-color, #e7eaf0);
+               border-radius: 999px;
+               background: var(--secondary-bg, #f6f7fa);
+               color: var(--text-secondary, #777);
+               font: inherit;
+               font-size: 11px;
+               line-height: 1;
+               padding: 4px 8px;
+               cursor: pointer;
+               -webkit-tap-highlight-color: transparent;
+           }
+
+           #offline-quick-toggle-btn.is-offline {
+               border-color: #ff9ec4;
+               background: #ffe4ef;
+               color: #d6336c;
+               font-weight: 600;
+           }
+
+           #offline-quick-toggle-btn:active {
+               transform: scale(0.95);
+           }
+
            .offline-continuous .offline-dialogue {
                font-weight: 500;
            }
