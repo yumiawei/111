@@ -4868,7 +4868,7 @@ window.initEventBindingsA = async function(state, db) {
         if (oldOfflineModeState === true && newOfflineModeState === false) {
           const switchInstruction = {
             role: 'system',
-            content: '[系统指令：模式已切换！你现在回到了线上聊天模式。你的回复【必须】严格遵守线上模式的JSON数组格式，例如 [{"type": "text", "content": "你好"}]]',
+            content: window.buildOnlineSwitchInstruction ? window.buildOnlineSwitchInstruction() : '[系统指令：模式已切换！你现在回到了线上聊天模式。只停止线下长篇叙事，改回线上聊天；回复【必须】继续严格遵守系统提示、人设、世界书和预设里原有的全部线上输出格式要求，包括要求给出的 HTML 数量与位置（例如要求 2 个 HTML 就仍须给 2 个）、状态栏、心声等，一个都不能因为切换模式而省略、减少或改掉。JSON 数组只是外层结构，示例 [{"type": "text", "content": "你好"}] 仅示意结构，不是完整格式，也不是只能发一条 text；原有格式要求该包含什么，仍须包含什么。]',
             timestamp: Date.now(),
             isHidden: true
           };
@@ -4919,7 +4919,7 @@ window.initEventBindingsA = async function(state, db) {
 
           const switchInstruction = {
             role: 'system',
-            content: '[系统指令：模式已切换！你现在回到了线上聊天模式。你的回复【必须】严格遵守线上模式的JSON数组格式，例如 [{"type": "text", "content": "你好"}]]',
+            content: window.buildOnlineSwitchInstruction ? window.buildOnlineSwitchInstruction() : '[系统指令：模式已切换！你现在回到了线上聊天模式。只停止线下长篇叙事，改回线上聊天；回复【必须】继续严格遵守系统提示、人设、世界书和预设里原有的全部线上输出格式要求，包括要求给出的 HTML 数量与位置（例如要求 2 个 HTML 就仍须给 2 个）、状态栏、心声等，一个都不能因为切换模式而省略、减少或改掉。JSON 数组只是外层结构，示例 [{"type": "text", "content": "你好"}] 仅示意结构，不是完整格式，也不是只能发一条 text；原有格式要求该包含什么，仍须包含什么。]',
             timestamp: Date.now(),
             isHidden: true
           };

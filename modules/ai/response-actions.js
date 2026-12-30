@@ -293,7 +293,8 @@ ${linkedContents}
       if (network) systemPrompt = await network.complete(systemPrompt, chat, { baseline: worldBookContent, renderEntry: renderMacroEntry });
       let messagesForApi = filteredHistory.filter(msg => !window.RemarkNames.getEvent(msg, chat)).map(msg => ({
         role: msg.role,
-        content: String(msg.content)
+        // 旧版切回线上指令换成保留原有格式（2 个 HTML 等）的新版说法再发给模型
+        content: window.normalizeOnlineSwitchInstruction ? window.normalizeOnlineSwitchInstruction(String(msg.content)) : String(msg.content)
       }));
 
       messagesForApi.push({

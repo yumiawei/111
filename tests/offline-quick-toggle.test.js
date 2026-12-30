@@ -50,6 +50,41 @@ test('线下切回线上注入格式指令，与设置页保存一致', () => {
   assert.match(src, /if \(wasOffline && !nowOffline\)/);
   assert.match(src, /你现在回到了线上聊天模式/);
   assert.match(src, /isHidden: true/);
+  assert.match(src, /content: buildOnlineSwitchInstruction\(\),/);
+  assert.match(src, /content: buildOnlineSwitchInstruction\(true\),/);
+});
+
+test('切回线上指令保留原有格式要求，不把示例当完整格式丢掉 2 个 HTML', () => {
+  const vm = require('node:vm');
+  const src = read('modules/chat/interface-core.js');
+  const start = src.indexOf('  function buildOnlineSwitchInstruction');
+  const end = src.indexOf('  function autoOfflineMessageText');
+  assert.ok(start >= 0 && end > start);
+  const sandbox = { window: {} };
+  vm.runInNewContext(src.slice(start, end), sandbox);
+  const build = sandbox.window.buildOnlineSwitchInstruction;
+  const normalize = sandbox.window.normalizeOnlineSwitchInstruction;
+  for (const instruction of [build(), build(true)]) {
+    assert.match(instruction, /回到了线上聊天模式/);
+    assert.match(instruction, /原有的全部线上输出格式要求/);
+    assert.match(instruction, /要求 2 个 HTML 就仍须给 2 个/);
+    assert.match(instruction, /一个都不能因为切换模式而省略/);
+    assert.match(instruction, /仅示意结构，不是完整格式，也不是只能发一条 text/);
+  }
+  assert.match(build(true), /你们已经分开/);
+  // 历史里旧版指令组装请求时换成新版，普通消息不动
+  const old = '[系统指令：模式已切换！你现在回到了线上聊天模式。你的回复【必须】严格遵守线上模式的JSON数组格式，例如 [{"type": "text", "content": "你好"}]]';
+  assert.match(normalize(old), /要求 2 个 HTML 就仍须给 2 个/);
+  assert.equal(normalize('普通消息'), '普通消息');
+  assert.equal(normalize(null), null);
+  // 设置页两个保存入口（群聊/单聊）都走同一条新指令，不再注入旧版
+  const save = read('src/js-bundles/event-bindings-a/chat-settings-and-members.jsfrag');
+  assert.equal((save.match(/buildOnlineSwitchInstruction\(\)/g) || []).length, 2);
+  assert.doesNotMatch(save, /严格遵守线上模式的JSON数组格式，例如/);
+  // 单聊/群聊/推进三条组装路径都规范化历史里的旧指令
+  assert.match(read('src/js-bundles/trigger-response/memory-and-social-context.jsfrag'), /normalizeOnlineSwitchInstruction\(msg\.content\)/);
+  assert.match(read('src/js-bundles/trigger-response/prompt-context.jsfrag'), /normalizeOnlineSwitchInstruction\(msg\.content\)/);
+  assert.match(read('modules/ai/response-actions.js'), /normalizeOnlineSwitchInstruction\(String\(msg\.content\)\)/);
 });
 
 test('设置页线下字数默认统一 1500-2000，不再漏旧默认', () => {

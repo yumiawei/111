@@ -291,10 +291,12 @@
         if (!(Number(chat.settings.offlineMaxLength) > 0)) chat.settings.offlineMaxLength = 2000;
       }
       if (wasOffline && !nowOffline) {
-        // 与聊天设置页保存时一致：切回线上注入格式指令，免得角色还按线下长篇回
+        // 与聊天设置页保存时一致：切回线上注入格式指令，免得角色还按线下长篇回。
+        // 指令必须明说保留原有线上格式要求（见 buildOnlineSwitchInstruction），
+        // 否则示例里只有一条 text，模型会把她原先要求的 2 个 HTML 等格式丢掉。
         chat.history.push({
           role: 'system',
-          content: '[系统指令：模式已切换！你现在回到了线上聊天模式。你的回复【必须】严格遵守线上模式的JSON数组格式，例如 [{"type": "text", "content": "你好"}]]',
+          content: buildOnlineSwitchInstruction(),
           timestamp: Date.now(),
           isHidden: true
         });
@@ -324,6 +326,24 @@
   // 每条新消息都重新识别（见面切线下、分开切线上、再见面再切回来，来回都认），
   // 不再有“只识别一次”的守卫；手动纠正只挡当前最新一条消息的重新生成，
   // 下一条新消息一来就恢复自动识别。
+  // 切回线上的注入指令：只改场景（停线下长篇、回线上聊天），不改格式。
+  // 旧版只给 [{"type":"text",...}] 一个示例又说“严格遵守”，模型常把示例
+  // 当成完整格式，于是把人设/世界书/预设里原先要求的 2 个 HTML、状态栏等
+  // 一并省略——手动切回线上时尤其明显（指令在历史末尾、离生成最近）。
+  // 所以这里明说：原有线上格式要求全部保留，示例仅示意 JSON 外层结构。
+  function buildOnlineSwitchInstruction(separated = false) {
+    return `[系统指令：模式已切换！${separated ? '你们已经分开，' : ''}你现在回到了线上聊天模式。只停止线下长篇叙事，改回线上聊天；回复【必须】继续严格遵守系统提示、人设、世界书和预设里原有的全部线上输出格式要求，包括要求给出的 HTML 数量与位置（例如要求 2 个 HTML 就仍须给 2 个）、状态栏、心声等，一个都不能因为切换模式而省略、减少或改掉。JSON 数组只是外层结构，示例 [{"type": "text", "content": "你好"}] 仅示意结构，不是完整格式，也不是只能发一条 text；原有格式要求该包含什么，仍须包含什么。]`;
+  }
+  // 历史里已经注入的旧版切回线上指令，组装请求时换成新版说法，
+  // 不动她存的历史记录，旧指令不再继续把 HTML 等格式要求盖掉。
+  function normalizeOnlineSwitchInstruction(content) {
+    if (typeof content !== 'string') return content;
+    if (!content.includes('模式已切换') || !content.includes('回到了线上聊天模式')) return content;
+    return buildOnlineSwitchInstruction(content.includes('已经分开'));
+  }
+  window.buildOnlineSwitchInstruction = buildOnlineSwitchInstruction;
+  window.normalizeOnlineSwitchInstruction = normalizeOnlineSwitchInstruction;
+
   function autoOfflineMessageText(message) {
     if (!message) return '';
     const content = message.content;
@@ -541,7 +561,7 @@
     } else {
       chat.history.push({
         role: 'system',
-        content: '[系统指令：模式已切换！你们已经分开，你现在回到了线上聊天模式。你的回复【必须】严格遵守线上模式的JSON数组格式，例如 [{"type": "text", "content": "你好"}]]',
+        content: buildOnlineSwitchInstruction(true),
         timestamp: Date.now(),
         isHidden: true
       });

@@ -332,6 +332,10 @@
 
         messagesPayload = filteredHistory.map(msg => {
             if (window.RemarkNames.getEvent(msg, chat)) return null;
+          // 旧版切回线上指令换成保留原有格式（2 个 HTML 等）的新版说法再发给模型
+          if (msg.isHidden && msg.role === 'system' && typeof msg.content === 'string' && msg.content.includes('回到了线上聊天模式')) {
+            return { role: 'user', content: window.normalizeOnlineSwitchInstruction ? window.normalizeOnlineSwitchInstruction(msg.content) : msg.content };
+          }
           // 处理系统消息（旁白和系统通知）
           if (msg.role === 'system' && !msg.isHidden) {
             if (msg.type === 'narration') {
