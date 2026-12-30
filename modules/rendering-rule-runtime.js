@@ -38,7 +38,7 @@
         stopWorker();
         resolve({ failed: current, message });
       };
-      const timer = setTimeout(() => fail('规则执行超时，已停止并保留该规则处理前的内容'), 1200);
+      const timer = setTimeout(() => fail('规则执行超时，已停止并保留该规则处理前的内容'), 3000); // Via 首开 Worker 加载慢，1.2 秒会误杀状态栏规则
       try {
         if (!worker) worker = createWorker();
         worker.onmessage = event => {
@@ -94,14 +94,30 @@
   function sanitizeCardHtml(content) {
     const template = document.createElement('template');
     template.innerHTML = content;
-    const allowed = new Set(['DIV', 'SPAN', 'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'MARK', 'SMALL', 'BLOCKQUOTE', 'ASIDE', 'DETAILS', 'SUMMARY', 'DL', 'DT', 'DD', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TH', 'TD', 'UL', 'OL', 'LI', 'PRE', 'CODE', 'A', 'IMG', 'HR', 'STYLE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'FIGURE', 'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BUTTON', 'LABEL', 'PROGRESS', 'METER']);
+    const allowed = new Set(['DIV', 'SPAN', 'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'MARK', 'SMALL', 'BLOCKQUOTE', 'ASIDE', 'DETAILS', 'SUMMARY', 'DL', 'DT', 'DD', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TH', 'TD', 'UL', 'OL', 'LI', 'PRE', 'CODE', 'A', 'IMG', 'HR', 'STYLE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'FIGURE', 'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BUTTON', 'LABEL', 'PROGRESS', 'METER', 'INPUT']);
+    // 状态卡常用 checkbox hack 展开（#toggle:checked ~ .main）：保留 checkbox/radio 与 label，
+    // 但每张卡 id 加唯一后缀，免得同屏多张卡 label 点到第一张；onclick 不执行，点赞/评论/转发
+    // 这类计数点击转成 data 标记，由下面的委托处理安全地 +1。
+    const uid = 'rr' + Math.random().toString(36).slice(2, 9);
+    const idMap = new Map();
+    for (const element of template.content.querySelectorAll('[id]')) {
+      const oldId = element.getAttribute('id');
+      if (oldId && !idMap.has(oldId)) idMap.set(oldId, oldId + '-' + uid);
+    }
     for (const element of [...template.content.querySelectorAll('*')]) {
+      if (element.tagName === 'INPUT' && !['checkbox', 'radio'].includes((element.getAttribute('type') || '').toLowerCase())) {
+        element.remove();
+        continue;
+      }
       if (!allowed.has(element.tagName)) {
-        if (['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'LINK', 'META', 'TITLE', 'BASE', 'INPUT', 'TEXTAREA', 'SELECT', 'VIDEO', 'AUDIO', 'SOURCE', 'CANVAS', 'SVG', 'MATH'].includes(element.tagName)) element.remove();
+        if (['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'LINK', 'META', 'TITLE', 'BASE', 'TEXTAREA', 'SELECT', 'VIDEO', 'AUDIO', 'SOURCE', 'CANVAS', 'SVG', 'MATH'].includes(element.tagName)) element.remove();
         else element.replaceWith(...element.childNodes);
         continue;
       }
       if (element.tagName === 'STYLE') {
+        for (const [oldId, newId] of idMap) {
+          element.textContent = element.textContent.replace(new RegExp('#' + oldId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'), '#' + newId);
+        }
         element.textContent = element.textContent
           .replace(/@import[^;]+;/gi, '')
           .replace(/expression\s*\([^)]*\)/gi, '')
@@ -115,14 +131,19 @@
       for (const attribute of [...element.attributes]) {
         const name = attribute.name.toLowerCase();
         const value = attribute.value;
+        if (name === 'onclick') { element.setAttribute('data-rr-counter', '1'); element.removeAttribute(name); continue; }
         if (name.startsWith('on') || name === 'srcdoc' || name === 'formaction' || name === 'xlink:href') { element.removeAttribute(name); continue; }
+        if (name === 'id' && idMap.has(value)) { element.setAttribute('id', idMap.get(value)); continue; }
+        if (name === 'for' && idMap.has(value)) { element.setAttribute('for', idMap.get(value)); continue; }
+        if (name === 'name' && element.tagName === 'INPUT') { element.setAttribute('name', value + '-' + uid); continue; }
+        if (name === 'disabled' && element.tagName === 'INPUT') { element.removeAttribute(name); continue; }
         if (name === 'style') {
           if (/expression|javascript:|[<>]/i.test(value)) element.removeAttribute(name);
           else element.setAttribute('style', value.replace(/position\s*:\s*fixed/gi, 'position:absolute'));
           continue;
         }
         if ((name === 'href' || name === 'src') && !/^(https?:\/\/|data:image\/|\/[^/]|#)/i.test(value.trim())) { element.removeAttribute(name); continue; }
-        if (!['class', 'id', 'title', 'open', 'alt', 'colspan', 'rowspan', 'href', 'src', 'style', 'type', 'value', 'max', 'min'].includes(name) && !name.startsWith('data-')) element.removeAttribute(name);
+        if (!['class', 'id', 'title', 'open', 'alt', 'colspan', 'rowspan', 'href', 'src', 'style', 'type', 'value', 'max', 'min', 'for', 'name', 'checked'].includes(name) && !name.startsWith('data-')) element.removeAttribute(name);
       }
       if (element.tagName === 'A') element.setAttribute('rel', 'noopener noreferrer');
       if (element.tagName === 'BUTTON') element.setAttribute('type', 'button');
@@ -136,7 +157,7 @@
     if (!preview) rules = rules.filter(rule => !engine.applicable(rule, chatId, meta, stage));
     if (!rules.length) return { content: input, isHtml: false, inlineOnly: false, trace: [], warnings: [], excluded: false };
     // 用内容所属聊天的快照，不读取当前打开的另一个角色；快照同时进入缓存键和 Worker。
-    const usesAppearanceVariables = rules.some(rule => [rule.template ?? rule.replaceString, rule.options?.elseTemplate, rule.options?.candidates, rule.options?.suffix].some(source => typeof source === 'string' && /\{\{\s*(?:char_name|char_remark|user_name|user_nickname|char_avatar|user_avatar)\s*\}\}/.test(source)));
+    const usesAppearanceVariables = rules.some(rule => [rule.template ?? rule.replaceString, rule.options?.elseTemplate, rule.options?.candidates, rule.options?.suffix, rule.regex ?? rule.findRegex].some(source => typeof source === 'string' && /\{\{\s*(?:char|user|char_name|char_remark|user_name|user_nickname|char_avatar|user_avatar)\s*\}\}/.test(source)));
     if (usesAppearanceVariables && typeof window.getAppearanceVariables === 'function') {
       const chat = typeof state !== 'undefined' ? state.chats?.[meta.rrChatId || chatId] : null;
       meta = { ...meta, appearanceVariables: window.getAppearanceVariables(chat || null) };
@@ -196,6 +217,27 @@
     const pending = queue.then(execute, execute);
     queue = pending.then(() => {}, () => {});
     return pending;
+  }
+
+  // 卡内 onclick 已被净化剥掉；点赞/评论/转发计数用委托安全等价：点一下数字 +1，再点 -1。
+  if (typeof document !== 'undefined' && !window.__rrCounterBound) {
+    window.__rrCounterBound = true;
+    document.addEventListener('click', event => {
+      const target = event.target.closest?.('[data-rr-counter]');
+      if (!target) return;
+      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const match = /\d[\d,]*/.exec(node.textContent);
+        if (!match) continue;
+        const current = Number(match[0].replace(/,/g, ''));
+        const next = target.dataset.rrCounted ? current - 1 : current + 1;
+        node.textContent = node.textContent.slice(0, match.index) + next + node.textContent.slice(match.index + match[0].length);
+        if (target.dataset.rrCounted) delete target.dataset.rrCounted; else target.dataset.rrCounted = '1';
+        target.classList.toggle('rr-counted', !!target.dataset.rrCounted);
+        break;
+      }
+    });
   }
 
   window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, clear() { results.clear(); resultBytes = 0; reported.clear(); } };

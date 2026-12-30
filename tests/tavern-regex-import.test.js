@@ -76,3 +76,41 @@ test('酒馆正则内联标志 (?s)/(?i:)/(?P< 不再编译失败', () => {
   assert.equal(second.isHtml, true);
   assert.ok(second.content.includes('<div>ok</div>'));
 });
+
+test('酒馆语义：{{match}}/$0/trimStrings/{{char}}/substituteRegex/非法标志', () => {
+  const base = { chatId: ['chat_1'], isEnabled: true, options: { stages: ['display'], roles: ['assistant'], allowStyleHtml: true } };
+  const matchRule = { ...base, name: 'm', regex: '<STATUS>([\\s\\S]*?)</STATUS>', template: '<div>{{match}}|$0|$1</div>', trimStrings: ['<STATUS>', '</STATUS>'] };
+  const r1 = engine.run('<STATUS>关注: 128</STATUS>', [matchRule], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(r1.isHtml, true);
+  assert.ok(r1.content.includes('<div>关注: 128|关注: 128|关注: 128</div>'), r1.content);
+
+  const macroRule = { ...base, name: 'macro', regex: '{{char}}说:([\\s\\S]*)', template: '<div>{{char}}/$1</div>', options: { ...base.options, substituteRegex: 2 } };
+  const r2 = engine.run('林夏宜.说:你好', [macroRule], 'chat_1',
+    { role: 'assistant', depth: 0, appearanceVariables: { char_name: '林夏宜.', user_name: '安安' } }, 'display');
+  assert.equal(r2.isHtml, true);
+  assert.ok(r2.content.includes('林夏宜./你好'), r2.content);
+
+  const flagRule = { ...base, name: 'flags', regex: '/<STATUS>(.*?)<\\/STATUS>/gsx', template: '<div>$1</div>' };
+  const r3 = engine.run('<STATUS>ok</STATUS>', [flagRule], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(r3.isHtml, true);
+  assert.ok(r3.content.includes('<div>ok</div>'), r3.content);
+});
+
+test('纯文本状态兜底解析：截图同款成卡、普通聊天不误伤', () => {
+  const window = {};
+  const ctx = vm.createContext({ window, console, document: { createElement: () => ({}) } });
+  const source = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  // 只取状态解析段（文件其余部分依赖完整页面环境）
+  const start = source.indexOf('const STATUS_KEYS');
+  const end = source.indexOf('function renderMixedCardHtml');
+  vm.runInContext('const escapeHTML = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");\n' + source.slice(start, end), ctx);
+  const parse = window.__parsePlainStatus;
+  const parsed = parse('关注: 128 粉丝: 5200万 好感: 100 时间: 2026-12-30 13:32 天气: 冬日晴朗 地点: 湖畔顶层大平层客厅 心声: 这小家伙一发个靠近的表情包过来，我就有点手痒想亲她了。');
+  assert.equal(parsed.items.length, 7);
+  assert.equal(parsed.items[0].value, '128');
+  assert.equal(parsed.items[6].key, '心声');
+  assert.ok(parsed.items[6].value.includes('手痒'));
+  assert.equal(parse('今天天气: 晴朗，我们去吃饭吧，地点: 家里'), null);
+  assert.equal(parse('时间: 明天见'), null);
+  assert.equal(parse('她说心情: 很好，然后聊了很久很久，中间隔了好多话好多话好多话好多话好多话好多话好多话好多话好多话，地点: 湖边，天气: 晴'), null);
+});

@@ -61,6 +61,8 @@
   async function renderRulesList() {
     const tabsContainer = document.getElementById('rules-tabs');
     const contentContainer = document.getElementById('rules-content-container');
+    // 点规则开关会重建列表，记住当前页签，别跳回第一个「公用规则」。
+    const activeCategory = tabsContainer.querySelector('.rules-tab.active')?.dataset.categoryId;
     tabsContainer.innerHTML = '';
     contentContainer.innerHTML = '';
 
@@ -124,6 +126,10 @@
     document.querySelectorAll('.rules-tab').forEach(tab => {
       tab.addEventListener('click', () => switchRuleCategory(tab.dataset.categoryId));
     });
+    if (activeCategory && activeCategory !== 'global'
+        && contentContainer.querySelector(`.rules-category-pane[data-category-id="${activeCategory}"]`)) {
+      switchRuleCategory(activeCategory);
+    }
   }
 
 

@@ -24,12 +24,55 @@
       || /<(style|div|section|article|details|table|aside|header|footer|main|figure|blockquote|ul|ol|h[1-6])[\s>]/i.test(text)
       || /<([a-z][a-z0-9_-]*)>[\s\S]*?<\/\1>/i.test(text.replace(/<\/?(b|i|em|strong|u|s|span|br|p|a|code|mark|small)\b[^>]*>/gi, ''));
   }
+
+  // 纯文本状态栏兜底：卡的正则没匹配上（标签被 AI 漏发等）时，
+  // 「关注: 128 粉丝: … 心声: …」这种键值串渲染成粉色状态卡。
+  // 只在规则没产出 HTML 时用，不盖卡自带样式；至少 3 个状态键才成卡，普通聊天不误伤。
+  const STATUS_KEYS = ['关注', '粉丝', '好感度', '好感', '亲密度', '羁绊', '时间', '日期', '星期', '季节', '天气', '温度', '地点', '位置', '场景', '心声', '心情', '状态', '想法', '内心', '独白', '动作', '表情', '服装', '穿着', '身份', '称号', '关系', '阶段', '健康', '体力', '精力', '金钱', '余额', '人气', '热度', '等级', '经验', '任务', '目标', '剧情', '章节', '在场', '备注', '提示', '欲望', '饥饿', '疲劳', '昵称', '年龄', '职业', '身高', '体重', '血量', '蓝量', '金币', '积分', '声望', '魅力', '智力', '力量', '敏捷', '幸运', '心情值', '黑化值', '病娇值', '占有欲', '安全感', '信任度', '依赖度'];
+  const STATUS_LONG_KEYS = new Set(['心声', '想法', '内心', '独白', '备注', '提示', '动作', '剧情']);
+  function parsePlainStatus(text) {
+    const source = String(text || '');
+    const keyPattern = new RegExp('(?:^|[\\s\\n【\\[|｜/\\-—·])(' + STATUS_KEYS.join('|') + ')\\s*[:：]\\s*', 'g');
+    const hits = [];
+    for (const match of source.matchAll(keyPattern)) {
+      const keyStart = match.index + match[0].indexOf(match[1]);
+      hits.push({ key: match[1], keyStart, valueStart: match.index + match[0].length });
+    }
+    const distinct = new Set(hits.map(hit => hit.key));
+    if (hits.length < 3 || distinct.size < 3) return null;
+    // 键要连续出现：相邻键间隔太远更像正文里偶然带冒号，不成卡（长文本键后放宽）。
+    for (let i = 1; i < hits.length; i++) {
+      const gap = hits[i].keyStart - hits[i - 1].valueStart;
+      if (gap > (STATUS_LONG_KEYS.has(hits[i - 1].key) ? 400 : 80)) return null;
+    }
+    const items = hits.map((hit, i) => {
+      const end = i + 1 < hits.length ? hits[i + 1].keyStart : source.length;
+      const value = source.slice(hit.valueStart, end).replace(/[\s|｜/\-—·】\]]+$/, '').trim();
+      return { key: hit.key, value };
+    });
+    if (items.some(item => !item.value)) return null;
+    if (items.some(item => !STATUS_LONG_KEYS.has(item.key) && item.value.length > 60)) return null;
+    return { prefix: source.slice(0, hits[0].keyStart).trim(), items };
+  }
+  function renderPlainStatusCard(text, rich) {
+    const parsed = parsePlainStatus(text);
+    if (!parsed) return null;
+    const cell = item => {
+      const wide = STATUS_LONG_KEYS.has(item.key) || item.value.length > 18;
+      return `<div style="${wide ? 'grid-column:1/-1;' : ''}background:rgba(255,255,255,.65);border:1px solid #ffd0e0;border-radius:10px;padding:6px 9px;word-break:break-word"><span style="color:#d14d7e;font-weight:700">${escapeHTML(item.key)}</span><span style="margin-left:6px">${escapeHTML(item.value)}</span></div>`;
+    };
+    const card = `<div class="rr-status-card" style="background:linear-gradient(135deg,#ffe3ef,#fff7fa);border:1.5px solid #ffb3cd;border-radius:14px;padding:10px 12px;margin:6px 0;color:#7a2b4d"><b style="display:block;margin-bottom:7px">🎀 状态栏</b><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${parsed.items.map(cell).join('')}</div></div>`;
+    return (parsed.prefix && rich ? rich(parsed.prefix) : '') + card;
+  }
+  window.__parsePlainStatus = parsePlainStatus;
+
   function renderMixedCardHtml(text) {
     const sanitize = window.RenderingRuleRuntime?.sanitizeCardHtml;
     if (!sanitize) return null;
-    const rich = value => typeof window.renderSafeRichText === 'function'
+    const richBase = value => typeof window.renderSafeRichText === 'function'
       ? window.renderSafeRichText(value)
       : escapeHTML(value).replace(/\n/g, '<br>');
+    const rich = value => renderPlainStatusCard(value, richBase) ?? richBase(value);
     const renderChunk = chunk => {
       const template = document.createElement('template');
       template.innerHTML = chunk;
@@ -41,7 +84,8 @@
         if (node.tagName.includes('-') || !['B', 'I', 'EM', 'STRONG', 'U', 'S', 'SPAN', 'BR', 'P', 'A', 'CODE', 'MARK', 'SMALL', 'IMG', 'HR'].includes(node.tagName)) {
           // <status>/<状态栏> 等自定义状态标签：包成粉色状态卡，内容只作文字。
           const label = /status/i.test(node.tagName) ? '状态栏' : node.tagName.toLowerCase();
-          html += `<div class="rr-status-card" style="background:linear-gradient(135deg,#ffe3ef,#fff7fa);border:1.5px solid #ffb3cd;border-radius:14px;padding:10px 12px;margin:6px 0;color:#7a2b4d;white-space:pre-wrap;word-break:break-word"><b style="display:block;margin-bottom:4px">🎀 ${escapeHTML(label)}</b>${escapeHTML(node.textContent.trim())}</div>`;
+          html += renderPlainStatusCard(node.textContent.trim(), richBase)
+            ?? `<div class="rr-status-card" style="background:linear-gradient(135deg,#ffe3ef,#fff7fa);border:1.5px solid #ffb3cd;border-radius:14px;padding:10px 12px;margin:6px 0;color:#7a2b4d;white-space:pre-wrap;word-break:break-word"><b style="display:block;margin-bottom:4px">🎀 ${escapeHTML(label)}</b>${escapeHTML(node.textContent.trim())}</div>`;
           continue;
         }
         html += sanitize(node.outerHTML);
@@ -388,7 +432,20 @@
     } else if (msg.recoveredGroupText) {
       contentHtml = escapeHTML(String(rawContent)).replace(/\n/g, '<br>');
     } else if (typeof rawContent === 'string' && rawContent.trim().startsWith('<') && rawContent.trim().endsWith('>')) {
-      contentHtml = window.RenderingRuleRuntime?.sanitizeCardHtml(rawContent) ?? escapeHTML(rawContent);
+      // 整条是 <STATUS>…</STATUS> 这类标签块时必须先跑卡的正则：
+      // 以前直接净化会把标签剥掉只剩纯文字，状态栏正则永远匹配不到。
+      const ruled = !isUser ? await applyRenderingRulesDetailed(rawContent, chat.id, ruleMeta) : null;
+      if (ruled?.excluded) wrapper.hidden = true;
+      if (ruled?.isHtml && ruled.content !== rawContent) {
+        contentHtml = ruled.content;
+      } else if (ruled && ruled.content !== rawContent) {
+        const richBase = value => typeof window.renderSafeRichText === 'function'
+          ? window.renderSafeRichText(value) : escapeHTML(value).replace(/\n/g, '<br>');
+        contentHtml = renderPlainStatusCard(ruled.content, richBase) ?? richBase(ruled.content);
+      } else {
+        contentHtml = (hasCardHtml(rawContent) ? renderMixedCardHtml(rawContent) : null)
+          ?? window.RenderingRuleRuntime?.sanitizeCardHtml(rawContent) ?? escapeHTML(rawContent);
+      }
       bubble.classList.add('is-raw-html', 'is-card-like');
     } else if (msg.type === 'offline_text' || msg.type === 'share_link' || msg.type === 'share_card' || msg.type === 'location_share' || msg.type === 'ai_image' || msg.type === 'user_photo' || msg.type === 'voice_message' || msg.type === 'user_file' || msg.type === 'transfer' || msg.type === 'waimai_request' || msg.type === 'waimai_order' || msg.type === 'red_packet' || msg.type === 'poll' || msg.type === 'gift' || msg.type === 'realimag' || msg.type === 'naiimag' || msg.type === 'googleimag' || msg.type === 'openaiimag' || msg.type === 'modelscopeimag' || msg.type === 'kinship_request' || msg.type === 'forwarded_email' || msg.type === 'reddit_share' || msg.type === 'playlist_share' || msg.type === 'couple_invite' || msg.type === 'couple_invite_response') {
 
@@ -1125,9 +1182,13 @@
           
           const mixedCard = !isUser && hasCardHtml(plainText) ? renderMixedCardHtml(plainText) : null;
           if (mixedCard) bubble.classList.add('is-card-like');
-          contentHtml = mixedCard ?? (typeof window.renderSafeRichText === 'function'
-            ? window.renderSafeRichText(plainText)
-            : parseMarkdown(plainText).replace(/\n/g, '<br>'));
+          const richBase = value => typeof window.renderSafeRichText === 'function'
+            ? window.renderSafeRichText(value)
+            : parseMarkdown(value).replace(/\n/g, '<br>');
+          // 规则没产出 HTML 时才用纯文本状态兜底，不盖卡自带样式。
+          const statusCard = !isUser && !mixedCard ? renderPlainStatusCard(plainText, richBase) : null;
+          if (statusCard) bubble.classList.add('is-card-like');
+          contentHtml = mixedCard ?? statusCard ?? richBase(plainText);
         }
       }
     }

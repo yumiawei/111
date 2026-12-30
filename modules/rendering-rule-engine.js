@@ -41,7 +41,7 @@
         if (source.startsWith('{{', i)) {
           const end = source.indexOf('}}', i + 2);
           if (end >= 0) {
-            if (!/^\{\{\s*(?:char_name|char_remark|user_name|user_nickname|char_avatar|user_avatar)\s*\}\}$/.test(source.slice(i, end + 2))) warnings.push('包含未支持的宏，已按原文保留');
+            if (!/^\{\{\s*(?:match|char|user|char_name|char_remark|user_name|user_nickname|char_avatar|user_avatar)\s*\}\}$/.test(source.slice(i, end + 2))) warnings.push('包含未支持的宏，已按原文保留');
             literal += source.slice(i, end + 2); i = end + 2; continue;
           }
           if (/^\{\{\s*(random|pick)\b/i.test(source.slice(i))) throw new Error('随机表达式缺少候选项或结束标记');
@@ -80,23 +80,32 @@
   // ECMAScript replacement-string semantics, including two-digit fallback.
   function substitute(template, match, variables = {}, asHtml = false, escapeCaptures = asHtml) {
     const { whole, captures, index, input, groups } = match;
+    // 酒馆 trimStrings：从每个代入值（捕获组/{{match}}）里剔除这些子串。
+    const trim = value => {
+      let out = String(value ?? '');
+      for (const piece of match.trimStrings || []) if (piece) out = out.split(piece).join('');
+      return out;
+    };
     const capture = (token, key) => {
       if (key === '$') return '$';
-      if (key === '&') return whole;
+      if (key === '&') return trim(whole);
       if (key === '`') return input.slice(0, index);
       if (key === "'") return input.slice(index + whole.length);
-      if (key.startsWith('<')) return groups ? String(groups[key.slice(1, -1)] ?? '') : token;
+      if (key.startsWith('<')) return groups ? trim(groups[key.slice(1, -1)] ?? '') : token;
       const number = Number(key);
-      if (number > 0 && number <= captures.length) return String(captures[number - 1] ?? '');
+      if (number === 0) return match.wholeRef ? trim(whole) : token; // 酒馆 $0 = 整段匹配，普通规则保持 ECMAScript 语义
+      if (number > 0 && number <= captures.length) return trim(captures[number - 1] ?? '');
       const first = Number(key[0]);
-      if (key.length === 2 && first > 0 && first <= captures.length) return String(captures[first - 1] ?? '') + key[1];
+      if (key.length === 2 && first > 0 && first <= captures.length) return trim(captures[first - 1] ?? '') + key[1];
       return token;
     };
     // 一次处理模板中的变量和捕获引用，插入的值不再作为 $1 或随机表达式执行。
-    return template.replace(/\{\{\s*(char_name|char_remark|user_name|user_nickname|char_avatar|user_avatar)\s*\}\}|\$(\$|&|`|'|<[^>]*>|\d{1,2})/g, (token, variable, key, offset) => {
+    return template.replace(/\{\{\s*(match|char|user|char_name|char_remark|user_name|user_nickname|char_avatar|user_avatar)\s*\}\}|\$(\$|&|`|'|<[^>]*>|\d{1,2})/g, (token, variable, key, offset) => {
       if (variable) {
-        if (!Object.prototype.hasOwnProperty.call(variables, variable)) return token;
-        const value = String(variables[variable] ?? '');
+        // 酒馆宏：{{match}} 整段匹配，{{char}}/{{user}} 是角色名/用户名。
+        const alias = variable === 'char' ? 'char_name' : variable === 'user' ? 'user_name' : variable;
+        if (variable !== 'match' && !Object.prototype.hasOwnProperty.call(variables, alias)) return token;
+        const value = variable === 'match' ? trim(whole) : String(variables[alias] ?? '');
         if (!asHtml) return value;
         // HTML 模板内的样式使用 CSS 转义，其余文字和属性使用 HTML 转义。
         const prefix = template.slice(0, offset);
@@ -183,7 +192,7 @@
       });
       if (source.startsWith('/') && source.lastIndexOf('/') > 0) {
         const slash = source.lastIndexOf('/');
-        flags = source.slice(slash + 1);
+        flags = source.slice(slash + 1).split('').filter(flag => 'dgimsuvy'.includes(flag)).join('');
         try { new RegExp(source.slice(1, slash), flags); source = source.slice(1, slash); }
         catch (error) {
           if (rule.options && !options.legacySlashFallback) throw error;
@@ -192,7 +201,8 @@
       }
     } else throw new Error('不支持的匹配方式');
     if (!source) throw new Error('查找内容不能为空');
-    flags = [...new Set(flags)].join('');
+    // 酒馆卡偶带 JS 不认的标志（如 x），剔掉而不是整条规则编译失败被跳过。
+    flags = [...new Set(String(flags).split('').filter(flag => 'dgimsuvy'.includes(flag)))].join('');
     if (options.firstOnly) flags = flags.replace(/g/g, '');
     const regex = new RegExp(source, flags);
     const template = String(rule.template ?? rule.replaceString ?? '');
@@ -351,6 +361,14 @@
   function executeRule(input, rule, chatId, meta = {}, stage = 'display', preview = false) {
     const reason = applicable(rule, chatId, meta, stage);
     if (reason) return { content: input, isHtml: false, matched: 0, reason, warnings: [] };
+    // 酒馆 substituteRegex：1 原样、2 转义后，把 {{char}}/{{user}} 宏展开进查找正则。
+    if (rule.options?.substituteRegex && /\{\{\s*(?:char|user)\s*\}\}/.test(String(rule.regex ?? rule.findRegex ?? ''))) {
+      const vars = meta.appearanceVariables || {};
+      const expand = name => rule.options.substituteRegex === 2 ? escapeRegex(name) : name;
+      rule = { ...rule, regex: String(rule.regex ?? rule.findRegex)
+        .replace(/\{\{\s*char\s*\}\}/g, expand(String(vars.char_name ?? '')))
+        .replace(/\{\{\s*user\s*\}\}/g, expand(String(vars.user_name ?? ''))) };
+    }
     const spec = compileRule(rule);
     const options = spec.options;
     if (!rule.options && !spec.usesRandom) {
@@ -362,7 +380,7 @@
       const replacement = stage === 'context' && rule.doNotSend ? '' : template;
       const content = hasVariables && replacement ? input.replace(spec.regex, (...args) => {
         const groups = typeof args[args.length - 1] === 'object' ? args.pop() : undefined;
-        return substitute(replacement, { whole: args[0], captures: args.slice(1, -2), index: args[args.length - 2], input, groups }, meta.appearanceVariables, htmlPattern.test(template), false);
+        return substitute(replacement, { whole: args[0], captures: args.slice(1, -2), index: args[args.length - 2], input, groups, trimStrings: rule.trimStrings, wholeRef: rule.sourceKind === 'tavern-card-regex' || Array.isArray(rule.trimStrings) }, meta.appearanceVariables, htmlPattern.test(template), false);
       }) : input.replace(spec.regex, replacement);
       return { content, matched, isHtml: stage === 'display' && content !== input && htmlPattern.test(String(rule.template ?? rule.replaceString ?? '')), warnings: [] };
     }
@@ -390,7 +408,7 @@
         if (!allowed.some(([start, stop]) => index >= start && end <= stop)) return whole;
         if (matched >= (options.maxMatches ? Math.min(MAX_MATCHES, Number(options.maxMatches)) : MAX_MATCHES)) return whole;
         if (++count > MAX_MATCHES) throw new Error('匹配次数超过限制');
-        const match = { whole, captures: args.slice(1, -2), index, input, groups };
+        const match = { whole, captures: args.slice(1, -2), index, input, groups, trimStrings: rule.trimStrings, wholeRef: rule.sourceKind === 'tavern-card-regex' || Array.isArray(rule.trimStrings) };
         context.matchNumber = matched++;
         context.authoredHtml = false;
         const nodes = conditionPassed ? spec.nodes : spec.alternative;

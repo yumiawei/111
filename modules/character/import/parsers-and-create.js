@@ -133,7 +133,7 @@
       // 酒馆头像宏 → EPhone 外观变量。
       template = template.replace(/\{\{\s*charAvatarPath\s*\}\}/g, '{{char_avatar}}')
                          .replace(/\{\{\s*userAvatarPath\s*\}\}/g, '{{user_avatar}}');
-      const options = { stages, allowStyleHtml: true, order: 10000 + index };
+      const options = { stages, allowStyleHtml: true, order: 10000 + index, substituteRegex: Number(script.substituteRegex) || 0 };
       if (roles.length) options.roles = roles;
       if (Number.isFinite(script.minDepth)) options.minDepth = script.minDepth;
       if (Number.isFinite(script.maxDepth)) options.maxDepth = script.maxDepth;
@@ -154,20 +154,26 @@
     return rules;
   }
 
+  // 把卡内正则绑到指定角色：新规则新增，同 sourceScriptId 的旧规则按卡内最新版更新
+  // （旧卡补导入、卡更新后重导都走这里，不动聊天记录）。
   async function importTavernRegexScripts(cardData, chatId) {
     const rules = mapTavernRegexScripts(findTavernRegexScripts(cardData), chatId);
     if (!rules.length || !db.renderingRules) return 0;
-    const existing = await db.renderingRules.toArray();
-    const existingKeys = new Set(existing
-      .filter(rule => (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).includes(chatId))
-      .map(rule => rule.sourceScriptId)
-      .filter(Boolean));
-    const fresh = rules.filter(rule => !rule.sourceScriptId || !existingKeys.has(rule.sourceScriptId));
-    if (fresh.length) {
-      await db.renderingRules.bulkAdd(fresh);
-      window.invalidateRenderingRuleCache?.();
+    const existing = (await db.renderingRules.toArray())
+      .filter(rule => (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).includes(chatId));
+    const bySourceId = new Map(existing.filter(rule => rule.sourceScriptId).map(rule => [rule.sourceScriptId, rule]));
+    let affected = 0;
+    for (const rule of rules) {
+      const prior = rule.sourceScriptId ? bySourceId.get(rule.sourceScriptId) : null;
+      if (prior) {
+        await db.renderingRules.update(prior.id, { ...rule, chatId: prior.chatId });
+      } else {
+        await db.renderingRules.add(rule);
+      }
+      affected++;
     }
-    return fresh.length;
+    if (affected) window.invalidateRenderingRuleCache?.();
+    return affected;
   }
 
   async function createChatFromCardData(cardData, avatarBase64 = null) {
@@ -411,6 +417,7 @@
   // ========== 全局暴露 ==========
   window.mapTavernRegexScripts = mapTavernRegexScripts;
   window.findTavernRegexScripts = findTavernRegexScripts;
+  window.importTavernRegexScripts = importTavernRegexScripts;
   window.handleCardImport = handleCardImport;
   window.handleCharacterFileImport = handleCharacterFileImport;
   window.handleSwitchGreeting = handleSwitchGreeting;

@@ -98,6 +98,29 @@
         throw new Error("不支持的文件格式。请选择 .json 或 .png 文件。");
       }
 
+      // 旧卡补正则：同名角色已存在且卡里有正则时，可只把正则补到已有角色，
+      // 不新建角色、不动聊天记录（12-15 前导入的旧卡没有卡内正则）。
+      const cardName = (cardData.data?.name || cardData.name || '').trim();
+      const regexCount = window.findTavernRegexScripts?.(cardData)?.length || 0;
+      const existingChat = cardName && regexCount
+        ? Object.values(state.chats).filter(chat => !chat.isGroup
+            && ((chat.originalName || '').trim() === cardName || (chat.name || '').trim() === cardName))
+            .sort((a, b) => (b.history?.length || 0) - (a.history?.length || 0))[0]
+        : null;
+      if (existingChat && typeof showChoiceModal === 'function') {
+        const choice = await showChoiceModal(`已有角色「${cardName}」`, [
+          { text: `🎀 只把卡内 ${regexCount} 条正则补到已有角色（不动聊天记录）`, value: 'attach' },
+          { text: '新建一个角色导入', value: 'create' },
+          { text: '取消', value: 'cancel' }
+        ]);
+        if (choice === 'cancel' || !choice) return;
+        if (choice === 'attach') {
+          const count = await window.importTavernRegexScripts(cardData, existingChat.id);
+          await showCustomAlert('补导入完成', `已把 ${count} 条卡内正则绑到「${existingChat.name}」，状态栏等将按卡自带样式渲染。刷新聊天即可看到。`);
+          return;
+        }
+      }
+
       await createChatFromCardData(cardData, avatarBase64);
 
     } catch (error) {
