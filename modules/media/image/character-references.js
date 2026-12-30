@@ -330,16 +330,66 @@
   const resultImage = byId('image-reference-result');
   const status = byId('image-reference-status');
   const send = byId('image-reference-send');
+  const backgroundButton = byId('image-reference-background');
   const slots = [...dialog.querySelectorAll('[data-reference-role]')];
   let chatId;
   let result;
   let busy = false;
+  // 后台生图任务：关掉/缩小弹窗不中断，好了弹通知 + 悬浮小条点回来看。
+  let job = null;
+
+  const pill = document.createElement('button');
+  pill.type = 'button';
+  pill.id = 'image-reference-pill';
+  pill.hidden = true;
+  document.body.appendChild(pill);
 
   function clearResult() {
     result = null;
     resultImage.hidden = true;
     resultImage.removeAttribute('src');
     send.hidden = true;
+  }
+
+  function refreshPill() {
+    if (!job || dialog.open) {
+      pill.hidden = true;
+      return;
+    }
+    pill.hidden = false;
+    pill.textContent = job.status === 'running' ? '🎀 锁脸生图生成中…点我查看'
+      : job.status === 'done' ? '🎀 锁脸图生好啦，点我看'
+      : '🎀 锁脸生图没生出来，点我看';
+  }
+
+  function setGenerating(on) {
+    backgroundButton.hidden = !on;
+    for (const control of form.elements) {
+      // 生成中也能关弹窗/切后台，其余控件锁住防重复提交和中途改参考图。
+      control.disabled = on && control.id !== 'image-reference-close' &&
+        control.id !== 'image-reference-background';
+    }
+  }
+
+  function restoreJob() {
+    if (!job || job.chatId !== chatId) return false;
+    if (job.status === 'running') {
+      clearResult();
+      status.textContent = '正在生成图片…可以点「后台生」关掉弹窗去玩，好了会通知你。';
+      setGenerating(true);
+    } else if (job.status === 'done') {
+      result = job.result;
+      resultImage.src = result.imageUrl;
+      resultImage.hidden = false;
+      send.hidden = false;
+      status.textContent = '图片已生成。';
+      setGenerating(false);
+    } else {
+      clearResult();
+      status.textContent = job.error || '生成失败，请重试。';
+      setGenerating(false);
+    }
+    return true;
   }
 
   function refreshOptions() {
@@ -377,6 +427,7 @@
     } finally {
       controls.forEach(control => { control.disabled = false; });
       busy = false;
+      if (job?.status === 'running' && job.chatId === chatId) setGenerating(true);
     }
   }
 
@@ -391,19 +442,33 @@
       form.reset();
       chatId = chat.id;
     }
-    clearResult();
+    if (!restoreJob()) clearResult();
     refreshOptions();
+    if (job?.chatId === chatId) restoreJob();
     dialog.showModal();
+    refreshPill();
     run(() => Promise.all(slots.map(refreshSlot)));
   });
 
   byId('image-reference-close').addEventListener('click', () => dialog.close());
+  backgroundButton.addEventListener('click', () => dialog.close());
+  pill.addEventListener('click', () => {
+    if (!job) return;
+    if (state.chats[job.chatId]) chatId = job.chatId;
+    restoreJob();
+    if (!dialog.open) dialog.showModal();
+    refreshPill();
+    run(() => Promise.all(slots.map(refreshSlot)));
+  });
+  // 生成中按返回/ESC 也只是缩小到后台，不取消任务。
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   resultImage.addEventListener('load', () => {
     if (dialog.open && !resultImage.hidden) resultImage.scrollIntoView({block: 'nearest'});
   });
   dialog.addEventListener('close', () => {
-    clearResult();
+    // 有后台任务（生成中/已生好待发）时保留结果，关弹窗只是缩小。
+    if (!job || job.chatId !== chatId) clearResult();
+    refreshPill();
     for (const slot of slots) {
       const img = slot.querySelector('img');
       if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
@@ -437,19 +502,45 @@
 
   form.addEventListener('submit', event => {
     event.preventDefault();
-    run(async () => {
-      const prompt = promptInput.value.trim();
-      if (!prompt) throw new Error('请填写画面描述。');
-      const type = providerInput.value;
-      const mode = modeInput.value;
-      const {recipient} = providerInfo(type, mode);
-      status.textContent = '正在生成图片…';
-      const image = await generate(chatId, type, mode, prompt, recipient);
-      result = {...image, type, prompt};
-      resultImage.src = result.imageUrl;
-      resultImage.hidden = false;
-      send.hidden = false;
-      status.textContent = '图片已生成。';
+    if (busy) return;
+    if (job?.status === 'running') {
+      status.textContent = '已经有一张在后台生成啦，等它好了再生成下一张。';
+      return;
+    }
+    const prompt = promptInput.value.trim();
+    if (!prompt) {
+      status.textContent = '请填写画面描述。';
+      return;
+    }
+    const type = providerInput.value;
+    const mode = modeInput.value;
+    let recipient;
+    try {
+      ({recipient} = providerInfo(type, mode));
+    } catch (error) {
+      status.textContent = error.message;
+      return;
+    }
+    const jobChatId = chatId;
+    job = {chatId: jobChatId, status: 'running'};
+    clearResult();
+    status.textContent = '正在生成图片…可以点「后台生」关掉弹窗去玩，好了会通知你。';
+    setGenerating(true);
+    // 不 await 在弹窗流程里：关弹窗后任务继续跑，好了通知。
+    generate(jobChatId, type, mode, prompt, recipient).then(image => {
+      job = {chatId: jobChatId, status: 'done', result: {...image, type, prompt}};
+      if (dialog.open && chatId === jobChatId) restoreJob();
+      else {
+        refreshPill();
+        showToast('锁脸图生好啦，点小条看', 'success', 5000);
+      }
+    }).catch(error => {
+      job = {chatId: jobChatId, status: 'error', error: error.message || '生成失败，请重试。'};
+      if (dialog.open && chatId === jobChatId) restoreJob();
+      else {
+        refreshPill();
+        showToast('锁脸生图没生出来，点小条看', 'error', 5000);
+      }
     });
   });
 
@@ -462,8 +553,10 @@
       throw new Error('聊天已删除，无法发送图片。');
     }
     chat.history.push(message);
+    job = null;
     clearResult();
     dialog.close();
+    refreshPill();
     await appendMessage(message, chat);
     renderChatList();
   }));

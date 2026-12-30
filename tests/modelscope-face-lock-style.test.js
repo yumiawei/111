@@ -30,3 +30,16 @@ test('锁脸只锁性别和脸，发型服装放开', () => {
   assert.match(editBranch, /gender swap, opposite gender, different person/);
   assert.doesNotMatch(editBranch, /changed hairstyle|changed outfit/);
 });
+
+test('锁脸生图可后台生成：关弹窗不中断，好了通知', () => {
+  const src = read('modules/media/image/character-references.js');
+  const html = read('src/html/modals-feature.html');
+  assert.match(html, /id="image-reference-background"[^>]*>后台生</);
+  assert.match(src, /image-reference-pill/);
+  assert.match(src, /job = \{chatId: jobChatId, status: 'running'\}/);
+  assert.match(src, /showToast\('锁脸图生好啦/);
+  // 生成中关闭/后台按钮不禁用，取消弹窗不取消任务
+  assert.match(src, /control\.id !== 'image-reference-close'/);
+  assert.match(src, /control\.id !== 'image-reference-background'/);
+  assert.doesNotMatch(src, /cancel.*job.*preventDefault|if \(job\?\.status === 'running'\) event\.preventDefault/);
+});
