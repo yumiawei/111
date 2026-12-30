@@ -388,3 +388,19 @@
 @media (prefers-reduced-motion:reduce) {
   #phone-works[data-workspace] button,#phone-works[data-workspace] #pw-content > .pw-check input[type=checkbox]::before { transition:none }
 }
+
+/* HTML works run full-height: the run page becomes a flex column and the
+   work fills every pixel left under the header/role row. */
+#phone-works #pw-content.pw-html-run{display:flex;flex-direction:column;overflow:hidden;width:100%;padding:4px 10px max(10px,env(safe-area-inset-bottom))}
+#phone-works #pw-content.pw-html-run .pw-note{margin:2px 0 4px;font-size:12px}
+#phone-works #pw-content.pw-html-run .pw-field{margin:4px 0 2px}
+#phone-works #pw-content.pw-html-run select{min-height:38px;padding:6px 10px;margin:3px 0}
+#phone-works .pw-html-display{flex:1;min-height:0;display:flex;flex-direction:column}
+#phone-works .pw-html-display .pw-note{text-align:center}
+#phone-works .pw-html-app{flex:1;min-height:0}
+#phone-works .pw-html-app.pw-full{position:fixed!important;inset:0;z-index:100001;border-radius:0;width:100vw;height:100dvh!important;max-height:none}
+#phone-works .pw-html-app:fullscreen{border-radius:0}
+#phone-works #pw-content.pw-html-run .pw-field{display:flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
+#phone-works #pw-content.pw-html-run .pw-field select{flex:1;min-width:0}
+#phone-works #pw-content.pw-html-run>.pw-note{display:none}
+#phone-works:has(>#pw-content.pw-html-run){padding-top:max(10px,env(safe-area-inset-top))}

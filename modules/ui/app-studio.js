@@ -344,7 +344,36 @@
     const scopeClass='pw-html-scope-'+uid().replace(/[^A-Za-z0-9_-]/g,'');
     const scope='.'+scopeClass;
     const container=el('div','pw-html-app '+scopeClass);
-    container.style.cssText='width:100%;height:min(72vh,640px);overflow-y:auto;overscroll-behavior:contain;border:2px solid #f7c8dc;border-radius:24px;background:linear-gradient(160deg,#fff5f9,#ffe4f0);box-shadow:0 8px 24px rgba(244,143,177,.25);position:relative;z-index:1;touch-action:manipulation;-webkit-tap-highlight-color:transparent;';
+    container.style.cssText='width:100%;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;border:2px solid #f7c8dc;border-radius:24px;background:linear-gradient(160deg,#fff5f9,#ffe4f0);box-shadow:0 8px 24px rgba(244,143,177,.25);position:relative;z-index:1;touch-action:manipulation;-webkit-tap-highlight-color:transparent;';
+    // Pink fullscreen toggle pinned inside the work (sticky, so it stays
+    // reachable while the work scrolls and in native fullscreen). Falls
+    // back to a fixed overlay class where requestFullscreen is missing
+    // or refused (some WebViews).
+    const fullBtn=el('button','pw-html-full','🎀 全屏');
+    fullBtn.type='button';
+    fullBtn.style.cssText='position:sticky;top:8px;float:right;margin:8px 8px 0 0;z-index:99998;border:1.5px solid #f7a8c4;background:rgba(255,240,246,.92);color:#d6336c;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 3px 10px rgba(244,143,177,.35);';
+    const syncFullBtn=()=>{
+      const on=document.fullscreenElement===container||container.classList.contains('pw-full');
+      fullBtn.textContent=on?'🎀 退出全屏':'🎀 全屏';
+    };
+    fullBtn.onclick=async()=>{
+      if(document.fullscreenElement===container){try{await document.exitFullscreen();}catch(e){}syncFullBtn();return;}
+      if(container.classList.contains('pw-full')){container.classList.remove('pw-full');syncFullBtn();return;}
+      try{
+        if(!container.requestFullscreen)throw Error('no fullscreen');
+        // Some WebViews leave the promise pending instead of rejecting;
+        // don't wait forever, fall back to the fixed overlay.
+        await Promise.race([
+          container.requestFullscreen(),
+          new Promise((_,reject)=>setTimeout(()=>reject(Error('fullscreen timeout')),600))
+        ]);
+        if(document.fullscreenElement!==container)throw Error('fullscreen refused');
+      }catch(e){
+        if(document.fullscreenElement!==container)container.classList.add('pw-full');
+      }
+      syncFullBtn();
+    };
+    document.addEventListener('fullscreenchange',syncFullBtn);
     const tip=el('div','pw-html-tip');
     tip.style.cssText='display:none;position:sticky;bottom:10px;margin:10px;background:#fff0f6;border:1.5px solid #f7c8dc;color:#c2185b;border-radius:14px;padding:8px 12px;font-size:12px;z-index:99999;';
     const showTip=msg=>{tip.textContent='小应用脚本出错啦：'+msg;tip.style.display='block';};
@@ -460,9 +489,11 @@
     if(parsed.body.classList.length)container.classList.add(...parsed.body.classList);
     const bodyStyle=parsed.body.getAttribute('style');
     if(bodyStyle)container.style.cssText+=';'+bodyStyle;
-    container.style.height='min(72vh,640px)';
+    container.style.flex='1';
+    container.style.minHeight='0';
     container.style.overflowY='auto';
     container.style.position='relative';
+    container.prepend(fullBtn);
     container.append(tip);
     container.addEventListener('submit',e=>e.preventDefault());
     container.addEventListener('click',e=>{
@@ -525,6 +556,8 @@
       rafs.forEach(id=>cancelAnimationFrame(id));
       listeners.forEach(({target,type,fn,options})=>{try{target.removeEventListener(type,fn,options);}catch(e){}});
       window.removeEventListener('error',onWindowError);
+      document.removeEventListener('fullscreenchange',syncFullBtn);
+      if(document.fullscreenElement===container)document.exitFullscreen().catch(()=>{});
       previous.forEach((prev,name)=>{if(prev.had)window[name]=prev.value;else delete window[name];});
       observer.disconnect();
     });
@@ -541,7 +574,8 @@
     if(preview)main.append(el('div','pw-hint',icon('eye'),note('试用不会保存数据、读取角色或发送消息。')));
     if(d.description)main.append(note(d.description));
     if(usesAI)main.append(field('单聊已授权的角色',role),note('在单聊设置 → 权限与恢复里开启。'));
-    const display=el('div');main.append(display);
+    const display=el('div',d.html?'pw-html-display':'');main.append(display);
+    main.classList.toggle('pw-html-run',!!d.html);
     if(d.html){renderHtmlWork(w,vars,preview,role,display);return;}
     const redraw=()=>{
       display.replaceChildren();
@@ -606,9 +640,20 @@
   async function deleteWork(w){
     const name=w.def.name;
     const message='确定要删除「'+name+'」吗？\n删除后这个应用和它保存的记录都会一起没掉，不能恢复哦。';
-    const confirmed=typeof showCustomConfirm==='function'
-      ?await showCustomConfirm('删除应用',message,{confirmText:'删除',cancelText:'先不删'})
-      :window.confirm(message);
+    // The studio panel (#phone-works, z-index 99999) sits above the shared
+    // confirm overlay (10200), so the dialog used to hide behind the
+    // studio page and only appear after going back. Lift the overlay to
+    // the top of body with a higher z-index for this confirm.
+    const overlay=document.getElementById('custom-modal-overlay');
+    if(overlay){document.body.append(overlay);overlay.style.zIndex='100002';}
+    let confirmed;
+    try{
+      confirmed=typeof showCustomConfirm==='function'
+        ?await showCustomConfirm('删除应用',message,{confirmText:'删除',cancelText:'先不删'})
+        :window.confirm(message);
+    }finally{
+      if(overlay)overlay.style.zIndex='';
+    }
     if(!confirmed)return;
     data.works=data.works.filter(item=>item.id!==w.id);
     if(data.privateData)delete data.privateData[w.id];

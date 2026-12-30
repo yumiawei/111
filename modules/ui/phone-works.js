@@ -82,7 +82,7 @@
     delete panel.dataset.view;
     $('pw-title').textContent=title;$('pw-back').onclick=safe(()=>back());
     $('pw-actions').replaceChildren(...buttons);$('pw-status').hidden=true;
-    const main=$('pw-content');main.replaceChildren();main.scrollTop=0;
+    const main=$('pw-content');main.classList.remove('pw-html-run');main.replaceChildren();main.scrollTop=0;
     return main;
   }
   // Shared phone pages also use page(). Only the two workspaces opt in to these styles.
