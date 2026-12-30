@@ -256,6 +256,135 @@ window.initEventBindingsB = function(state, db) {
       return offline;
     }
 
+    // 世界书/正则/预设整包：以前存档只记世界书和预设的 ID、正则根本没存，
+    // 切回不同线（BL/BG 等）时书被改过/删了、正则还是另一条线的，都对不上。
+    // 现在把关联世界书、绑当前聊天的渲染正则、线下预设的内容整包快照进存档，
+    // 读档整包换回。设置页还开着时，世界书以勾选框当前选择为准。
+    async function captureLineBundle(chat, offlineSettings) {
+      const clone = value => value == null ? value : JSON.parse(JSON.stringify(value));
+      const allBooks = db.worldBooks ? await db.worldBooks.toArray() : (state.worldBooks || []);
+      let linkedWorldBookIds = [...(chat.settings.linkedWorldBookIds || [])];
+      const settingsOpen = document.getElementById('chat-settings-screen')?.classList.contains('active')
+        || document.getElementById('chat-settings-modal')?.classList.contains('visible');
+      const bookCheckboxes = document.querySelectorAll('#world-book-checkboxes-container input[type="checkbox"]');
+      if (settingsOpen && bookCheckboxes.length) {
+        linkedWorldBookIds = [...bookCheckboxes]
+          .filter(cb => cb.checked && cb.value.startsWith('book_'))
+          .map(cb => {
+            const rawId = cb.value.replace('book_', '');
+            return allBooks.find(book => String(book.id) === rawId)?.id ?? rawId;
+          });
+      }
+      const worldBooks = linkedWorldBookIds
+        .map(id => allBooks.find(book => String(book.id) === String(id)))
+        .filter(Boolean)
+        .map(clone);
+      // 只快照明确绑当前聊天的正则；全局规则各线共用，不进存档也不动它。
+      const renderingRules = db.renderingRules
+        ? (await db.renderingRules.toArray())
+            .filter(rule => (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId])
+              .some(id => String(id) === String(chat.id)))
+            .map(clone)
+        : [];
+      let offlinePreset = null;
+      if (offlineSettings.offlinePresetId != null) {
+        offlinePreset = clone(state.presets?.find(preset => String(preset.id) === String(offlineSettings.offlinePresetId))
+          || (db.presets ? await db.presets.get(offlineSettings.offlinePresetId) : null)
+          || null);
+      }
+      return { linkedWorldBookIds, worldBooks, renderingRules, offlinePreset };
+    }
+
+    // 读档换回整包。世界书/预设同 ID 内容没变就直接用原物；
+    // 同 ID 内容变了（别的线改过共用的书）另存一份副本再关联，
+    // 不覆盖别的线正在用的那份；被删了就按快照补回。
+    async function restoreLineBundle(chat, archive) {
+      const bundle = archive.data.lineBundle;
+      if (!bundle) return null; // 旧存档没有整包，走原来的 ID 恢复
+      const clone = value => value == null ? value : JSON.parse(JSON.stringify(value));
+      const sameContent = (a, b) => JSON.stringify(a?.content ?? null) === JSON.stringify(b?.content ?? null)
+        && (a?.name || '') === (b?.name || '');
+
+      const resolvedBookIds = [];
+      if (db.worldBooks && Array.isArray(bundle.worldBooks)) {
+        const existingBooks = await db.worldBooks.toArray();
+        for (const snapshot of bundle.worldBooks) {
+          const existing = existingBooks.find(book => String(book.id) === String(snapshot.id));
+          if (existing && sameContent(existing, snapshot)) {
+            resolvedBookIds.push(existing.id);
+            continue;
+          }
+          if (!existing) {
+            await db.worldBooks.put(clone(snapshot));
+            existingBooks.push(clone(snapshot));
+            if (!state.worldBooks?.some(book => String(book.id) === String(snapshot.id))) {
+              state.worldBooks?.push(clone(snapshot));
+            }
+            resolvedBookIds.push(snapshot.id);
+            continue;
+          }
+          let copy = existingBooks.find(book => String(book.id) !== String(snapshot.id) && sameContent(book, snapshot));
+          if (!copy) {
+            copy = { ...clone(snapshot), id: 'wb_archive_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8) };
+            await db.worldBooks.add(copy);
+            existingBooks.push(copy);
+            state.worldBooks?.push(clone(copy));
+          }
+          resolvedBookIds.push(copy.id);
+        }
+      }
+      // 快照里没有、但关联列表里有且书还在的，保留关联。
+      for (const id of bundle.linkedWorldBookIds || []) {
+        if (resolvedBookIds.some(resolved => String(resolved) === String(id))) continue;
+        if (state.worldBooks?.some(book => String(book.id) === String(id))) resolvedBookIds.push(id);
+      }
+
+      let resolvedPresetId = archive.data.offlineSettings?.offlinePresetId
+        ?? archive.data.settings?.offlinePresetId ?? null;
+      const presetSnapshot = bundle.offlinePreset;
+      if (presetSnapshot && db.presets) {
+        const existingPresets = await db.presets.toArray();
+        const existing = existingPresets.find(preset => String(preset.id) === String(presetSnapshot.id));
+        if (existing && sameContent(existing, presetSnapshot)) {
+          resolvedPresetId = existing.id;
+        } else if (!existing) {
+          await db.presets.put(clone(presetSnapshot));
+          state.presets?.push(clone(presetSnapshot));
+          resolvedPresetId = presetSnapshot.id;
+        } else {
+          let copy = existingPresets.find(preset => String(preset.id) !== String(presetSnapshot.id) && sameContent(preset, presetSnapshot));
+          if (!copy) {
+            copy = { ...clone(presetSnapshot), id: 'preset_archive_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8) };
+            await db.presets.add(copy);
+            state.presets?.push(clone(copy));
+          }
+          resolvedPresetId = copy.id;
+        }
+      }
+
+      // 正则整包换回：先摘掉当前聊天绑的旧规则（与别的聊天共绑的只摘本聊天，
+      // 不删规则本身），再把快照里的规则绑回当前聊天。
+      if (db.renderingRules && Array.isArray(bundle.renderingRules)) {
+        await db.transaction('rw', db.renderingRules, async () => {
+          const allRules = await db.renderingRules.toArray();
+          for (const rule of allRules) {
+            const scope = Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId];
+            if (!scope.some(id => String(id) === String(chat.id))) continue;
+            const rest = scope.filter(id => String(id) !== String(chat.id));
+            if (rest.length) await db.renderingRules.update(rule.id, { chatId: rest });
+            else await db.renderingRules.delete(rule.id);
+          }
+          for (const snapshot of bundle.renderingRules) {
+            const { id, ...rule } = clone(snapshot);
+            await db.renderingRules.add({ ...rule, chatId: [chat.id] });
+          }
+        });
+        window.invalidateRenderingRuleCache?.();
+      }
+
+      return { linkedWorldBookIds: resolvedBookIds, offlinePresetId: resolvedPresetId };
+    }
+
     // 保存记忆存档
     document.getElementById('save-memory-archive-btn').addEventListener('click', async () => {
       if (!state.activeChatId) return;
@@ -270,6 +399,7 @@ window.initEventBindingsB = function(state, db) {
       try {
         const personaBundle = capturePersonaBundle(chat);
         const offlineSettings = captureOfflineSettings(chat);
+        const lineBundle = await captureLineBundle(chat, offlineSettings);
         // 创建存档对象
         const archive = {
           id: Date.now(),
@@ -295,6 +425,9 @@ window.initEventBindingsB = function(state, db) {
 
             // 线下整包（开关/字数/预设，不同线不同，读档整包换回）
             offlineSettings,
+
+            // 世界书/正则/预设整包（内容快照，读档整包换回）
+            lineBundle,
 
             // 人设和头像
             settings: {
@@ -359,7 +492,7 @@ window.initEventBindingsB = function(state, db) {
               languagePolicy: chat.settings.languagePolicy ? JSON.parse(JSON.stringify(chat.settings.languagePolicy)) : null,
 
               // 预设
-              linkedWorldBookIds: [...(chat.settings.linkedWorldBookIds || [])],
+              linkedWorldBookIds: [...lineBundle.linkedWorldBookIds],
               offlinePresetId: offlineSettings.offlinePresetId,
 
               // 其他设置
@@ -397,7 +530,7 @@ window.initEventBindingsB = function(state, db) {
 
         await updateMemoryArchives(chat, archives => [...archives, archive]);
 
-        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设和线下设置也一起存好啦！`);
+        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设、线下设置、世界书、正则和预设也一起存好啦！`);
       } catch (error) {
         console.error('保存记忆存档失败:', error);
         await showCustomAlert('保存失败', '保存记忆存档时出错，请重试。');
@@ -457,9 +590,17 @@ window.initEventBindingsB = function(state, db) {
 
       archivePreviewSettings.open = archivePreviewMemories.open = false;
       const presetId = settings.offlinePresetId;
-      const presetName = state.presets?.find(preset => preset.id === presetId)?.name;
-      const worldBooks = Array.isArray(settings.linkedWorldBookIds) ? settings.linkedWorldBookIds.map(id =>
-        state.worldBooks?.find(book => book.id === id)?.name || id).join('、') : '';
+      const lineBundle = data.lineBundle ?? {};
+      const presetName = lineBundle.offlinePreset?.name
+        || state.presets?.find(preset => preset.id === presetId)?.name;
+      const worldBooks = Array.isArray(lineBundle.worldBooks) && lineBundle.worldBooks.length
+        ? lineBundle.worldBooks.map(book =>
+            `${book.name || book.id}${Array.isArray(book.content) ? `（${book.content.length} 条）` : ''}`).join('、')
+        : Array.isArray(settings.linkedWorldBookIds) ? settings.linkedWorldBookIds.map(id =>
+            state.worldBooks?.find(book => book.id === id)?.name || id).join('、') : '';
+      const renderingRules = Array.isArray(lineBundle.renderingRules) && lineBundle.renderingRules.length
+        ? `${lineBundle.renderingRules.length} 条：${lineBundle.renderingRules.map(rule => rule.name || '未命名正则').join('、')}`
+        : null;
       const voiceProvider = { minimax: 'MiniMax', elevenlabs: 'ElevenLabs', fish: 'Fish Audio', bailian: '百炼语音' }[settings.ttsProvider] || (settings.ttsProvider ? settings.ttsProvider : '跟随全局默认');
       const voiceId = { minimax: settings.minimaxVoiceId, elevenlabs: settings.elevenlabsVoiceId, fish: settings.fishVoiceId, bailian: settings.bailianVoiceId }[window.ttsProvider?.provider({ settings }) || 'minimax'];
       const personaBundle = data.personaBundle ?? {};
@@ -481,6 +622,7 @@ window.initEventBindingsB = function(state, db) {
         ['角色头像', archivePreviewImage(settings.aiAvatar, '角色头像')],
         ['离线预设', presetName || presetId],
         ['关联世界书', worldBooks],
+        ['渲染正则', renderingRules],
         ['语音', settings.enableTts == null ? null : settings.enableTts ? '开启' : '关闭'],
         ['语音服务', voiceProvider],
         ['音色 ID', voiceId],
@@ -583,16 +725,43 @@ window.initEventBindingsB = function(state, db) {
       archivePreviewPagination.onclick = null;
     });
 
+    // 存档搜索：按名字过滤列表，存档多了不用一页页翻。
+    const archiveSearchInput = document.getElementById('memory-archive-search');
+    archiveSearchInput?.addEventListener('input', () => renderMemoryArchiveList());
+
+    // 存档改名：只改名字，不动存档内容和时间。
+    async function renameMemoryArchive(archiveId) {
+      if (!state.activeChatId) return;
+      const chat = state.chats[state.activeChatId];
+      const archive = chat.memoryArchives.find(a => a.id === archiveId);
+      if (!archive) return;
+      const newName = await showCustomPrompt('存档改名', '给这个存档换个名字：', archive.name || '');
+      if (!newName || !newName.trim() || newName.trim() === archive.name) return;
+      try {
+        await updateMemoryArchives(chat, archives => archives.map(item =>
+          item.id === archiveId ? { ...item, name: newName.trim() } : item));
+        showToast(`存档已改名为"${newName.trim()}"`, 'success');
+      } catch (error) {
+        console.error('存档改名失败:', error);
+        await showCustomAlert('改名失败', '存档改名时出错，请重试。');
+      }
+    }
+
     // 渲染记忆存档列表
     function renderMemoryArchiveList() {
       if (!state.activeChatId) return;
       const chat = state.chats[state.activeChatId];
       const listContainer = document.getElementById('memory-archive-list');
 
-      const archives = sortedMemoryArchives(chat);
-      batchDeleteArchivesBtn.hidden = archives.length === 0;
+      const allArchives = sortedMemoryArchives(chat);
+      batchDeleteArchivesBtn.hidden = allArchives.length === 0;
+      if (archiveSearchInput) archiveSearchInput.hidden = allArchives.length === 0;
+      const query = (archiveSearchInput?.value || '').trim().toLowerCase();
+      const archives = query
+        ? allArchives.filter(archive => (archive.name || '').toLowerCase().includes(query))
+        : allArchives;
       if (!archives.length) {
-        listContainer.innerHTML = '<div style="text-align: center; color: var(--text-secondary); padding: 20px;">暂无存档</div>';
+        listContainer.innerHTML = `<div style="text-align: center; color: var(--text-secondary); padding: 20px;">${allArchives.length ? '没有找到匹配的存档' : '暂无存档'}</div>`;
         return;
       }
 
@@ -602,6 +771,7 @@ window.initEventBindingsB = function(state, db) {
               ${renderMemoryArchiveInfo(archive)}
             </button>
             <div class="memory-archive-actions">
+              <button type="button" class="memory-archive-btn rename">改名</button>
               <button type="button" class="memory-archive-btn load">读档</button>
               <button type="button" class="memory-archive-btn delete">删除</button>
             </div>
@@ -613,6 +783,7 @@ window.initEventBindingsB = function(state, db) {
         const preview = row.querySelector('.memory-archive-preview-trigger');
         preview.setAttribute('aria-label', `预览存档 ${archive.name}`);
         preview.onclick = () => openArchivePreview(archive);
+        row.querySelector('.rename').onclick = () => renameMemoryArchive(archive.id);
         row.querySelector('.load').onclick = () => loadMemoryArchive(archive.id);
         row.querySelector('.delete').onclick = () => deleteMemoryArchive(archive.id);
       });
@@ -632,7 +803,7 @@ window.initEventBindingsB = function(state, db) {
       const includesThoughtHistory = !chat.isGroup && Array.isArray(archive.data.thoughtsHistory);
       const confirmed = await showCustomConfirm(
         '读取存档',
-        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录、设置、人设和线下开关字数将被存档中的整包换回。${includesThoughtHistory ? '当前心声历史也会被存档中的心声历史覆盖。' : ''}`,
+        `确定要读取存档"${archive.name}"吗？\n\n当前的聊天记录、设置、人设、线下开关字数、世界书、正则和预设将被存档中的整包换回。${includesThoughtHistory ? '当前心声历史也会被存档中的心声历史覆盖。' : ''}`,
         { confirmButtonClass: 'btn-danger' }
       );
 
@@ -644,6 +815,9 @@ window.initEventBindingsB = function(state, db) {
         const currentEmbeddingApiKey = chat.variableMemory?.settings?.embeddingApiKey || chat.vectorMemory?.settings?.embeddingApiKey || '';
         if (window.normalMemoryManager?.locks.has(chat)) throw new Error('请先暂停普通记忆梳理再读取存档');
         window.normalMemoryManager?.validateState(archive.data.normalMemory);
+        // 世界书/正则/预设整包先换回（失败就停在这里，不动聊天记录），
+        // 解析出的关联 ID 等下面恢复设置时再落到 chat.settings。
+        const lineRestore = await restoreLineBundle(chat, archive);
         // 恢复聊天记录
         chat.history = JSON.parse(JSON.stringify(archive.data.history));
 
@@ -722,7 +896,9 @@ window.initEventBindingsB = function(state, db) {
         if (savedSettings.bilingualDisplayMode !== undefined) chat.settings.bilingualDisplayMode = savedSettings.bilingualDisplayMode;
         if (savedSettings.bilingualCharacters !== undefined) chat.settings.bilingualCharacters = [...(savedSettings.bilingualCharacters || [])];
         if (savedSettings.languagePolicy !== undefined) chat.settings.languagePolicy = savedSettings.languagePolicy ? JSON.parse(JSON.stringify(savedSettings.languagePolicy)) : null;
-        chat.settings.linkedWorldBookIds = [...(savedSettings.linkedWorldBookIds || [])];
+        chat.settings.linkedWorldBookIds = lineRestore
+          ? [...lineRestore.linkedWorldBookIds]
+          : [...(savedSettings.linkedWorldBookIds || [])];
         chat.settings.theme = savedSettings.theme;
         chat.settings.fontSize = savedSettings.fontSize;
         chat.settings.customCss = savedSettings.customCss;
@@ -746,6 +922,8 @@ window.initEventBindingsB = function(state, db) {
         if (Object.prototype.hasOwnProperty.call(offlineSettings, 'offlinePresetId')) {
           chat.settings.offlinePresetId = offlineSettings.offlinePresetId ?? null;
         }
+        // 预设整包换回后关联到解析出的那份（原物/补回的/副本）。
+        if (lineRestore) chat.settings.offlinePresetId = lineRestore.offlinePresetId ?? null;
         if (Object.hasOwn(savedSettings, 'injectLatestThought')) chat.settings.injectLatestThought = !!savedSettings.injectLatestThought;
         if (Object.hasOwn(savedSettings, 'thoughtInjectionRounds')) {
           chat.settings.thoughtInjectionRounds = getThoughtInjectionRounds(savedSettings.thoughtInjectionRounds);

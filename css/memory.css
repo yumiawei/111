@@ -66,8 +66,23 @@
 
            .memory-archive-actions {
                display: flex;
+               flex-wrap: wrap;
+               justify-content: flex-end;
                gap: 8px;
                flex-shrink: 0;
+           }
+
+           .memory-archive-search {
+               width: 100%;
+               box-sizing: border-box;
+               margin-bottom: 15px;
+               padding: 10px 12px;
+               border: 1px solid var(--border-color);
+               border-radius: 8px;
+               background-color: var(--secondary-bg);
+               color: var(--text-primary);
+               font: inherit;
+               font-size: 14px;
            }
 
            .memory-archive-btn {

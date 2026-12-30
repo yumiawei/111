@@ -184,12 +184,14 @@
             
             <div id="memory-archive-container" style="padding: 0 15px;">
                 <div style="margin-bottom: 15px; color: var(--text-secondary); font-size: 13px;">
-                    保存当前聊天的所有记录和设置（人设、头像、长期记忆、语音、预设等），方便多路线管理
+                    保存当前聊天的所有记录和设置（人设、头像、长期记忆、语音、世界书、正则、预设等），方便多路线管理
                 </div>
-                
+
                 <button id="save-memory-archive-btn" class="form-button" style="margin-bottom: 15px;">
                     保存当前状态
                 </button>
+
+                <input type="search" id="memory-archive-search" class="memory-archive-search" placeholder="搜索存档名…" aria-label="搜索存档" hidden>
 
                 <div id="memory-archive-list" style="display: flex; flex-direction: column; gap: 10px;">
                     <!-- 存档列表将动态生成 -->
