@@ -157,6 +157,9 @@
   function isTavernRule(rule) {
     return rule.sourceKind === 'tavern-card-regex'
       || !!rule.options?.allowStyleHtml
+      || !!rule.sourceScriptId
+      || (Array.isArray(rule.trimStrings) && rule.trimStrings.length > 0)
+      || /<style[\s>]/i.test(String(rule.template ?? rule.replaceString ?? ''))
       || /<\\?\/?STATUS>/i.test(String(rule.regex ?? rule.findRegex ?? ''));
   }
 
@@ -352,6 +355,19 @@
     if (meta.rrStatusFallback && stage === 'display') {
       return isTavernRule(rule) ? '' : '状态兜底只试酒馆规则';
     }
+    // 通用放行：所有酒馆卡正则在正式聊天显示阶段都要能匹配，不只 STATUS。
+    // 导入时绑的聊天 ID、placement 映射出的 roles、targets 界面/来源、深度、
+    // EPhone 附加条件，任一对不上都会让其他卡的规则在正式聊天静默不匹配
+    // （编辑器测试却能匹配）。酒馆 find 多是卡专属标签/格式，匹配上才产出；
+    // 只保留：规则关闭、用户手动停用此条、外部内容、promptOnly（只进上下文
+    // 不显示）这四种真正该挡的情况。上下文阶段不放宽，避免跨卡污染提示词。
+    if (stage === 'display' && isTavernRule(rule)) {
+      if (meta.rrOrigin === 'external') return '外部内容不处理';
+      if (meta.rrMode === 'off') return '此条内容已停用';
+      const stages = rule.options?.stages;
+      if (Array.isArray(stages) && stages.length && !stages.includes('display')) return '处理阶段不符';
+      return '';
+    }
     const scope = (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).map(id => String(id));
     const options = rule.options || {};
     const targets = options.targets;
@@ -430,7 +446,7 @@
       return { content, matched, isHtml: stage === 'display' && content !== input && htmlPattern.test(String(rule.template ?? rule.replaceString ?? '')), warnings: [] };
     }
     const condition = options.condition || {};
-    const conditionPassed = !!meta.rrTestCurrent || (!condition.contains || input.includes(condition.contains)) && (!condition.excludes || !input.includes(condition.excludes)) && (!condition.minLength || input.length >= Number(condition.minLength));
+    const conditionPassed = !!meta.rrTestCurrent || (stage === 'display' && isTavernRule(rule)) || (!condition.contains || input.includes(condition.contains)) && (!condition.excludes || !input.includes(condition.excludes)) && (!condition.minLength || input.length >= Number(condition.minLength));
     if (!conditionPassed && !condition.useElse) return { content: input, isHtml: false, matched: 0, reason: '条件不满足', warnings: spec.warnings };
     let count = 0, matched = 0, isHtml = false, excluded = false;
     const selections = [];

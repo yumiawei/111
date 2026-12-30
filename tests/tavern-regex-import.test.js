@@ -34,14 +34,14 @@ test('酒馆正则映射：placement/markdownOnly/disabled/depth/去重/围栏/�
   assert.equal(rules[2].options.roles, undefined);
 });
 
-test('引擎深度限制：maxDepth 内渲染、超出不渲染', () => {
+test('酒馆规则深度不再挡正式聊天渲染（通用放行）', () => {
   const rule = { name: '状态栏', chatId: ['chat_1'], regex: '<status>(.*?)</status>', template: '<div>$1</div>', isEnabled: true, options: { stages: ['display'], roles: ['assistant'], maxDepth: 3, allowStyleHtml: true } };
   const near = engine.run('hi <status>ok</status>', [rule], 'chat_1', { role: 'assistant', depth: 2 }, 'display');
   assert.equal(near.isHtml, true);
   assert.ok(near.content.includes('<div>ok</div>'));
   const far = engine.run('hi <status>ok</status>', [rule], 'chat_1', { role: 'assistant', depth: 9 }, 'display');
-  assert.equal(far.isHtml, false);
-  assert.ok(far.content.includes('<status>ok</status>'));
+  assert.equal(far.isHtml, true);
+  assert.ok(far.content.includes('<div>ok</div>'));
 });
 
 test('默认开项：未设置打开、显式 false 不覆盖、短期记忆默认200、Char待办自动生成默认开', () => {
@@ -176,9 +176,9 @@ test('真实链路筛选：规则绑旧聊天ID、同名副本聊天仍出微博
   assert.equal(result.isHtml, true, JSON.stringify(result));
   assert.ok(result.content.includes('stb-wb-wrapper'));
   assert.ok(!result.content.includes('rr-status-card'));
-  // 绑在别的角色身上不放行。
+  // 通用放行：绑在别的角色身上在正式聊天也能匹配（find 是卡专属格式）。
   const other = engine.run(fresh, [rule], 'chat_jing', { ...meta, chatName: '京明远', originalName: '京明远' }, 'display');
-  assert.equal(other.isHtml, false);
+  assert.equal(other.isHtml, true);
   // 旧规则无 sourceChatName、运行时补 scopeChatName 同样放行。
   const legacy = { ...rule, sourceChatName: '', scopeChatName: '林夏宜' };
   assert.equal(engine.run(fresh, [legacy], 'chat_new_copy', meta, 'display').isHtml, true);
@@ -229,7 +229,7 @@ test('状态兜底放宽：异名绑定/targets不含普通聊天/来源缺标�
   const end = source.indexOf('function renderMixedCardHtml');
   vm.runInContext('const escapeHTML = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");\n' + source.slice(start, end), ctx);
   const rebuilt = window.__rebuildPlainStatusBlock(plain);
-  assert.equal(engine.run(rebuilt.block, [rule], 'chat_linxiayi', meta, 'display').isHtml, false);
+  assert.equal(engine.run(rebuilt.block, [rule], 'chat_linxiayi', meta, 'display').isHtml, true);
   // tryRebuiltStatusRules 全链路：正常没命中后放宽试酒馆规则，出微博卡不是粉卡。
   ctx.applyRenderingRulesDetailed = async (block, chatId, ruleMeta) =>
     engine.run(block, [rule], chatId, { ...meta, ...(ruleMeta || {}) }, 'display');
@@ -332,7 +332,8 @@ test('正式聊天正文末尾带状态段：混合渲染不再抢先粉卡，�
   };
   const meta = { role: 'assistant', depth: 0, rrView: 'ephone.chat', rrOrigin: 'ai',
     chatName: '林夏宜（影后线）', originalName: '林夏宜（影后线）' };
-  assert.equal(engine.run(message, [rule], 'chat_linxiayi', meta, 'display').isHtml, false);
+  // 通用放行后异名绑定在正式聊天也能直接匹配（用户要求所有酒馆规则都能匹配）。
+  assert.equal(engine.run(message, [rule], 'chat_linxiayi', meta, 'display').isHtml, true);
   ctx.applyRenderingRulesDetailed = async (block, chatId, ruleMeta) =>
     engine.run(block, [rule], chatId, { ...meta, ...(ruleMeta || {}) }, 'display');
   const viaHelper = await vm.runInContext(
@@ -398,4 +399,34 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   const messageElement = fs.readFileSync('modules/chat/message-element.js', 'utf8');
   assert.ok(!messageElement.includes('|| !hasCardHtml(plainText))'));
   assert.ok(!messageElement.includes('|| !hasCardHtml(combinedText))'));
+});
+
+test('通用酒馆规则：正式聊天显示阶段不被绑定/角色/深度/条件挡住，promptOnly 仍不显示', () => {
+  const rule = {
+    name: '其他卡规则', chatId: ['chat_other_card'], isEnabled: true,
+    sourceKind: 'tavern-card-regex', sourceChatName: '别的角色',
+    regex: '<MOOD>([\\s\\S]*?)</MOOD>',
+    template: '<div class="mood-card">$1</div>',
+    options: { stages: ['display'], roles: ['user'], types: ['offline_text'],
+      maxDepth: 0, allowStyleHtml: true,
+      targets: { origins: [], views: ['ephone.thoughts'], afterEdit: false },
+      condition: { contains: '不存在的词' } }
+  };
+  const meta = { role: 'assistant', type: 'text', depth: 99, rrView: 'ephone.chat',
+    rrOrigin: 'ai', rrEdited: true, chatName: '林夏宜（影后线）', originalName: '林夏宜（影后线）' };
+  const result = engine.run('正文 <MOOD>开心</MOOD>', [rule], 'chat_linxiayi', meta, 'display');
+  assert.equal(result.isHtml, true, JSON.stringify(result));
+  assert.ok(result.content.includes('mood-card'));
+  assert.ok(result.content.includes('开心'));
+  // promptOnly（只进上下文）不该在显示阶段渲染。
+  const promptOnly = { ...rule, options: { ...rule.options, stages: ['context'] } };
+  assert.equal(engine.run('正文 <MOOD>开心</MOOD>', [promptOnly], 'chat_linxiayi', meta, 'display').isHtml, false);
+  // 关掉的规则仍不跑；普通规则不参与通用放行。
+  assert.equal(engine.run('正文 <MOOD>开心</MOOD>', [{ ...rule, isEnabled: false }], 'chat_linxiayi', meta, 'display').isHtml, false);
+  const plainRule = { name: '普通', chatId: ['chat_other'], isEnabled: true,
+    regex: '<MOOD>([\\s\\S]*?)</MOOD>', template: '<div>$1</div>', options: { stages: ['display'] } };
+  assert.equal(engine.run('正文 <MOOD>开心</MOOD>', [plainRule], 'chat_linxiayi', meta, 'display').isHtml, false);
+  // 预览字段不重复：显示阶段隐藏处理结果框，只留设备预览。
+  const workbench = fs.readFileSync('modules/rendering-rule-workbench.js', 'utf8');
+  assert.ok(workbench.includes("$('rr-test-output').hidden = !host.hidden"));
 });
