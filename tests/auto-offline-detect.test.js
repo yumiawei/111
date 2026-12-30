@@ -56,7 +56,9 @@ test('生成前自动切换，设置可关，存档跟随', () => {
   assert.match(archive, /enableAutoOfflineDetect: settings\.enableAutoOfflineDetect !== false/);
   assert.match(archive, /chat\.settings\.enableAutoOfflineDetect = offlineSettings\.enableAutoOfflineDetect !== false/);
   const core = read('modules/chat/interface-core.js');
-  assert.match(core, /autoOfflineLastMessageKey/);
+  assert.match(core, /每条新消息都重新识别/);
+  assert.match(core, /autoOfflineManualOverride/);
+  assert.doesNotMatch(core, /autoOfflineLastMessageKey ===/);
   assert.match(core, /已自动切到线下模式/);
   assert.match(core, /已自动切回线上模式/);
 });
@@ -103,4 +105,69 @@ test('线下回复所有文字段并成一条长条，不再分段发', () => {
   assert.match(frag, /content: offlineTextParts\.join\('\\n\\n'\)/);
   const built = read('modules/ai/trigger-response.js');
   assert.match(built, /线下回复不分段/);
+});
+
+test('每条新消息都识别：见面切线下、分开切线上、再见面再切回来', async () => {
+  const { detect, applyBeforeReply } = loadDetector();
+  assert.equal(detect('我们见面啦').mode, 'offline');
+  assert.equal(detect('我回家了').mode, 'online');
+  assert.equal(detect('他走了').mode, 'online');
+  assert.equal(detect('他走了几步又回头看我'), null);
+
+  const chat = {
+    settings: { isOfflineMode: false, autoOfflineLastMessageKey: '旧守卫' },
+    history: [{ role: 'assistant', content: '你在哪儿呢', timestamp: 1 }]
+  };
+  const send = async (content, timestamp) => {
+    const msg = { role: 'user', content, timestamp };
+    chat.history.push(msg);
+    const result = await applyBeforeReply(chat, msg);
+    chat.history.push({ role: 'assistant', content: '嗯嗯', timestamp: timestamp + 0.5 });
+    return result;
+  };
+  assert.equal((await send('我到你楼下了，开门', 2)).mode, 'offline');
+  assert.equal(chat.settings.isOfflineMode, true);
+  assert.equal((await send('我回家了，我们微信聊', 3)).mode, 'online');
+  assert.equal(chat.settings.isOfflineMode, false);
+  assert.equal((await send('我又来啦，开门', 4)).mode, 'offline');
+  assert.equal(chat.settings.isOfflineMode, true);
+  assert.equal((await send('他走了，我先睡啦', 5)).mode, 'online');
+  assert.equal(chat.settings.isOfflineMode, false);
+});
+
+test('手动纠正只挡当前条重新生成，下一条新消息恢复自动', async () => {
+  const detector = loadDetector();
+  const chat = {
+    settings: { isOfflineMode: false },
+    history: [
+      { role: 'assistant', content: '好', timestamp: 1 },
+      { role: 'user', content: '我到你楼下了', timestamp: 2 }
+    ]
+  };
+  // 她手动切回线上后重新生成同一条，不被自动切回去
+  chat.settings.isOfflineMode = false;
+  detector.markManualOverride(chat, false);
+  assert.equal(await detector.applyBeforeReply(chat, chat.history[1]), null);
+  assert.equal(chat.settings.isOfflineMode, false);
+  // 下一条新消息照常自动识别
+  chat.history.push({ role: 'assistant', content: '嗯', timestamp: 3 });
+  const msg = { role: 'user', content: '开门啦，我在门口', timestamp: 4 };
+  chat.history.push(msg);
+  assert.equal((await detector.applyBeforeReply(chat, msg)).mode, 'offline');
+  assert.equal(chat.settings.isOfflineMode, true);
+});
+
+test('分开是角色先说的，用户普通回复也能切回线上', async () => {
+  const { applyBeforeReply } = loadDetector();
+  const chat = {
+    settings: { isOfflineMode: true },
+    history: [
+      { role: 'user', content: '（抱着他不放）', timestamp: 1 },
+      { role: 'assistant', content: '好啦，我先走了，到家给你发消息', timestamp: 2 },
+      { role: 'user', content: '好啦好啦，那你路上慢一点哦', timestamp: 3 }
+    ]
+  };
+  const result = await applyBeforeReply(chat, chat.history[2]);
+  assert.equal(result.mode, 'online');
+  assert.equal(chat.settings.isOfflineMode, false);
 });

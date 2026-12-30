@@ -284,6 +284,8 @@
       const wasOffline = chat.settings.isOfflineMode === true;
       const nowOffline = !wasOffline;
       chat.settings.isOfflineMode = nowOffline;
+      // 手动纠正只对当前最新一条消息生效，下一条新消息恢复自动识别
+      window.AutoOfflineDetect?.markManualOverride?.(chat, nowOffline);
       if (nowOffline) {
         if (!(Number(chat.settings.offlineMinLength) > 0)) chat.settings.offlineMinLength = 1500;
         if (!(Number(chat.settings.offlineMaxLength) > 0)) chat.settings.offlineMaxLength = 2000;
@@ -318,8 +320,10 @@
 
   // 自动识别线上/线下：生成回复前合并连发的用户消息一起看（必要时结合上一条角色消息），
   // 见面/同处一地切线下，分开/回到手机聊天切线上。只认已经发生的场景变化，
-  // 明天见、想见你、梦见、约好等未来/假设/回忆不切；顶栏胶囊随时可手动纠正，
-  // 同一条消息只识别一次，手动纠正后重新生成不会被自动切回去。
+  // 明天见、想见你、梦见、约好等未来/假设/回忆不切；顶栏胶囊随时可手动纠正。
+  // 每条新消息都重新识别（见面切线下、分开切线上、再见面再切回来，来回都认），
+  // 不再有“只识别一次”的守卫；手动纠正只挡当前最新一条消息的重新生成，
+  // 下一条新消息一来就恢复自动识别。
   function autoOfflineMessageText(message) {
     if (!message) return '';
     const content = message.content;
@@ -341,6 +345,27 @@
     return '';
   }
 
+  function autoOfflineMessageIdentity(message) {
+    if (!message) return '';
+    const text = typeof message.content === 'string' ? message.content : '';
+    return `${message.timestamp || ''}:${text.slice(0, 80)}`;
+  }
+
+  // 手动切换（胶囊/设置页）时记录：只对当时最新一条用户消息生效，
+  // 重新生成这条不会被自动切回去；发了新消息身份就变了，自动识别照常。
+  function markAutoOfflineManualOverride(chat, nowOffline) {
+    if (!chat) return;
+    chat.settings = chat.settings || {};
+    const history = Array.isArray(chat.history) ? chat.history : [];
+    const latestUser = [...history].reverse().find(message => message.role === 'user' && !message.isHidden);
+    chat.settings.autoOfflineManualOverride = {
+      key: autoOfflineMessageIdentity(latestUser),
+      mode: nowOffline ? 'offline' : 'online',
+      at: Date.now()
+    };
+    delete chat.settings.autoOfflineLastMessageKey;
+  }
+
   const AUTO_OFFLINE_PATTERNS = [
     /(?:切(?:到|成)?|转|进入|开启)线下|线下模式|面对面(?:聊|说|讲)?/,
     /(?:我|我们|他|她)?(?:已经)?(?:到|来)了?(?:你|他|她)?(?:家|楼下|门口|面前|身边|这儿|这里|店里|餐厅|咖啡馆|包间|房间)/,
@@ -349,6 +374,7 @@
     /(?:在|到)(?:楼下|门口|店门口|小区门口|校门口)/,
     /开门(?:啦|了)?|敲(?:了)?门|推门(?:进来|而入)|走进(?:来|屋|房间|客厅|包间)|进来啦|进来了/,
     /见到你了|看见你了|看到你了|你来啦|你来了|你到了|抬头(?:就)?(?:看见|看到)你/,
+    /(?:我们|终于)?见面(?:啦|了)|见着(?:你|他|她)了/,
     /坐在(?:你|他|她)?(?:对面|旁边|身边)|站在(?:你|他|她)?(?:面前|身边|身后)|走到(?:你|他|她)?(?:面前|身边)|就在(?:你|他|她)?(?:面前|身边|对面)/,
     /(?:抱住|抱着|牵着|握住|搂住|靠在|扑进|吻住|亲了|摸了摸|揉了揉)[^，。！？\n]{0,10}(?:你|他|她|怀里|手|肩|腰|头)/,
     /(?:我)?(?:来找你了|来找你啦|过来了|过来啦)/,
@@ -366,6 +392,8 @@
     /(?:我|我们|他|她)?(?:已经)?(?:到家了|回到家了|回宿舍了|到宿舍了|回去了|先走了|先回去了|我走了|离开了)/,
     /(?:到家|回去|回宿舍)(?:了)?[^，。！？\n]{0,8}(?:发消息|联系你|跟你说|聊)/,
     /(?:我)?先走(?:啦|了)|先回去(?:啦|了)|路上小心/,
+    /(?:我|我们|他|她)?(?:已经)?(?:回家了|回家啦|回去啦|走啦|离开啦|分开啦|各回各家)/,
+    /(?:他|她|我)走了(?![几过进来到向])/,
     /挂(?:了)?(?:电话|视频)|视频(?:通话)?里|电话里|语音通话里/
   ];
   const AUTO_SCENE_GUARD = /明天|后天|下次|以后|将来|等会儿|待会儿|一会儿|马上|准备|打算|计划|如果|要是|假如|梦里|梦见|昨天|上次|之前|曾经|约好|约了|能不能|要不要|可以吗|想见|想去|想来/;
@@ -428,13 +456,34 @@
     const offlineCue = autoOfflineLastCue(combined, AUTO_OFFLINE_PATTERNS)
       || autoOfflineLongFormCue(latest);
     const onlineCue = autoOfflineLastCue(combined, AUTO_ONLINE_PATTERNS);
+    // 短应答结合上一条时，线索若只在上一条角色消息里，标 fromPrevious，
+    // 这样她手动切过之后不会被旧消息带回去（见 applyAutoOfflineDetect）。
+    const latestHasCue = autoOfflineLastCue(latest, AUTO_OFFLINE_PATTERNS)
+      || autoOfflineLastCue(latest, AUTO_ONLINE_PATTERNS)
+      || autoOfflineLongFormCue(latest);
+    const fromPrevious = !!(shortReply && previousText && !latestHasCue);
     if (offlineCue && onlineCue) {
       return offlineCue.index > onlineCue.index
-        ? { mode: 'offline', reason: '检测到见面啦' }
-        : { mode: 'online', reason: '检测到分开啦' };
+        ? { mode: 'offline', reason: '检测到见面啦', fromPrevious }
+        : { mode: 'online', reason: '检测到分开啦', fromPrevious };
     }
-    if (offlineCue) return { mode: 'offline', reason: '检测到见面啦' };
-    if (onlineCue) return { mode: 'online', reason: '检测到分开啦' };
+    if (offlineCue) return { mode: 'offline', reason: '检测到见面啦', fromPrevious };
+    if (onlineCue) return { mode: 'online', reason: '检测到分开啦', fromPrevious };
+    // 用户这条没写场景变化时，再看上一条角色消息的结尾：
+    // 分开/见面常常是角色先说的（“我先走了，到家给你发消息”），
+    // 只认结尾一小段，免得长篇线下描写里的动作词把模式带偏。
+    if (previousText && !shortReply) {
+      const tail = String(previousText).slice(-160);
+      const prevOffline = autoOfflineLastCue(tail, AUTO_OFFLINE_PATTERNS);
+      const prevOnline = autoOfflineLastCue(tail, AUTO_ONLINE_PATTERNS);
+      if (prevOffline && prevOnline) {
+        return prevOffline.index > prevOnline.index
+          ? { mode: 'offline', reason: '检测到见面啦', fromPrevious: true }
+          : { mode: 'online', reason: '检测到分开啦', fromPrevious: true };
+      }
+      if (prevOffline) return { mode: 'offline', reason: '检测到见面啦', fromPrevious: true };
+      if (prevOnline) return { mode: 'online', reason: '检测到分开啦', fromPrevious: true };
+    }
     return null;
   }
 
@@ -462,17 +511,22 @@
     if (!segmentMessages.includes(latestUser)) segmentMessages.push(latestUser);
     const latestText = segmentMessages.map(autoOfflineMessageText).filter(Boolean).join('\n')
       || autoOfflineMessageText(latestUser);
-    const messageKey = `${latestUser.timestamp || ''}:${segmentMessages.length}:${latestText.slice(0, 200)}`;
-    if (chat.settings.autoOfflineLastMessageKey === messageKey) return null;
+    // 每条新消息都重新识别，不再用旧的“只识别一次”守卫挡住后续切换；
+    // 只有手动纠正过的当前这一条（重新生成时）才跳过，下一条新消息照常识别。
+    delete chat.settings.autoOfflineLastMessageKey;
+    const override = chat.settings.autoOfflineManualOverride;
+    if (override && override.key && override.key === autoOfflineMessageIdentity(latestUser)) return null;
     const firstSegmentIndex = segmentMessages.length ? history.indexOf(segmentMessages[0]) : latestIndex;
     const previous = firstSegmentIndex > 0
       ? [...history.slice(0, firstSegmentIndex)].reverse().find(message => message.role === 'assistant' && !message.isHidden)
       : null;
     const result = detectAutoOfflineScene(latestText, autoOfflineMessageText(previous));
     if (!result) return null;
+    // 线索只来自上一条角色消息、且她在这条之后手动切过模式时，尊重手动结果，
+    // 不被旧的角色消息带回去；她自己新消息里的线索不受影响。
+    if (result.fromPrevious && override && Number(override.at) >= Number(previous?.timestamp || 0)) return null;
     const nowOffline = result.mode === 'offline';
     const wasOffline = chat.settings.isOfflineMode === true;
-    chat.settings.autoOfflineLastMessageKey = messageKey;
     if (wasOffline === nowOffline) return null;
     chat.settings.isOfflineMode = nowOffline;
     if (nowOffline) {
@@ -503,7 +557,7 @@
       : `${result.reason}，已自动切回线上模式`);
     return result;
   }
-  window.AutoOfflineDetect = { detect: detectAutoOfflineScene, applyBeforeReply: applyAutoOfflineDetect };
+  window.AutoOfflineDetect = { detect: detectAutoOfflineScene, applyBeforeReply: applyAutoOfflineDetect, markManualOverride: markAutoOfflineManualOverride };
 
   async function renderChatInterface(chatId, options = {}) {
     window.ChatFiles?.sync(state.chats[chatId]);

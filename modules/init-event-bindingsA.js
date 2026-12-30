@@ -4857,6 +4857,7 @@ window.initEventBindingsA = async function(state, db) {
         // 保存群聊线下模式设置
         const newOfflineModeState = document.getElementById('offline-mode-toggle').checked;
         chat.settings.isOfflineMode = newOfflineModeState;
+        if (oldOfflineModeState !== newOfflineModeState) window.AutoOfflineDetect?.markManualOverride?.(chat, newOfflineModeState);
         chat.settings.enableAutoOfflineDetect = document.getElementById('auto-offline-detect-toggle')?.checked !== false;
         chat.settings.offlineMinLength = parseInt(document.getElementById('offline-min-length-input').value) || 1500;
         chat.settings.offlineMaxLength = parseInt(document.getElementById('offline-max-length-input').value) || 2000;
@@ -4891,6 +4892,7 @@ window.initEventBindingsA = async function(state, db) {
         chat.settings.enableTodoList = document.getElementById('enable-todo-list-switch').checked;
         const newOfflineModeState = document.getElementById('offline-mode-toggle').checked;
         chat.settings.isOfflineMode = newOfflineModeState;
+        if (oldOfflineModeState !== newOfflineModeState) window.AutoOfflineDetect?.markManualOverride?.(chat, newOfflineModeState);
         chat.settings.enableAutoOfflineDetect = document.getElementById('auto-offline-detect-toggle')?.checked !== false;
         const weatherEnabled = document.getElementById('enable-weather-switch').checked;
         const weatherSettings = {
