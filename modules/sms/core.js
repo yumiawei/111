@@ -250,7 +250,7 @@
         settings: { aiPersona: c.persona || '', myPersona: '', myNickname: cfg.displayName || state.qzoneSettings?.nickname || '我', maxMemory: 200,
           aiAvatar: c.avatar || fallback, myAvatar: cfg.avatar || state.qzoneSettings?.avatar || fallback, background: '', theme: 'default', fontSize: 13, customCss: '',
           linkedWorldBookIds: [], aiAvatarLibrary: [], myAvatarLibrary: [], enableBackgroundActivity: true, actionCooldownMinutes: 15, enableTimePerception: true,
-          isOfflineMode: false, offlineMinLength: 100, offlineMaxLength: 300, offlinePresetId: null, offlineContinuousLayout: false, timeZone: 'Asia/Shanghai',
+          isOfflineMode: false, offlineMinLength: 1500, offlineMaxLength: 2000, offlinePresetId: null, offlineContinuousLayout: false, timeZone: 'Asia/Shanghai',
           myPhoneLockScreenEnabled: false, myPhoneLockScreenPassword: '', userStatus: { text: '在线', lastUpdate: Date.now(), isBusy: false } },
         history: [], musicData: { totalTime: 0 }, longTermMemory: [], thoughtsHistory: [], smsContactId: c.id };
       window.applyDefaultChatSettings?.(result);

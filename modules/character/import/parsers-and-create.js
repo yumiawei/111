@@ -61,41 +61,162 @@
 
 
 
+  // 世界书条目可能是数组，也可能是酒馆世界信息那种 {"0":{...},"1":{...}} 对象；
+  // 书本身可能挂在多个位置（character_book/lorebook/world_info/extensions 里），
+  // 以前只取第一个命中的数组、其余全丢，导入看着就不全。现在全部候选合并去重。
+  function worldBookEntryList(book) {
+    if (!book) return [];
+    const entries = Array.isArray(book) ? book : book.entries;
+    if (Array.isArray(entries)) return entries;
+    if (entries && typeof entries === 'object') {
+      return Object.keys(entries).sort((a, b) => (Number(a) || 0) - (Number(b) || 0)).map(k => entries[k]);
+    }
+    return [];
+  }
   function findWorldBookEntries(cardData) {
-
-
-
-
-    if (cardData.data?.character_book?.entries?.length > 0) {
-      console.log("诊断：在 data.character_book 中找到世界书。");
-      return cardData.data.character_book.entries;
-    }
-
-
-    if (cardData.extensions?.character_book?.entries?.length > 0) {
-      console.log("诊断：在 extensions.character_book 中找到世界书。");
-      return cardData.extensions.character_book.entries;
-    }
-
-
-    if (cardData.data?.extensions?.character_book?.entries?.length > 0) {
-      console.log("诊断：在 data.extensions.character_book 中找到世界书。");
-      return cardData.data.extensions.character_book.entries;
-    }
-
-
-    const possibleTopLevelKeys = ['character_book', 'lorebook', 'world_info', 'char_book'];
-    for (const key of possibleTopLevelKeys) {
-      if (cardData[key]?.entries?.length > 0) {
-        console.log(`诊断：在顶层 ${key} 中找到世界书。`);
-        return cardData[key].entries;
+    const data = cardData.data || {};
+    const candidates = [
+      data.character_book, cardData.character_book,
+      data.extensions?.character_book, cardData.extensions?.character_book,
+      data.lorebook, cardData.lorebook,
+      data.world_info, cardData.world_info,
+      data.char_book, cardData.char_book,
+      data.extensions?.worldbook, cardData.extensions?.worldbook,
+      data.extensions?.lorebook, cardData.extensions?.lorebook,
+      data.extensions?.world_info, cardData.extensions?.world_info
+    ];
+    const seenBooks = new Set();
+    const merged = [];
+    const seenEntries = new Set();
+    for (const book of candidates) {
+      if (!book || seenBooks.has(book)) continue;
+      seenBooks.add(book);
+      for (const entry of worldBookEntryList(book)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const fingerprint = JSON.stringify([entry.comment || entry.name || '', entry.content || entry.text || '', entry.keys || entry.key || '']);
+        if (seenEntries.has(fingerprint)) continue;
+        seenEntries.add(fingerprint);
+        merged.push(entry);
       }
     }
-
-    console.log("诊断：未在此角色卡中找到任何有效的世界书数据。");
-    return null;
+    return merged.length ? merged : null;
   }
-
+  function normalizeWorldBookEntries(entries) {
+    const splitKeys = value => {
+      if (Array.isArray(value)) return value.flatMap(splitKeys);
+      if (typeof value === 'string') return value.split(/[,，、\n]/).map(k => k.trim()).filter(Boolean);
+      return value == null ? [] : [String(value)];
+    };
+    return (entries || [])
+      .filter(entry => entry && typeof entry === 'object')
+      .map(entry => {
+        const content = typeof entry.content === 'string' ? entry.content
+          : typeof entry.text === 'string' ? entry.text
+          : typeof entry.value === 'string' ? entry.value : '';
+        return {
+          keys: [...new Set([...splitKeys(entry.keys), ...splitKeys(entry.key), ...splitKeys(entry.secondary_keys), ...splitKeys(entry.keysecondary)])],
+          comment: entry.comment || entry.name || entry.title || '',
+          content: content.replace(/<memory>|<\/memory>/g, '').trim(),
+          // 关闭的条目也必须导入，只是不参与上下文注入。
+          enabled: typeof entry.enabled === 'boolean' ? entry.enabled
+            : entry.disable !== true && entry.disabled !== true,
+          constant: entry.constant === true,
+          order: Number.isFinite(entry.insertion_order) ? entry.insertion_order
+            : Number.isFinite(entry.order) ? entry.order : undefined
+        };
+      })
+      // 有内容/备注/触发词的都保留，空壳才丢，别把条目数吃掉。
+      .filter(entry => entry.content || entry.comment || entry.keys.length);
+  }
+  async function importCardWorldBook(cardData, name) {
+    const structuredEntries = normalizeWorldBookEntries(findWorldBookEntries(cardData));
+    if (!structuredEntries.length) return null;
+    const createdAt = Date.now();
+    const book = {
+      id: 'wb_' + createdAt + '_' + Math.random().toString(36).slice(2, 8),
+      createdAt,
+      name: `${name}的设定集`,
+      content: structuredEntries,
+      categoryId: null
+    };
+    await db.worldBooks.add(book);
+    state.worldBooks.push(book);
+    return book;
+  }
+  function cardPersonaAndGreetings(cardData) {
+    const effective = cardData.data || cardData;
+    let alternateGreetings = Array.isArray(effective.alternate_greetings) ? effective.alternate_greetings
+      : Array.isArray(cardData.alternate_greetings) ? cardData.alternate_greetings : [];
+    alternateGreetings = alternateGreetings.filter(g => typeof g === 'string' && g.trim() !== '');
+    const firstGreeting = effective.first_mes || cardData.first_mes || '';
+    if (typeof firstGreeting === 'string' && firstGreeting.trim() && !alternateGreetings.includes(firstGreeting)) {
+      alternateGreetings.unshift(firstGreeting);
+    }
+    let description = effective.description || cardData.description || '无';
+    description = String(description)
+      .replace(/```yaml/g, '').replace(/```/g, '')
+      .replace(/<\/?info>/g, '').replace(/<\/?character>/g, '')
+      .replace(/<\/?writing_rule>/g, '').replace(/\[OOC：.*?\]/g, '').trim();
+    let persona = `# 角色核心设定\n${description}\n\n`;
+    if (effective.personality) persona += `# 性格补充\n${effective.personality}\n\n`;
+    if (effective.scenario) persona += `# 场景设定\n${effective.scenario}\n\n`;
+    if (effective.system_prompt) persona += `# 系统提示\n${effective.system_prompt}\n\n`;
+    if (effective.post_history_instructions) persona += `# 历史后指令\n${effective.post_history_instructions}\n\n`;
+    if (effective.mes_example) persona += `# 对话示例\n${effective.mes_example}\n\n`;
+    return { effective, persona, alternateGreetings, firstGreeting: typeof firstGreeting === 'string' ? firstGreeting : '' };
+  }
+  function findExistingCardChat(name) {
+    const cardName = String(name || '').trim();
+    if (!cardName) return null;
+    return Object.values(state.chats).filter(chat => !chat.isGroup
+      && ((chat.originalName || '').trim() === cardName || (chat.name || '').trim() === cardName))
+      .sort((a, b) => (b.history?.length || 0) - (a.history?.length || 0))[0] || null;
+  }
+  // 同名卡更新：更新人设/开场白/世界书/正则，不新建重复卡；聊天记录保留，
+  // 只把开场那条换成新卡开场白（还没聊过、或首条就是旧开场白时）。
+  async function updateChatFromCardData(cardData, avatarBase64 = null, existingChat = null) {
+    const { effective, persona, alternateGreetings, firstGreeting } = cardPersonaAndGreetings(cardData);
+    const chat = existingChat || findExistingCardChat(effective.name);
+    if (!chat) return null;
+    const oldGreetings = Array.isArray(chat.settings?.alternateGreetings) ? chat.settings.alternateGreetings : [];
+    chat.settings = chat.settings || {};
+    chat.settings.aiPersona = persona;
+    chat.settings.alternateGreetings = alternateGreetings;
+    if (avatarBase64) {
+      chat.settings.aiAvatar = avatarBase64;
+      chat.settings.aiAvatarLibrary = Array.isArray(chat.settings.aiAvatarLibrary) ? chat.settings.aiAvatarLibrary : [];
+      if (!chat.settings.aiAvatarLibrary.some(item => item.url === avatarBase64)) {
+        chat.settings.aiAvatarLibrary.push({ name: '默认头像', url: avatarBase64 });
+      }
+    }
+    const cleanGreeting = firstGreeting.replace(/原作者.*?开局/s, '').trim();
+    if (cleanGreeting) {
+      chat.history = Array.isArray(chat.history) ? chat.history : [];
+      const first = chat.history[0];
+      const hasUserMessage = chat.history.some(m => m.role === 'user');
+      if (!first) {
+        chat.history.push({ role: 'assistant', senderName: chat.originalName || chat.name, content: cleanGreeting, timestamp: Date.now() });
+      } else if (first.role === 'assistant' && (!hasUserMessage || oldGreetings.includes(first.content))) {
+        first.content = cleanGreeting;
+        first.senderName = chat.originalName || chat.name;
+      }
+    }
+    const book = await importCardWorldBook(cardData, effective.name.trim());
+    if (book) {
+      const linked = Array.isArray(chat.settings.linkedWorldBookIds) ? chat.settings.linkedWorldBookIds : [];
+      // 换掉旧的同名设定集，其余手动关联的世界书保留。
+      const kept = linked.filter(id => {
+        const old = state.worldBooks.find(wb => wb.id === id);
+        return !old || old.name !== `${effective.name.trim()}的设定集`;
+      });
+      chat.settings.linkedWorldBookIds = [...kept, book.id];
+    }
+    await db.chats.put(chat);
+    let regexCount = 0;
+    try { regexCount = await importTavernRegexScripts(cardData, chat.id); } catch (e) { console.warn('[酒馆卡正则导入] 失败:', e); }
+    renderChatList();
+    return { chat, book, regexCount, greetingCount: alternateGreetings.length };
+  }
 
   // 酒馆卡正则（extensions.regex_scripts）→ EPhone 渲染规则。
   // 只做正则替换；tavern_helper 等卡内 JS 一律不导入、不执行。
@@ -194,101 +315,34 @@
     return affected;
   }
 
-  async function createChatFromCardData(cardData, avatarBase64 = null) {
-    const effectiveCardData = cardData.data || cardData;
-    if (!effectiveCardData.name) {
-      throw new Error("角色卡数据无效或缺少'name'字段。");
-    }
-
-
-    let worldBookIdToLink = null;
-    const worldBookEntries = findWorldBookEntries(cardData);
-
-    if (worldBookEntries) {
-      const structuredEntries = worldBookEntries
-        .filter(entry => entry && typeof entry.content === 'string')
-        .map(entry => ({
-          keys: entry.keys || [],
-          comment: entry.comment || '',
-          content: entry.content.replace(/<memory>|<\/memory>/g, '').trim(),
-          // 关闭的条目也必须导入，只是不参与上下文注入。
-          // enabled 缺省时按开启处理，并兼容使用 disable 的旧格式。
-          enabled: typeof entry.enabled === 'boolean'
-            ? entry.enabled
-            : entry.disable !== true
-        }))
-        .filter(entry => entry.content);
-
-      if (structuredEntries.length > 0) {
-        const createdAt = Date.now();
-        const newWorldBook = {
-          id: 'wb_' + createdAt,
-          createdAt,
-          name: `${effectiveCardData.name}的设定集`,
-          content: structuredEntries,
-          categoryId: null
-        };
-        await db.worldBooks.add(newWorldBook);
-        state.worldBooks.push(newWorldBook);
-        worldBookIdToLink = newWorldBook.id;
+  async function createChatFromCardData(cardData, avatarBase64 = null, options = {}) {
+    const { effective: effectiveCardData, persona, alternateGreetings, firstGreeting } = cardPersonaAndGreetings(cardData);
+    if (!effectiveCardData.name) throw new Error("角色卡数据无效或缺少'name'字段。");
+    // 同名已存在默认更新已有角色（开场白/世界书/正则），不重复建卡；
+    // 单文件导入里她明确选「新建」时才 forceCreate。
+    if (!options.forceCreate) {
+      const existing = findExistingCardChat(effectiveCardData.name);
+      if (existing) {
+        const result = await updateChatFromCardData(cardData, avatarBase64, existing);
+        if (!options.quiet) {
+          let message = `已有角色「${existing.name}」已按新卡更新，开场白也换成新版啦，没有重复建卡。`;
+          if (result.book) message += `\n\n世界书 ${result.book.content.length} 条已更新并关联。`;
+          if (result.regexCount > 0) message += `\n\n卡内 ${result.regexCount} 条正则也已更新。`;
+          if (result.greetingCount > 1) message += `\n\n共 ${result.greetingCount} 条开场白，可在"聊天设置"中切换。`;
+          await showCustomAlert('更新完成！', message);
+        }
+        return result.chat;
       }
     }
-
-
-    let alternateGreetings = [];
-
-    if (Array.isArray(effectiveCardData.alternate_greetings)) {
-      alternateGreetings = effectiveCardData.alternate_greetings;
-    }
-
-    else if (Array.isArray(cardData.alternate_greetings)) {
-      alternateGreetings = cardData.alternate_greetings;
-    }
-
-
-    alternateGreetings = alternateGreetings.filter(g => g && typeof g === 'string' && g.trim() !== '');
-
-
-    const firstGreeting = effectiveCardData.first_mes || cardData.first_mes;
-
-
-    if (firstGreeting && typeof firstGreeting === 'string' && firstGreeting.trim() !== '') {
-      if (!alternateGreetings.includes(firstGreeting)) {
-        alternateGreetings.unshift(firstGreeting);
-      }
-    }
-
-
-    let description = effectiveCardData.description || cardData.description || '无';
-    description = description
-      .replace(/```yaml/g, '').replace(/```/g, '')
-      .replace(/<\/?info>/g, '').replace(/<\/?character>/g, '')
-      .replace(/<\/?writing_rule>/g, '').replace(/\[OOC：.*?\]/g, '').trim();
-
-    let persona = `# 角色核心设定\n${description}\n\n`;
-    if (effectiveCardData.personality) persona += `# 性格补充\n${effectiveCardData.personality}\n\n`;
-    if (effectiveCardData.scenario) persona += `# 场景设定\n${effectiveCardData.scenario}\n\n`;
-    if (effectiveCardData.mes_example) persona += `# 对话示例\n${effectiveCardData.mes_example}\n\n`;
-
-    const remarkName = effectiveCardData.name;
-    const originalName = effectiveCardData.name;
-
-    const newChatId = 'chat_' + Date.now();
-
-
+    const book = await importCardWorldBook(cardData, effectiveCardData.name.trim());
+    const newChatId = 'chat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
     const newChat = {
       id: newChatId,
-      name: remarkName.trim(),
-      originalName: originalName.trim(),
+      name: effectiveCardData.name.trim(),
+      originalName: effectiveCardData.name.trim(),
       isGroup: false,
-      relationship: {
-        status: 'friend'
-      },
-      status: {
-        text: '在线',
-        lastUpdate: Date.now(),
-        isBusy: false
-      },
+      relationship: { status: 'friend' },
+      status: { text: '在线', lastUpdate: Date.now(), isBusy: false },
       settings: {
         aiPersona: persona,
         myPersona: '我是谁呀。',
@@ -299,77 +353,46 @@
         theme: 'default',
         fontSize: 13,
         customCss: '',
-        linkedWorldBookIds: worldBookIdToLink ? [worldBookIdToLink] : [],
+        linkedWorldBookIds: book ? [book.id] : [],
         aiAvatarLibrary: [],
-
-
-        alternateGreetings: alternateGreetings,
+        alternateGreetings,
+        isOfflineMode: false,
+        offlineMinLength: 1500,
+        offlineMaxLength: 2000,
         myPhoneLockScreenEnabled: false,
         myPhoneLockScreenPassword: '',
-        userStatus: {
-          text: '在线',
-          lastUpdate: Date.now(),
-          isBusy: false
-        }
+        userStatus: { text: '在线', lastUpdate: Date.now(), isBusy: false }
       },
       history: [],
-      musicData: {
-        totalTime: 0
-      },
+      musicData: { totalTime: 0 },
       longTermMemory: []
     };
-
-
     if (avatarBase64) {
       newChat.settings.aiAvatar = avatarBase64;
-      newChat.settings.aiAvatarLibrary.push({
-        name: '默认头像',
-        url: avatarBase64
-      });
+      newChat.settings.aiAvatarLibrary.push({ name: '默认头像', url: avatarBase64 });
     }
-
-
-    if (firstGreeting && typeof firstGreeting === 'string') {
-      // 保留开场白里的状态栏 HTML/标签，渲染时净化成卡片；以前剥成纯文字状态栏就没了。
+    if (firstGreeting) {
       const cleanGreeting = firstGreeting.replace(/原作者.*?开局/s, '').trim();
-
       if (cleanGreeting) {
-        newChat.history.push({
-          role: 'assistant',
-          senderName: newChat.originalName,
-          content: cleanGreeting,
-          timestamp: Date.now()
-        });
+        newChat.history.push({ role: 'assistant', senderName: newChat.originalName, content: cleanGreeting, timestamp: Date.now() });
       }
     }
-
-
     window.applyDefaultChatSettings?.(newChat);
     state.chats[newChatId] = newChat;
     await db.chats.put(newChat);
     let importedRegexCount = 0;
-    try {
-      importedRegexCount = await importTavernRegexScripts(cardData, newChatId);
-    } catch (e) {
-      console.warn('[酒馆卡正则导入] 失败，角色本身已导入:', e);
-    }
+    try { importedRegexCount = await importTavernRegexScripts(cardData, newChatId); }
+    catch (e) { console.warn('[酒馆卡正则导入] 失败，角色本身已导入:', e); }
     renderChatList();
-
-    let successMessage = `角色 "${newChat.name}" 已成功导入！`;
-    if (worldBookIdToLink) {
-      successMessage += `\n\n其专属的"世界书"也已自动创建并关联。`;
+    if (!options.quiet) {
+      let successMessage = `角色 "${newChat.name}" 已成功导入！`;
+      if (book) successMessage += `\n\n其专属的"世界书"（${book.content.length} 条）也已自动创建并关联。`;
+      if (importedRegexCount > 0) successMessage += `\n\n卡内 ${importedRegexCount} 条正则也已导入并绑定本角色（状态栏等将自动渲染）。`;
+      if (alternateGreetings.length > 1) successMessage += `\n\n检测到 ${alternateGreetings.length} 条开场白，可在"聊天设置"中切换。`;
+      await showCustomAlert('导入成功！', successMessage);
     }
-    if (importedRegexCount > 0) {
-      successMessage += `\n\n卡内 ${importedRegexCount} 条正则也已导入并绑定本角色（状态栏等将自动渲染）。`;
-    }
-    if (alternateGreetings.length > 1) {
-      successMessage += `\n\n检测到 ${alternateGreetings.length} 条开场白，可在"聊天设置"中切换。`;
-    }
-    await showCustomAlert('导入成功！', successMessage);
+    return newChat;
   }
-
-
-
 
   async function handleSwitchGreeting() {
     console.log("点击了切换开场按钮");
@@ -434,6 +457,11 @@
 
   // ========== 全局暴露 ==========
   window.mapTavernRegexScripts = mapTavernRegexScripts;
+  window.findWorldBookEntries = findWorldBookEntries;
+  window.normalizeWorldBookEntries = normalizeWorldBookEntries;
+  window.findExistingCardChat = findExistingCardChat;
+  window.updateChatFromCardData = updateChatFromCardData;
+  window.createChatFromCardData = createChatFromCardData;
   window.findTavernRegexScripts = findTavernRegexScripts;
   window.importTavernRegexScripts = importTavernRegexScripts;
   window.handleCardImport = handleCardImport;

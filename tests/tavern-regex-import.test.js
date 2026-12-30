@@ -734,3 +734,51 @@ test('连续中文标签只开不闭：重组补闭标签跑卡规则；全局�
   assert.ok(runtime.includes("'USE', 'ANIMATE'"));
   assert.ok(runtime.includes('tavern-all12'));
 });
+
+test('世界书不全：对象型条目/多位置合并/字段别名/关闭条目都保留', () => {
+  const { findWorldBookEntries, normalizeWorldBookEntries } = loadMapper();
+  const card = { data: { name: '甲', character_book: { entries: { 1: { keys: '乙,丙', name: '第二', text: '内容二', disabled: true }, 0: { key: ['甲'], comment: '第一', content: '内容一' } } },
+    extensions: { lorebook: { entries: [{ keys: ['甲'], comment: '第一', content: '内容一' }, { secondary_keys: ['丁'], title: '第三', value: '内容三' }] } } } };
+  const entries = normalizeWorldBookEntries(findWorldBookEntries(card));
+  assert.equal(entries.length, 3);
+  assert.equal(entries[0].comment, '第一');
+  assert.deepEqual(entries[1].keys, ['乙', '丙']);
+  assert.equal(entries[1].enabled, false);
+  assert.deepEqual(entries[2].keys, ['丁']);
+  assert.equal(entries[2].content, '内容三');
+});
+
+test('线下模式不默认开、字数默认1500-2000（模板带开也压掉）', () => {
+  const window = { addEventListener() {} };
+  const document = { addEventListener() {} };
+  const testState = { globalSettings: { chatSettingsDefaults: { single: { settings: { isOfflineMode: true, offlineMinLength: 1000, offlineMaxLength: 1500 } } } } };
+  const ctx = vm.createContext({ window, document, console, state: testState });
+  vm.runInContext(fs.readFileSync('modules/chat-settings-presets.js', 'utf8'), ctx);
+  const chat = { settings: {} };
+  window.applyDefaultChatSettings(chat);
+  assert.equal(chat.settings.isOfflineMode, false);
+  assert.equal(chat.settings.offlineMinLength, 1500);
+  assert.equal(chat.settings.offlineMaxLength, 2000);
+});
+
+test('同名卡更新：开场白换新版、不重复建卡、世界书换新', async () => {
+  const window = {};
+  const existing = { id: 'chat_old', name: '甲', originalName: '甲', isGroup: false,
+    settings: { aiPersona: '旧', alternateGreetings: ['旧开场'], linkedWorldBookIds: ['wb_old'] },
+    history: [{ role: 'assistant', content: '旧开场' }, { role: 'user', content: '你好' }] };
+  const state = { chats: { chat_old: existing }, worldBooks: [{ id: 'wb_old', name: '甲的设定集', content: [] }] };
+  const db = { chats: { put: async () => {} }, worldBooks: { add: async () => {} }, renderingRules: { toArray: async () => [], add: async () => {}, update: async () => {} } };
+  const ctx = vm.createContext({ window, console, state, db, defaultAvatar: 'x', renderChatList() {}, showCustomAlert: async () => {}, handleCardImport() {}, handleCharacterFileImport() {}, cancelBatchImport() {}, confirmBatchImport() {} });
+  vm.runInContext(fs.readFileSync('modules/character/import/parsers-and-create.js', 'utf8'), ctx);
+  const card = { data: { name: '甲', description: '新人设', first_mes: '新开场', alternate_greetings: ['备选开场'],
+    character_book: { entries: [{ keys: ['k'], comment: '条目', content: '新内容' }] } } };
+  const chat = await window.createChatFromCardData(card, null, { quiet: true });
+  assert.equal(chat.id, 'chat_old');
+  assert.equal(Object.keys(state.chats).length, 1);
+  assert.equal(existing.history[0].content, '新开场');
+  assert.equal(existing.history.length, 2);
+  assert.deepEqual(existing.settings.alternateGreetings, ['新开场', '备选开场']);
+  assert.ok(existing.settings.aiPersona.includes('新人设'));
+  assert.equal(existing.settings.linkedWorldBookIds.length, 1);
+  assert.notEqual(existing.settings.linkedWorldBookIds[0], 'wb_old');
+});

@@ -104,8 +104,8 @@
       voiceCallTextFallback: chat.settings.voiceCallTextFallback !== false,
       enableOfflineMode: chat.settings.enableOfflineMode || false,
       isOfflineMode: chat.settings.isOfflineMode === true,
-      offlineMinLength: chat.settings.offlineMinLength ?? 100,
-      offlineMaxLength: chat.settings.offlineMaxLength ?? 300,
+      offlineMinLength: chat.settings.offlineMinLength ?? 1500,
+      offlineMaxLength: chat.settings.offlineMaxLength ?? 2000,
       offlineContinuousLayout: chat.settings.offlineContinuousLayout || false,
       enableTimeSimulation: chat.settings.enableTimeSimulation || false,
       timeSpeed: chat.settings.timeSpeed || 1,
@@ -333,6 +333,10 @@
       chat.settings.maxMemory = 200;
     }
     }
+    // 线下模式不要默认开（默认模板里存了开也不带进来），字数默认 1500-2000。
+    chat.settings.isOfflineMode = false;
+    chat.settings.offlineMinLength = 1500;
+    chat.settings.offlineMaxLength = 2000;
     // 表情包分类一键全选过的，新人自动绑上，不用每次重绑。
     const autoBind = state.globalSettings.autoBindStickerCategoryIds;
     if (Array.isArray(autoBind) && autoBind.length) {

@@ -285,6 +285,8 @@ if (!window.__appBootstrapStarted) {
     const chatDefaultsOnMigration = !state.globalSettings.chatDefaultsOn20261230;
     // 短期记忆默认 200 的补迁移：上一轮一次性标记已消耗，之后导入/新建的聊天仍被写成旧默认 10（也有字符串 "10"），故独立再迁一次。
     const maxMemoryDefaultMigration = !state.globalSettings.maxMemoryDefault20020261230;
+    // 线下模式不要默认开、字数默认 1500-2000：存量一次性关掉并改旧默认字数，之后手动开不再被关。
+    const offlineDefaultMigration = !state.globalSettings.offlineDefault20261230;
     chatsArr.forEach(chat => {
       if (chat && !startupChatById.has(chat.id)) startupChatById.set(chat.id, chat);
     });
@@ -303,6 +305,14 @@ if (!window.__appBootstrapStarted) {
       }
       if (maxMemoryDefaultMigration && (chat.settings.maxMemory == null || chat.settings.maxMemory === '' || Number(chat.settings.maxMemory) === 10)) {
         chat.settings.maxMemory = 200;
+      }
+      if (offlineDefaultMigration) {
+        chat.settings.isOfflineMode = false;
+        const pair = [Number(chat.settings.offlineMinLength), Number(chat.settings.offlineMaxLength)];
+        if (!pair[0] || !pair[1] || (pair[0] === 100 && pair[1] === 300) || (pair[0] === 1000 && pair[1] === 1500)) {
+          chat.settings.offlineMinLength = 1500;
+          chat.settings.offlineMaxLength = 2000;
+        }
       }
       if (!chat.isGroup && window.CharacterBond) {
         window.CharacterBond.ensureChat(chat);
@@ -326,7 +336,7 @@ if (!window.__appBootstrapStarted) {
       if (!chat.isGroup && typeof chat.originalName === 'undefined') {
         chat.originalName = chat.name;
       }
-      if (chatDefaultsOnMigration || maxMemoryDefaultMigration) {
+      if (chatDefaultsOnMigration || maxMemoryDefaultMigration || offlineDefaultMigration) {
         if (chatDefaultsOnMigration && !chat.isGroup && window.CharacterBond) {
           window.CharacterBond.setSwitches(chat, true, chat.settings.enableSharedPet === true);
         } else if (chatDefaultsOnMigration && !chat.isGroup) {
@@ -335,9 +345,10 @@ if (!window.__appBootstrapStarted) {
         db.chats.put(chat).catch(console.error);
       }
     });
-    if (chatDefaultsOnMigration || maxMemoryDefaultMigration) {
+    if (chatDefaultsOnMigration || maxMemoryDefaultMigration || offlineDefaultMigration) {
       if (chatDefaultsOnMigration) state.globalSettings.chatDefaultsOn20261230 = true;
       if (maxMemoryDefaultMigration) state.globalSettings.maxMemoryDefault20020261230 = true;
+      if (offlineDefaultMigration) state.globalSettings.offlineDefault20261230 = true;
       db.globalSettings.put(state.globalSettings).catch(console.error);
     }
 
@@ -463,8 +474,8 @@ if (!window.__appBootstrapStarted) {
           chat.settings.aiAvatarLibrary = [];
         }
         if (typeof chat.settings.isOfflineMode === 'undefined') chat.settings.isOfflineMode = false;
-        if (typeof chat.settings.offlineMinLength === 'undefined') chat.settings.offlineMinLength = 100;
-        if (typeof chat.settings.offlineMaxLength === 'undefined') chat.settings.offlineMaxLength = 300;
+        if (typeof chat.settings.offlineMinLength === 'undefined') chat.settings.offlineMinLength = 1500;
+        if (typeof chat.settings.offlineMaxLength === 'undefined') chat.settings.offlineMaxLength = 2000;
         if (typeof chat.settings.offlineContinuousLayout === 'undefined') chat.settings.offlineContinuousLayout = false;
 
         if (typeof chat.settings.injectLatestThought === 'undefined') {
