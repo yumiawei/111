@@ -44,17 +44,26 @@ test('引擎深度限制：maxDepth 内渲染、超出不渲染', () => {
   assert.ok(far.content.includes('<status>ok</status>'));
 });
 
-test('默认开十项：未设置打开、显式 false 不覆盖', () => {
+test('默认开项：未设置打开、显式 false 不覆盖、短期记忆默认200、Char待办自动生成默认开', () => {
   const window = { addEventListener() {} };
   const document = { addEventListener() {} };
   const ctx = vm.createContext({ window, document, console, state: { globalSettings: {} } });
   vm.runInContext(fs.readFileSync('modules/chat-settings-presets.js', 'utf8'), ctx);
   const chat = { settings: { enableChatFiles: false } };
   window.applyDefaultOnChatSettings(chat);
-  assert.equal(window.DEFAULT_ON_CHAT_SETTINGS.length, 11);
+  assert.equal(window.DEFAULT_ON_CHAT_SETTINGS.length, 15);
   for (const key of window.DEFAULT_ON_CHAT_SETTINGS) {
     assert.equal(chat.settings[key], key === 'enableChatFiles' ? false : true, key);
   }
+  assert.equal(chat.settings.maxMemory, 200);
+  assert.equal(chat.settings.characterTodos.auto, true);
+  const manual = { settings: { maxMemory: 50, characterTodos: { auto: false } } };
+  window.applyDefaultOnChatSettings(manual);
+  assert.equal(manual.settings.maxMemory, 50);
+  assert.equal(manual.settings.characterTodos.auto, false);
+  const legacy = { settings: { maxMemory: 10 } };
+  window.applyDefaultOnChatSettings(legacy);
+  assert.equal(legacy.settings.maxMemory, 200);
 });
 
 test('酒馆正则内联标志 (?s)/(?i:)/(?P< 不再编译失败', () => {

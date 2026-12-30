@@ -28,7 +28,7 @@
     const rule = config(chat);
     return rule.enabled && count(chat) >= rule.threshold
       ? rule.after
-      : positiveInteger(chat?.settings?.maxMemory, 10);
+      : positiveInteger(chat?.settings?.maxMemory, 200);
   }
 
   function formChat(chat) {
@@ -37,7 +37,7 @@
       ...chat,
       settings: {
         ...chat.settings,
-        maxMemory: positiveInteger(element('max-memory')?.value, 10),
+        maxMemory: positiveInteger(element('max-memory')?.value, 200),
         shortTermMemorySwitch: {
           enabled: element('short-term-memory-switch-toggle')?.checked === true,
           threshold: positiveInteger(element('short-term-memory-switch-threshold')?.value, 1),

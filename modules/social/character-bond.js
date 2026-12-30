@@ -27,7 +27,7 @@
   function ensureChat(chat) {
     if (!chat || chat.isGroup) return null;
     if (!chat.settings) chat.settings = {};
-    if (typeof chat.settings.enableCharacterSpark !== 'boolean') chat.settings.enableCharacterSpark = false;
+    if (typeof chat.settings.enableCharacterSpark !== 'boolean') chat.settings.enableCharacterSpark = true; // 她定的默认打开
     if (typeof chat.settings.enableSharedPet !== 'boolean') chat.settings.enableSharedPet = false;
     if (!chat.spark || typeof chat.spark !== 'object') {
       chat.spark = {

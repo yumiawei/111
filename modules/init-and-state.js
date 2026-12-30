@@ -281,6 +281,8 @@ if (!window.__appBootstrapStarted) {
 
     // 启动阶段会多次按 id 关联群成员；建立只读索引，避免角色较多时反复全表扫描。
     const startupChatById = new Map();
+    // 她 2026-12-30 定的默认打开：已有聊天一次性全部打开，之后手动关掉不再自动开。
+    const chatDefaultsOnMigration = !state.globalSettings.chatDefaultsOn20261230;
     chatsArr.forEach(chat => {
       if (chat && !startupChatById.has(chat.id)) startupChatById.set(chat.id, chat);
     });
@@ -288,10 +290,22 @@ if (!window.__appBootstrapStarted) {
     chatsArr.forEach(chat => {
       if (!chat) return;
       if (!chat.settings) chat.settings = {};
+      if (chatDefaultsOnMigration) {
+        for (const key of ['enableChatFiles', 'enableTodoList', 'enableCoupleSpacePrompt', 'enableCoupleSpaceContent', 'enableCoupleSpaceNotify', 'enableAutoCartClear']) {
+          chat.settings[key] = true;
+        }
+        if (!chat.isGroup) {
+          chat.settings.characterTodos = chat.settings.characterTodos || {};
+          chat.settings.characterTodos.auto = true;
+        }
+        if (typeof chat.settings.maxMemory === 'undefined' || chat.settings.maxMemory === 10) {
+          chat.settings.maxMemory = 200;
+        }
+      }
       if (!chat.isGroup && window.CharacterBond) {
         window.CharacterBond.ensureChat(chat);
       } else if (!chat.isGroup) {
-        if (typeof chat.settings.enableCharacterSpark !== 'boolean') chat.settings.enableCharacterSpark = false;
+        if (typeof chat.settings.enableCharacterSpark !== 'boolean') chat.settings.enableCharacterSpark = true;
         if (typeof chat.settings.enableSharedPet !== 'boolean') chat.settings.enableSharedPet = false;
       }
       if (typeof chat.settings.enableTimePerception === 'undefined') {
@@ -310,7 +324,20 @@ if (!window.__appBootstrapStarted) {
       if (!chat.isGroup && typeof chat.originalName === 'undefined') {
         chat.originalName = chat.name;
       }
+      if (chatDefaultsOnMigration) {
+        if (!chat.isGroup && window.CharacterBond) {
+          window.CharacterBond.setSwitches(chat, true, chat.settings.enableSharedPet === true);
+        } else if (!chat.isGroup) {
+          chat.settings.enableCharacterSpark = true;
+        }
+        db.chats.put(chat).catch(console.error);
+      }
     });
+    if (chatDefaultsOnMigration) {
+      state.globalSettings.chatDefaultsOn20261230 = true;
+      db.globalSettings.put(state.globalSettings).catch(console.error);
+    }
+
     state.chats = chatsArr.reduce((acc, chat) => {
       if (!chat) return acc;
       window.MemoryWorldTime?.observe(chat);
@@ -410,7 +437,7 @@ if (!window.__appBootstrapStarted) {
           chat.settings.enableTts = false;
         }
         if (typeof chat.settings.enableAutoCartClear === 'undefined') {
-          chat.settings.enableAutoCartClear = false;
+          chat.settings.enableAutoCartClear = true;
         }
         if (!chat.status) chat.status = {
           text: '在线',

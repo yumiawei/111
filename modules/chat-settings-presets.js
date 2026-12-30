@@ -33,7 +33,7 @@
       groupActionCooldownMinutes: chat.settings.groupActionCooldownMinutes || 30,
       
       // ===== 记忆设置 =====
-      maxMemory: chat.settings.maxMemory || 10,
+      maxMemory: chat.settings.maxMemory || 200,
       shortTermMemorySwitch: {
         enabled: chat.settings.shortTermMemorySwitch?.enabled === true,
         threshold: chat.settings.shortTermMemorySwitch?.threshold || 1,
@@ -297,14 +297,25 @@
     await db.globalSettings.put(next);
     state.globalSettings.chatSettingsDefaults = next.chatSettingsDefaults;
   }
-  // 她定的默认开十项（乐谱+旁白算一项）：未设置时默认打开，
-  // 已有显式 true/false 不覆盖；用户默认模板仍可覆盖新聊天。
-  const DEFAULT_ON_CHAT_SETTINGS = ['enableAutoMemory', 'enableStickerVision', 'enableStickerSmartMatch', 'enableTimePerception', 'enableChatFiles', 'enableMusicTimeAwareness', 'enableSynthMusic', 'enableNarratorMode', 'phoneViewingAwareness', 'enableCoupleSpacePrompt', 'enableCoupleSpaceContent'];
+  // 她定的默认开项：未设置时默认打开，已有显式 true/false 不覆盖；
+  // 用户默认模板仍可覆盖新聊天。已有聊天的存量开关由启动迁移一次性打开。
+  const DEFAULT_ON_CHAT_SETTINGS = ['enableAutoMemory', 'enableStickerVision', 'enableStickerSmartMatch', 'enableTimePerception', 'enableChatFiles', 'enableMusicTimeAwareness', 'enableSynthMusic', 'enableNarratorMode', 'phoneViewingAwareness', 'enableCoupleSpacePrompt', 'enableCoupleSpaceContent', 'enableCoupleSpaceNotify', 'enableCharacterSpark', 'enableTodoList', 'enableAutoCartClear'];
   function applyDefaultOnChatSettings(chat) {
     if (!chat) return chat;
     chat.settings = chat.settings || {};
     for (const key of DEFAULT_ON_CHAT_SETTINGS) {
       if (typeof chat.settings[key] === 'undefined') chat.settings[key] = true;
+    }
+    // 短期记忆默认 200 条：未设置或仍是旧默认 10 时填 200，手动改过的不覆盖。
+    if (typeof chat.settings.maxMemory === 'undefined' || chat.settings.maxMemory === 10) {
+      chat.settings.maxMemory = 200;
+    }
+    // 自动生成 Char 待办默认打开（仅单聊，显式关过的不覆盖）。
+    if (!chat.isGroup) {
+      chat.settings.characterTodos = chat.settings.characterTodos || {};
+      if (typeof chat.settings.characterTodos.auto === 'undefined') {
+        chat.settings.characterTodos.auto = true;
+      }
     }
     return chat;
   }

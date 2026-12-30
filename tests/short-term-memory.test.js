@@ -46,7 +46,7 @@ test('阈值、切换后条数可独立修改，开关关闭及旧聊天沿用�
   assert.equal(api.effectiveLimit(chat), 600);
   delete chat.settings.shortTermMemorySwitch;
   assert.equal(api.effectiveLimit(chat), 600);
-  assert.equal(api.effectiveLimit({ settings: {} }), 10);
+  assert.equal(api.effectiveLimit({ settings: {} }), 200);
 });
 
 test('每个聊天单独判断，不累计挂载记忆、结构化内部条目或普通记忆概况', () => {
@@ -79,7 +79,7 @@ test('独立群聊只统计本群成员的长期记忆存档，不使用旧共�
 test('非法条数不会导致无限或负数历史截取', () => {
   const { api, chat } = fixture();
   chat.settings.maxMemory = -1;
-  assert.equal(api.effectiveLimit(chat), 10);
+  assert.equal(api.effectiveLimit(chat), 200);
   chat.settings.shortTermMemorySwitch = { enabled: true, threshold: 0, after: -50 };
   chat.longTermMemory = [{ content: '记忆' }];
   assert.equal(api.effectiveLimit(chat), 100);
