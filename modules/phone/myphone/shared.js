@@ -45,7 +45,7 @@
       heading('允许用哪些作品替换入口'),note('角色只会看到勾选的作品名称。不会自动授予作品单聊权限。'),replacements);
     const update=()=>targets.hidden=!toggles.modify.checked;
     toggles.modify.onchange=update;update();main.append(targets);
-    main.append(heading('单聊联动'));
+    main.append(heading('单聊记忆'));
     toggle('memory','记住偷偷查看的内容');
     toggle('self','允许角色自行开启偷看记忆');
     main.append(note('记忆关闭时，不会据此聊天或报销。角色自行开启后只记住之后的新查看。应用修改权限独立生效。'));
@@ -54,7 +54,10 @@
     main.append(btn('保存权限',async()=>{
       const flags=Object.fromEntries(Object.entries(toggles).map(([k,n])=>[k,n.checked]));
       if(flags.modify&&!apps.ids().length)throw Error('请勾选允许修改的应用。');
-      data.grants[id]={...g,...flags,mode:mode.value,targets:apps.ids(),replacements:replacements.ids(),works:workSwitches(),
+      const workGrants=workSwitches();
+      data.grants[id]={...g,...flags,mode:mode.value,targets:apps.ids(),replacements:replacements.ids(),
+        works:Array.isArray(workGrants)?workGrants:workGrants.works,
+        autoWorks:Array.isArray(workGrants)?(g.autoWorks||[]):workGrants.autoWorks,
         memoryByRole:flags.memory&&g.memory?g.memoryByRole:null};
       await save();refresh();await settings(id,back);notice('权限已保存');
     },'pw-primary'),heading('恢复角色的改动'),note('撤销一项改动会回到此前生效的版本。移除的应用数据仍保留。'));

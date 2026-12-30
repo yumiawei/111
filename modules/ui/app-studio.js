@@ -89,7 +89,12 @@
   }
   const rights=d=>d.permissions.map(k=>permissions[k]).join('、')||'不读取角色私人资料';
   const values=w=>data.privateData[w.id]||{};
+  // Two separate switches per chat: grants.works = app-use grant (ask/send
+  // inside the work), grants.autoWorks = opt-in single-chat auto-reply
+  // (afterSend). Existing grants keep app use; auto-reply defaults off
+  // until explicitly enabled, so HTML works never auto-reply by default.
   const active=(w,id)=>w.enabled&&data.works.includes(w)&&W.grants(id).works?.includes(w.id);
+  const autoActive=(w,id)=>Boolean(active(w,id)&&w.def.prompt&&W.grants(id).autoWorks?.includes(w.id));
   function monogram(d){
     const mark=el('span','pw-monogram',Array.from(d.name)[0]);
     mark.setAttribute('aria-hidden','true');
@@ -103,7 +108,7 @@
     main.append(section('将使用的权限','shield'),note(rights(d)));
     if(d.prompt)main.append(section('聊天提示词','link'),el('div','pw-text',d.prompt));
     for(const b of d.blocks)if(['ask','send'].includes(b.op))main.append(note(ops[b.op]+' · '+b.value));
-    main.append(el('div','pw-hint',note('单聊联动默认关闭，在聊天设置中逐个开启。生成时会把角色设定、作品里填写的内容和已授权资料发给你配置的 AI 服务，可能产生费用。作品不能指定联网地址。')));
+    main.append(el('div','pw-hint',note('两个开关分开的哦：在聊天设置里开启「应用里使用」后，才能在应用里召唤角色、发到单聊；「单聊自动回复」是另一个开关，默认关闭，关着时你在单聊发消息应用不会自动回复。生成时会把角色设定、作品里填写的内容和已授权资料发给你配置的 AI 服务，可能产生费用。作品不能指定联网地址。')));
   }
   function install(d,old=null,back=studio){
     const main=page('review','检查作品',back);
@@ -111,12 +116,12 @@
     main.append(action('eye','预览并试用',()=>run({id:uid(),def:d,enabled:false},()=>install(d,old,back),true),'pw-secondary'),
       btn(old?'确认修改':'确认安装',async()=>{
         if(old){
-          for(const g of Object.values(data.grants))g.works=(g.works||[]).filter(id=>id!==old.id);
+          for(const g of Object.values(data.grants)){g.works=(g.works||[]).filter(id=>id!==old.id);g.autoWorks=(g.autoWorks||[]).filter(id=>id!==old.id);}
           data.works[data.works.indexOf(old)]={id:old.id,enabled:old.enabled,def:d};
         }else data.works.push({id:uid(),enabled:true,def:d});
         await save();refresh();await studio();notice('已保存到本机。');
       },'pw-primary'));
-    if(old)main.append(note('修改作品后，原来开启的单聊联动需要重新授权。已填写的内容仍保留。'));
+    if(old)main.append(note('修改作品后，「应用里使用」和「单聊自动回复」都需要重新开启。已填写的内容仍保留。'));
   }
   function share(w){
     const main=page('share','导出作品',studio);
@@ -146,7 +151,7 @@
   function manual(){
     return '请制作可导入 EPhone 的独立 JSON 对象，只返回 JSON。按此例的字段填写：\n'+JSON.stringify(sample())+
       '\n控件 kind 可用 '+JSON.stringify(kinds)+'。输入控件用 key 保存变量。display 的 value 或按钮的 value 用 {{变量名}} 引用保存值，{{role}} 表示所选角色名字，{{date}} 表示日期。变量用英文字母和数字。按钮 op 可用 '+JSON.stringify(ops)+
-      '，to 为写入变量名，send 不需要 to。ask 将 value 作为提示词，生成文字。prompt 是可选的单聊触发说明，未启用留空。permissions 按需填入权限名数组：'+JSON.stringify(permissions)+'。单聊回复或 send 需要 send。target 留空表示新应用，也可以填以下入口编号：'+JSON.stringify(W.homeApps())+
+      '，to 为写入变量名，send 不需要 to。ask 将 value 作为提示词，生成文字。prompt 是可选的单聊自动回复说明：只有用户另外开启「单聊自动回复」开关时才会在单聊发消息后触发，默认不触发；不需要就留空。permissions 按需填入权限名数组：'+JSON.stringify(permissions)+'。单聊回复或 send 需要 send。target 留空表示新应用，也可以填以下入口编号：'+JSON.stringify(W.homeApps())+
       '。也可以做漂亮的 HTML 小应用：加一个 html 字段，值是单文件 HTML（内嵌 CSS 和 JS、全中文、粉色圆润好看、手机宽度适配），此时 blocks 可留空数组。HTML 直接在页面里运行，不要引用外部地址或图片、不要联网请求。HTML 里可用 window.ephone.ask(提示词) 返回 Promise 生成文字（走主 API、需用户选好已授权角色）、window.ephone.send(文字) 发到单聊（需 permissions 含 send）、window.ephone.role() 返回 Promise 得到所选角色名。';
   }
   function aiEditor(old=null){
@@ -246,14 +251,14 @@
     main.append(field('应用名称',name),field('使用说明',desc),
       field('查找可修改的入口',filter),field('独立应用或替换原功能',target),note('选择应用图标或功能按钮后，点击它会打开你的作品。关闭作品即可恢复。'),
       section('页面内容','layout'),blocks,el('div','pw-add-block',field('添加控件',kind),btn('＋ 添加控件',addBlock,'pw-add')),
-      section('使用权限','shield'),requested,field('单聊联动提示词（可留空）',prompt),
+      section('使用权限','shield'),requested,field('单聊自动回复提示词（可留空，留空不自动回复）',prompt),
       action('code','查看作品代码',()=>codeEditor(draft(),old),'pw-secondary'),action('eye','检查并预览',()=>install(validate(draft()),old,()=>visual(draft(),old)),'pw-primary'));
   }
   function expand(template,vars,c){
     return template.replace(/{{([A-Za-z][A-Za-z0-9_]*)}}/g,(_,k)=>k==='role'?c?.name||'':k==='date'?W.date(c?.id):Object.hasOwn(vars,k)?String(vars[k]):'');
   }
   async function generate(w,c,instruction,vars){
-    if(!active(w,c.id))throw Error('请先在该角色的聊天设置中开启作品联动。');
+    if(!active(w,c.id))throw Error('请先在该角色的聊天设置中开启「应用里使用」。');
     const grant=W.grants(c.id);
     const permitted=k=>w.def.permissions.includes(k);
     const info=await W.context(c,permitted('history'),permitted('memory'));
@@ -578,12 +583,12 @@
     if(!w.enabled&&!preview)return main.append(note('此作品已关闭。'));
     const vars=preview?{}:(data.privateData[w.id]||={});
     const authorized=chats().filter(c=>active(w,c.id));
-    const role=select({'':'选择联动角色',...Object.fromEntries(authorized.map(c=>[c.id,c.name]))});
+    const role=select({'':'选择已授权角色',...Object.fromEntries(authorized.map(c=>[c.id,c.name]))});
     if(authorized.length===1)role.value=authorized[0].id;
     const usesAI=!!d.html||d.blocks.some(b=>['send','ask'].includes(b.op));
     if(preview)main.append(el('div','pw-hint',icon('eye'),note('试用不会保存数据、读取角色或发送消息。')));
     if(d.description)main.append(note(d.description));
-    if(usesAI)main.append(field('单聊已授权的角色',role),note('在单聊设置 → 权限与恢复里开启。'));
+    if(usesAI)main.append(field('应用里使用的角色',role),note('在单聊设置 → 权限与恢复里开启「应用里使用」就能召唤；「单聊自动回复」关着也不影响这里使用哦。'));
     const display=el('div',d.html?'pw-html-display':'');main.append(display);
     main.classList.toggle('pw-html-run',!!d.html);
     if(d.html){renderHtmlWork(w,vars,preview,role,display);return;}
@@ -667,7 +672,7 @@
     if(!confirmed)return;
     data.works=data.works.filter(item=>item.id!==w.id);
     if(data.privateData)delete data.privateData[w.id];
-    for(const g of Object.values(data.grants||{}))if(g)g.works=(g.works||[]).filter(id=>id!==w.id);
+    for(const g of Object.values(data.grants||{}))if(g){g.works=(g.works||[]).filter(id=>id!==w.id);g.autoWorks=(g.autoWorks||[]).filter(id=>id!==w.id);}
     await save();refresh();await studio();notice('已删除「'+name+'」');
   }
   function workItem(w){
@@ -694,10 +699,19 @@
   }
   function studioSettings(main,id){
     const works=data.works.filter(w=>w.enabled&&(w.def.html||w.def.permissions.length||w.def.prompt||w.def.blocks.some(b=>b.op==='ask')));
-    const old=W.grants(id).works||[];
+    const promptWorks=works.filter(w=>w.def.prompt);
+    const old=W.grants(id).works||[],oldAuto=W.grants(id).autoWorks||[];
     const box=pick(works.map(w=>[w.id,w.def.name+' · '+rights(w.def)]),old);
-    if(works.length)main.append(heading('自制应用'),note('按角色开启联动。有聊天提示词的作品会在你发文字后按提示词处理，可能额外调用 AI。'),box);
-    return ()=>[...old.filter(id=>!works.some(w=>w.id===id)),...box.ids()];
+    const autoBox=pick(promptWorks.map(w=>[w.id,w.def.name]),oldAuto);
+    if(works.length)main.append(heading('自制应用'),
+      note('🎀 应用里使用：勾选后才能在这个应用里召唤该角色、把内容发到单聊。'),
+      box,
+      note('💬 单聊自动回复（默认关）：只有勾选了，你在单聊发消息时应用才会自动回复；不勾就不会自动回复，也不影响在应用里使用。'),
+      promptWorks.length?autoBox:note('暂时没有带自动回复提示词的应用，这个开关不用管哦。'));
+    return ()=>({
+      works:[...old.filter(x=>!works.some(w=>w.id===x)),...box.ids()],
+      autoWorks:[...oldAuto.filter(x=>!promptWorks.some(w=>w.id===x)),...autoBox.ids()]
+    });
   }
   // One prompt-work reaction per chat per 10s: several enabled works
   // with prompts (or rapid user messages) must not each generate a
@@ -707,7 +721,7 @@
     if(c.isGroup)return;
     const now=Date.now(),prev=afterSendGuard.get(c.id);
     if(prev&&(prev.busy||now-prev.at<10000))return;
-    const works=data.works.filter(w=>active(w,c.id)&&w.def.prompt);
+    const works=data.works.filter(w=>autoActive(w,c.id));
     if(!works.length)return;
     afterSendGuard.set(c.id,{busy:true,at:now});
     try{
@@ -773,5 +787,5 @@
     };
     if(mods.length===1)run(mods[0],close,false,original);else choose();
   },true);
-  Object.assign(W,{studio:W.safe(studio),studioSettings,studioRestore,afterSend,decorate,validate,serialize,parse,calculate,run,active,sample,apps});
+  Object.assign(W,{studio:W.safe(studio),studioSettings,studioRestore,afterSend,decorate,validate,serialize,parse,calculate,run,active,autoActive,sample,apps});
 })(window.PhoneWorks);
