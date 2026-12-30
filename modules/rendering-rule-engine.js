@@ -115,7 +115,12 @@
         return attribute ? escapeHtml(value).replace(/[\s=`]/g, char => `&#${char.codePointAt(0)};`) : escapeHtml(value);
       }
       const value = capture(token, key);
-      return escapeCaptures && key !== '$' ? escapeHtml(value) : value;
+      if (!escapeCaptures || key === '$') return value;
+      const prefix = template.slice(0, offset);
+      const inTag = prefix.lastIndexOf('<') > prefix.lastIndexOf('>');
+      const inStyle = prefix.toLowerCase().lastIndexOf('<style') > prefix.toLowerCase().lastIndexOf('</style');
+      // 状态栏捕获多行文字：正文里换行成 <br>，属性/样式里保持转义原文。
+      return inTag || inStyle ? escapeHtml(value) : escapeHtml(value).replace(/\r\n?|\n/g, '<br>');
     });
   }
 
@@ -170,6 +175,12 @@
       if (!options.startMarker || !options.endMarker) throw new Error('请填写起始标记和结束标记');
       source = `${escapeRegex(options.startMarker)}([\\s\\S]*?)${escapeRegex(options.endMarker)}`;
     } else if (mode === 'regex') {
+      // 酒馆卡正则常带其它引擎的内联标志 (?s)/(?i:…)/(?P<name>…)，JS 不认会整条编译失败被跳过。
+      source = source.replace(/\(\?P</g, '(?<');
+      source = source.replace(/\(\?([ims]+)(?:-[ims]+)?([:)])/g, (whole, inline, tail) => {
+        for (const flag of inline) if (!flags.includes(flag)) flags += flag;
+        return tail === ':' ? '(?:' : '';
+      });
       if (source.startsWith('/') && source.lastIndexOf('/') > 0) {
         const slash = source.lastIndexOf('/');
         flags = source.slice(slash + 1);

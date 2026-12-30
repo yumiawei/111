@@ -306,9 +306,8 @@
 
 
     if (firstGreeting && typeof firstGreeting === 'string') {
-      const tempDiv = document.createElement('div');
-      tempDiv.innerHTML = firstGreeting;
-      const cleanGreeting = (tempDiv.textContent || tempDiv.innerText || "").replace(/原作者.*?开局/s, '').trim();
+      // 保留开场白里的状态栏 HTML/标签，渲染时净化成卡片；以前剥成纯文字状态栏就没了。
+      const cleanGreeting = firstGreeting.replace(/原作者.*?开局/s, '').trim();
 
       if (cleanGreeting) {
         newChat.history.push({

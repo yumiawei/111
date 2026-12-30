@@ -15,6 +15,49 @@
     };
   }
 
+  // 酒馆卡状态栏：AI 常直接在消息里发 HTML 块 / ```html 围栏 / <status>…</status>，
+  // 没有正则规则时以前会被整体转义成纯文字。这里把块级 HTML 净化后渲染成卡片，
+  // 正文仍走转义富文本；脚本/框架/on* 事件一律由 sanitizeCardHtml 剥掉。
+  const CARD_BLOCK_TAGS = new Set(['DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'FIGURE', 'ASIDE', 'DETAILS', 'TABLE', 'UL', 'OL', 'BLOCKQUOTE', 'STYLE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'PRE']);
+  function hasCardHtml(text) {
+    return /```html[\s\S]*?```/i.test(text)
+      || /<(style|div|section|article|details|table|aside|header|footer|main|figure|blockquote|ul|ol|h[1-6])[\s>]/i.test(text)
+      || /<([a-z][a-z0-9_-]*)>[\s\S]*?<\/\1>/i.test(text.replace(/<\/?(b|i|em|strong|u|s|span|br|p|a|code|mark|small)\b[^>]*>/gi, ''));
+  }
+  function renderMixedCardHtml(text) {
+    const sanitize = window.RenderingRuleRuntime?.sanitizeCardHtml;
+    if (!sanitize) return null;
+    const rich = value => typeof window.renderSafeRichText === 'function'
+      ? window.renderSafeRichText(value)
+      : escapeHTML(value).replace(/\n/g, '<br>');
+    const renderChunk = chunk => {
+      const template = document.createElement('template');
+      template.innerHTML = chunk;
+      let html = '';
+      for (const node of [...template.content.childNodes]) {
+        if (node.nodeType === 3) { if (node.textContent.trim()) html += rich(node.textContent); continue; }
+        if (node.nodeType !== 1) continue;
+        if (CARD_BLOCK_TAGS.has(node.tagName)) { html += sanitize(node.outerHTML); continue; }
+        if (node.tagName.includes('-') || !['B', 'I', 'EM', 'STRONG', 'U', 'S', 'SPAN', 'BR', 'P', 'A', 'CODE', 'MARK', 'SMALL', 'IMG', 'HR'].includes(node.tagName)) {
+          // <status>/<状态栏> 等自定义状态标签：包成粉色状态卡，内容只作文字。
+          const label = /status/i.test(node.tagName) ? '状态栏' : node.tagName.toLowerCase();
+          html += `<div class="rr-status-card" style="background:linear-gradient(135deg,#ffe3ef,#fff7fa);border:1.5px solid #ffb3cd;border-radius:14px;padding:10px 12px;margin:6px 0;color:#7a2b4d;white-space:pre-wrap;word-break:break-word"><b style="display:block;margin-bottom:4px">🎀 ${escapeHTML(label)}</b>${escapeHTML(node.textContent.trim())}</div>`;
+          continue;
+        }
+        html += sanitize(node.outerHTML);
+      }
+      return html;
+    };
+    let html = '', last = 0;
+    for (const match of text.matchAll(/```html\s*\n?([\s\S]*?)```/gi)) {
+      html += renderChunk(text.slice(last, match.index));
+      html += sanitize(match[1]);
+      last = match.index + match[0].length;
+    }
+    html += renderChunk(text.slice(last));
+    return html || null;
+  }
+
   async function confirmPendingGroupReply(msg, chat) {
     const pending = msg.pendingGroupReply;
     const speaker = await window.CharacterIdentity.chooseGroupReplySpeaker(chat, pending.name);
@@ -345,8 +388,8 @@
     } else if (msg.recoveredGroupText) {
       contentHtml = escapeHTML(String(rawContent)).replace(/\n/g, '<br>');
     } else if (typeof rawContent === 'string' && rawContent.trim().startsWith('<') && rawContent.trim().endsWith('>')) {
-      contentHtml = rawContent;
-      bubble.classList.add('is-raw-html');
+      contentHtml = window.RenderingRuleRuntime?.sanitizeCardHtml(rawContent) ?? escapeHTML(rawContent);
+      bubble.classList.add('is-raw-html', 'is-card-like');
     } else if (msg.type === 'offline_text' || msg.type === 'share_link' || msg.type === 'share_card' || msg.type === 'location_share' || msg.type === 'ai_image' || msg.type === 'user_photo' || msg.type === 'voice_message' || msg.type === 'user_file' || msg.type === 'transfer' || msg.type === 'waimai_request' || msg.type === 'waimai_order' || msg.type === 'red_packet' || msg.type === 'poll' || msg.type === 'gift' || msg.type === 'realimag' || msg.type === 'naiimag' || msg.type === 'googleimag' || msg.type === 'openaiimag' || msg.type === 'modelscopeimag' || msg.type === 'kinship_request' || msg.type === 'forwarded_email' || msg.type === 'reddit_share' || msg.type === 'playlist_share' || msg.type === 'couple_invite' || msg.type === 'couple_invite_response') {
 
       if (msg.type === 'offline_text') {
@@ -1080,9 +1123,11 @@
             plainText = cleanedContent.replace(/[〖【][^〗】]*[〗】]/g, '');
           }
           
-          contentHtml = typeof window.renderSafeRichText === 'function'
+          const mixedCard = !isUser && hasCardHtml(plainText) ? renderMixedCardHtml(plainText) : null;
+          if (mixedCard) bubble.classList.add('is-card-like');
+          contentHtml = mixedCard ?? (typeof window.renderSafeRichText === 'function'
             ? window.renderSafeRichText(plainText)
-            : parseMarkdown(plainText).replace(/\n/g, '<br>');
+            : parseMarkdown(plainText).replace(/\n/g, '<br>'));
         }
       }
     }

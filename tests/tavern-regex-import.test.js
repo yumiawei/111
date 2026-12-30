@@ -56,3 +56,14 @@ test('默认开十项：未设置打开、显式 false 不覆盖', () => {
     assert.equal(chat.settings[key], key === 'enableChatFiles' ? false : true, key);
   }
 });
+
+test('酒馆正则内联标志 (?s)/(?i:)/(?P< 不再编译失败', () => {
+  const rule = { name: '状态栏', chatId: ['chat_1'], regex: '(?s)<status>(?<body>.*?)</status>', template: '<div>$<body></div>', isEnabled: true, options: { stages: ['display'], roles: ['assistant'], allowStyleHtml: true } };
+  const result = engine.run('hi <status>line1\nline2</status>', [rule], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(result.isHtml, true);
+  assert.ok(result.content.includes('line1'));
+  const named = { ...rule, regex: '(?i)<STATUS>(?P<body>[\\s\\S]*?)</STATUS>' };
+  const second = engine.run('<status>ok</status>', [named], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(second.isHtml, true);
+  assert.ok(second.content.includes('<div>ok</div>'));
+});

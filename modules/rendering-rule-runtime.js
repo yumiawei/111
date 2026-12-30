@@ -16,8 +16,9 @@
     if (workerBlob) { URL.revokeObjectURL(workerBlob); workerBlob = null; }
   }
 
+  let workerMode = location.protocol === 'file:' ? 'blob' : 'url';
   function createWorker() {
-    if (location.protocol === 'file:') {
+    if (workerMode === 'blob') {
       workerBlob = URL.createObjectURL(new Blob([engine.workerSource], { type: 'text/javascript' }));
       return new Worker(workerBlob);
     }
@@ -53,15 +54,10 @@
   }
 
   function directFallback(input, rules, chatId, meta, stage, preview) {
-    const safe = [], warnings = [];
-    for (const rule of rules) {
-      // Fail closed for regular expressions when they cannot be interrupted.
-      if (rule.options && (rule.options.matchMode || 'regex') === 'regex' && !['map', 'format'].includes(rule.options.action)) {
-        warnings.push(`${rule.name}：浏览器无法隔离执行正则，已跳过；可使用普通文字匹配`);
-      } else safe.push(rule);
-    }
-    const result = engine.run(input, safe, chatId, meta, stage, preview);
-    result.warnings.push(...warnings);
+    // Worker 起不来时（如 Via WebView 拦 worker 脚本）直接执行用户自己的规则，
+    // 不能整条跳过——那会让酒馆卡状态栏永远只显示纯文字。引擎自带匹配/输出上限。
+    const result = engine.run(input, rules, chatId, meta, stage, preview);
+    result.warnings.push('隔离执行不可用，已直接运行渲染规则');
     return result;
   }
 
@@ -109,7 +105,12 @@
         element.textContent = element.textContent
           .replace(/@import[^;]+;/gi, '')
           .replace(/expression\s*\([^)]*\)/gi, '')
-          .replace(/url\s*\(\s*['"]?\s*javascript:[^)]*\)/gi, 'none');
+          .replace(/url\s*\(\s*['"]?\s*javascript:[^)]*\)/gi, 'none')
+          // 卡片样式只能管自己：去掉命中 html/body/:root/* 的全局规则与 fixed 覆盖。
+          .replace(/(^|(?<=\}))([^{}]*)\{([^{}]*)\}/g, (whole, brace, selector, body) =>
+            /(^|[\s,>+~])(html|body|:root|\*)(?=$|[\s,>+~.:#\[])/i.test(selector.trim())
+              ? brace
+              : `${brace}${selector}{${body.replace(/position\s*:\s*fixed/gi, 'position:absolute')}}`);
       }
       for (const attribute of [...element.attributes]) {
         const name = attribute.name.toLowerCase();
@@ -117,6 +118,7 @@
         if (name.startsWith('on') || name === 'srcdoc' || name === 'formaction' || name === 'xlink:href') { element.removeAttribute(name); continue; }
         if (name === 'style') {
           if (/expression|javascript:|[<>]/i.test(value)) element.removeAttribute(name);
+          else element.setAttribute('style', value.replace(/position\s*:\s*fixed/gi, 'position:absolute'));
           continue;
         }
         if ((name === 'href' || name === 'src') && !/^(https?:\/\/|data:image\/|\/[^/]|#)/i.test(value.trim())) { element.removeAttribute(name); continue; }
@@ -155,6 +157,7 @@
         for (let attempts = 0; attempts <= rules.length; attempts++) {
           result = await inWorker(input, active, chatId, meta, stage, preview);
           if (!('failed' in result)) break;
+          if (result.failed < 0 && workerMode === 'url') { workerMode = 'blob'; stopWorker(); continue; }
           if (result.failed < 0) { result = directFallback(input, active, chatId, meta, stage, preview); break; }
           warnings.push(`${active[result.failed].name}：${result.message}`);
           active = active.filter((_, index) => index !== result.failed);

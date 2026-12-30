@@ -129,7 +129,7 @@
               }
             }
 
-            if (key === 'chara') {
+            if (key === 'chara' || key === 'ccv3') {
               try {
                 const binaryString = atob(value);
                 const bytes = new Uint8Array(binaryString.length);
@@ -137,7 +137,7 @@
                   bytes[i] = binaryString.charCodeAt(i);
                 }
                 const decodedData = new TextDecoder('utf-8').decode(bytes);
-                charaData = JSON.parse(decodedData);
+                if (key === 'ccv3' || !charaData) charaData = JSON.parse(decodedData); // ccv3(V3)优先于chara(V2)
               } catch (e) {
                 console.error("解析chara数据失败:", e);
               }
