@@ -139,7 +139,13 @@
     const cast = references.length === 2
       ? 'Generate one image with both USER and CHAR as two distinct people. Keep each face matched to its own reference, without blending or swapping their features.'
       : `Generate one image of ${labels[references[0].role]}. Keep their facial identity recognizable.`;
-    return `${people} ${cast} Follow this scene for the framing, lighting, expression and pose: ${prompt}`;
+    // 只锁脸不锁画风时，编辑模型（尤其魔搭 Qwen-Image-Edit）会自己加冷蓝紫、
+    // 高对比的暗黑滤镜，和原图暖粉柔光完全两个样。明确要求保原图风格色调。
+    const style = 'Preserve the reference image\'s original art style, color palette, lighting, skin tone and hair color. ' +
+      'Use soft, natural, gentle colors with even, flattering lighting. ' +
+      'Avoid cold blue or purple color casts, harsh contrast, oversaturation, dark moody filters and horror-like tones, ' +
+      'unless the scene explicitly asks for them.';
+    return `${people} ${cast} ${style} Follow this scene for the framing, expression and pose: ${prompt}`;
   }
 
   async function generateGeminiImage(prompt, references, apiTrace) {

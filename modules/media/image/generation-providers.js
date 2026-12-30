@@ -884,7 +884,9 @@
           model,
           prompt: finalPrompt,
           n: 1,
-          image_url: imageUrls
+          image_url: imageUrls,
+          // 锁脸编辑模型容易自己加冷蓝紫高对比暗黑滤镜，负面词压住偏色
+          negative_prompt: 'cold blue color cast, purple color cast, harsh contrast, oversaturated colors, dark moody filter, horror atmosphere, pale bluish skin, dramatic cinematic lighting'
         } : {
           model,
           prompt: finalPrompt,
