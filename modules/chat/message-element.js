@@ -66,6 +66,32 @@
   }
   window.__parsePlainStatus = parsePlainStatus;
 
+  // 旧消息存下来时 <STATUS> 标签可能已丢，只剩纯文字键值串，卡的正则
+  // （find 里带 <STATUS>…</STATUS>）匹配不到，就会落到粉色兜底卡。
+  // 兜底前先把键值重组回 <STATUS>…</STATUS> 再跑一遍卡规则：
+  // 规则产出 HTML 就用卡原样样式（如微博卡），没有对应规则才粉色兜底。
+  function rebuildPlainStatusBlock(text) {
+    const parsed = parsePlainStatus(text);
+    if (!parsed) return null;
+    const lines = parsed.items.map((item, i) => {
+      // 非最后一项压成一行：卡的 find 多是「键:\s*([^\n]*?)」逐项捕获。
+      const value = i + 1 < parsed.items.length
+        ? item.value.replace(/\s*\n\s*/g, ' ')
+        : item.value;
+      return `${item.key}: ${value}`;
+    });
+    return { prefix: parsed.prefix, block: `<STATUS>\n${lines.join('\n')}\n</STATUS>` };
+  }
+  window.__rebuildPlainStatusBlock = rebuildPlainStatusBlock;
+  async function tryRebuiltStatusRules(text, chatId, ruleMeta) {
+    if (/<\/?STATUS>/i.test(String(text || ''))) return null; // 带标签的已在前面跑过规则
+    const rebuilt = rebuildPlainStatusBlock(text);
+    if (!rebuilt) return null;
+    const ruled = await applyRenderingRulesDetailed(rebuilt.block, chatId, ruleMeta);
+    if (!ruled?.isHtml || ruled.content === rebuilt.block) return null;
+    return { prefix: rebuilt.prefix, html: ruled.content, excluded: ruled.excluded };
+  }
+
   function renderMixedCardHtml(text) {
     const sanitize = window.RenderingRuleRuntime?.sanitizeCardHtml;
     if (!sanitize) return null;
@@ -441,7 +467,12 @@
       } else if (ruled && ruled.content !== rawContent) {
         const richBase = value => typeof window.renderSafeRichText === 'function'
           ? window.renderSafeRichText(value) : escapeHTML(value).replace(/\n/g, '<br>');
-        contentHtml = renderPlainStatusCard(ruled.content, richBase) ?? richBase(ruled.content);
+        // 规则把标签剥掉只剩纯文字串时，重组 <STATUS> 再跑一遍卡规则。
+        const rebuiltStatus = !isUser
+          ? await tryRebuiltStatusRules(ruled.content, chat.id, ruleMeta) : null;
+        contentHtml = rebuiltStatus
+          ? (rebuiltStatus.prefix ? richBase(rebuiltStatus.prefix) : '') + rebuiltStatus.html
+          : renderPlainStatusCard(ruled.content, richBase) ?? richBase(ruled.content);
       } else {
         contentHtml = (hasCardHtml(rawContent) ? renderMixedCardHtml(rawContent) : null)
           ?? window.RenderingRuleRuntime?.sanitizeCardHtml(rawContent) ?? escapeHTML(rawContent);
@@ -1185,10 +1216,19 @@
           const richBase = value => typeof window.renderSafeRichText === 'function'
             ? window.renderSafeRichText(value)
             : parseMarkdown(value).replace(/\n/g, '<br>');
-          // 规则没产出 HTML 时才用纯文本状态兜底，不盖卡自带样式。
-          const statusCard = !isUser && !mixedCard ? renderPlainStatusCard(plainText, richBase) : null;
-          if (statusCard) bubble.classList.add('is-card-like');
-          contentHtml = mixedCard ?? statusCard ?? richBase(plainText);
+          // 纯文字状态串先重组 <STATUS> 再跑卡规则（如微博卡），
+          // 规则没产出 HTML 时才用粉色纯文本状态兜底，不盖卡自带样式。
+          const rebuiltStatus = !isUser && !mixedCard
+            ? await tryRebuiltStatusRules(plainText, chat.id, ruleMeta) : null;
+          if (rebuiltStatus?.excluded) wrapper.hidden = true;
+          const statusCard = !isUser && !mixedCard && !rebuiltStatus
+            ? renderPlainStatusCard(plainText, richBase) : null;
+          if (rebuiltStatus || statusCard) bubble.classList.add('is-card-like');
+          contentHtml = mixedCard
+            ?? (rebuiltStatus
+              ? (rebuiltStatus.prefix ? richBase(rebuiltStatus.prefix) : '') + rebuiltStatus.html
+              : null)
+            ?? statusCard ?? richBase(plainText);
         }
       }
     }

@@ -114,3 +114,47 @@ test('纯文本状态兜底解析：截图同款成卡、普通聊天不误伤',
   assert.equal(parse('时间: 明天见'), null);
   assert.equal(parse('她说心情: 很好，然后聊了很久很久，中间隔了好多话好多话好多话好多话好多话好多话好多话好多话好多话，地点: 湖边，天气: 晴'), null);
 });
+
+test('旧消息纯文字状态串：重组 <STATUS> 后走卡正则出微博卡、不是粉色兜底', async () => {
+  const window = {};
+  const ctx = vm.createContext({ window, console, document: { createElement: () => ({}) } });
+  const source = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  const start = source.indexOf('const STATUS_KEYS');
+  const end = source.indexOf('function renderMixedCardHtml');
+  vm.runInContext('const escapeHTML = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");\n' + source.slice(start, end), ctx);
+  const plain = '关注: 128 粉丝: 5200万 好感: 100 时间: 2026-12-30 13:32 天气: 冬日晴朗 地点: 湖畔顶层大平层客厅 心声: 这小家伙一发个靠近的表情包过来，我就有点手痒想亲她了。';
+  const rebuilt = window.__rebuildPlainStatusBlock(plain);
+  assert.ok(rebuilt.block.startsWith('<STATUS>'));
+  assert.ok(rebuilt.block.includes('关注: 128'));
+  assert.ok(rebuilt.block.includes('心声: 这小家伙'));
+  // 她那条卡正则结构：find 带 <STATUS> 标签，replace 是微博卡 HTML（$1-$7）。
+  const rule = {
+    name: '微博状态栏', chatId: ['chat_1'], isEnabled: true,
+    regex: '<STATUS>\\s*关注:\\s*([^\\n]*?)\\s*粉丝:\\s*([^\\n]*?)\\s*好感:\\s*([^\\n]*?)\\s*时间:\\s*([^\\n]*?)\\s*天气:\\s*([^\\n]*?)\\s*地点:\\s*([^\\n]*?)\\s*心声:\\s*([\\s\\S]*?)\\s*</STATUS>',
+    template: '<div class="stb-wb-wrapper"><input type="checkbox" id="stb-wb-toggle"><label for="stb-wb-toggle">演员-林夏宜 发布了新微博</label><div class="stb-wb-main"><span>$1</span> 关注 <span>$2</span> 粉丝 专属好感 $3% $4 $5 发布于 $6 <div>$7</div></div></div>',
+    options: { stages: ['display'], roles: ['assistant'], allowStyleHtml: true }
+  };
+  // 纯文字串直接跑规则匹配不到（这就是之前落粉色兜底的原因）。
+  const direct = engine.run(plain, [rule], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(direct.isHtml, false);
+  // 重组后再跑：出卡自带微博卡。
+  const ruled = engine.run(rebuilt.block, [rule], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(ruled.isHtml, true);
+  assert.ok(ruled.content.includes('stb-wb-wrapper'));
+  assert.ok(ruled.content.includes('5200万'));
+  assert.ok(ruled.content.includes('专属好感 100%'));
+  assert.ok(!ruled.content.includes('rr-status-card'));
+  // 新消息带标签时直接走卡正则。
+  const fresh = engine.run('<STATUS>\n关注: 128\n粉丝: 5200万\n好感: 100\n时间: 2026-12-30 13:32\n天气: 冬日晴朗\n地点: 湖畔顶层大平层客厅\n心声: 想亲她。\n</STATUS>', [rule], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(fresh.isHtml, true);
+  assert.ok(fresh.content.includes('stb-wb-wrapper'));
+  // 没有对应规则时重组也不产 HTML，调用方才用粉色兜底。
+  const noRule = engine.run(rebuilt.block, [], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(noRule.isHtml, false);
+  // tryRebuiltStatusRules 全链路：有规则出微博卡、无规则返回 null 走粉色兜底。
+  ctx.applyRenderingRulesDetailed = async block => engine.run(block, [rule], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  const viaHelper = await vm.runInContext(`tryRebuiltStatusRules(${JSON.stringify(plain)}, 'chat_1', {})`, ctx);
+  assert.ok(viaHelper.html.includes('stb-wb-wrapper'));
+  ctx.applyRenderingRulesDetailed = async block => engine.run(block, [], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(await vm.runInContext(`tryRebuiltStatusRules(${JSON.stringify(plain)}, 'chat_1', {})`, ctx), null);
+});
