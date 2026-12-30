@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>正在更新…</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(160deg,#ffeef6,#ffd9ea);font-family:sans-serif;color:#c2437f}
+  .card{background:#fff;border-radius:28px;padding:36px 30px;text-align:center;
+    box-shadow:0 10px 34px rgba(230,120,170,.35);margin:20px}
+  .heart{font-size:44px;animation:pulse 1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+  h1{font-size:22px;margin:14px 0 8px}
+  p{margin:0;font-size:15px;color:#e08bb3}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="heart">🩷</div>
+  <h1>正在更新…</h1>
+  <p>只清旧缓存，聊天和角色都不会动哦</p>
+</div>
+<script>
+(async function () {
+  // 强制更新入口：注销 service worker + 删除 Cache Storage 后回首页。
+  // 绝不碰 localStorage / IndexedDB / cookie——聊天、角色、钥匙都在本地数据里。
+  try {
+    if ('serviceWorker' in navigator) {
+      var regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(function (r) { return r.unregister(); }));
+    }
+  } catch (e) { /* 注销失败也继续清缓存 */ }
+  try {
+    if ('caches' in window) {
+      var names = await caches.keys();
+      await Promise.all(names.map(function (n) { return caches.delete(n); }));
+    }
+  } catch (e) { /* 清缓存失败也继续跳转 */ }
+  location.replace('/?v=' + Date.now());
+})();
+</script>
+</body>
+</html>
