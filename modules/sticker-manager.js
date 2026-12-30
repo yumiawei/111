@@ -725,6 +725,19 @@ https://xx.com/4.jpg 疑惑`;
     });
 
 
+    const selectAllBtn = document.getElementById('select-all-sticker-binding-btn');
+    const syncSelectAllLabel = () => {
+      const boxes = Array.from(listEl.querySelectorAll('.sticker-binding-checkbox'));
+      if (selectAllBtn) selectAllBtn.textContent = boxes.length && boxes.every(cb => cb.checked) ? '取消全选' : '一键全选';
+    };
+    if (selectAllBtn) selectAllBtn.onclick = () => {
+      const boxes = Array.from(listEl.querySelectorAll('.sticker-binding-checkbox'));
+      const target = !boxes.every(cb => cb.checked);
+      boxes.forEach(cb => { cb.checked = target; });
+      syncSelectAllLabel();
+    };
+    listEl.onchange = syncSelectAllLabel;
+    syncSelectAllLabel();
     document.getElementById('save-sticker-binding-btn').onclick = () => saveStickerCategoryBindings(categoryId);
     document.getElementById('cancel-sticker-binding-btn').onclick = () => modal.classList.remove('visible');
 
