@@ -1,11 +1,11 @@
-// Portable works are declarative instructions, or an HTML page rendered in
-// an iframe. NOTE (2026-12-30): sandboxed (opaque-origin) iframes plus a CSP
-// meta made the work's main <script> silently not execute in the user's Via
-// browser (inline onclick fired, functions undefined), across srcdoc and
-// Blob loading. HTML works therefore run same-origin in a Blob iframe with
-// a shim that replaces storage and blocks network APIs; that is NOT a hard
-// security boundary against a malicious work, so the install preview tells
-// the user to only import works she generated herself.
+// Portable works are declarative instructions, or an HTML page rendered
+// directly in the run page (no iframe). NOTE (2026-12-30): in the user's
+// Via browser every iframe variant (sandboxed/srcdoc/Blob, with or without
+// CSP) rendered the work but never executed its main <script>, so buttons
+// were dead. HTML works therefore render inline with scoped styles and
+// shadowed globals; that is NOT a hard security boundary against a
+// malicious work, so the install preview tells the user to only import
+// works she generated herself.
 ((W)=>{
   'use strict';
   const {data,uid,save,el,btn,input,select,field,pick,row,note,heading,notice,chat,chats,close,refresh,action,icon,section,emptyState}=W;
@@ -147,7 +147,7 @@
     return '请制作可导入 EPhone 的独立 JSON 对象，只返回 JSON。按此例的字段填写：\n'+JSON.stringify(sample())+
       '\n控件 kind 可用 '+JSON.stringify(kinds)+'。输入控件用 key 保存变量。display 的 value 或按钮的 value 用 {{变量名}} 引用保存值，{{role}} 表示所选角色名字，{{date}} 表示日期。变量用英文字母和数字。按钮 op 可用 '+JSON.stringify(ops)+
       '，to 为写入变量名，send 不需要 to。ask 将 value 作为提示词，生成文字。prompt 是可选的单聊触发说明，未启用留空。permissions 按需填入权限名数组：'+JSON.stringify(permissions)+'。单聊回复或 send 需要 send。target 留空表示新应用，也可以填以下入口编号：'+JSON.stringify(W.homeApps())+
-      '。也可以做漂亮的 HTML 小应用：加一个 html 字段，值是单文件 HTML（内嵌 CSS 和 JS、全中文、粉色圆润好看、手机宽度适配），此时 blocks 可留空数组。HTML 在 iframe 里运行，不要引用外部地址或图片、不要联网请求。HTML 里可用 window.ephone.ask(提示词) 返回 Promise 生成文字（走主 API、需用户选好已授权角色）、window.ephone.send(文字) 发到单聊（需 permissions 含 send）、window.ephone.role() 返回 Promise 得到所选角色名。';
+      '。也可以做漂亮的 HTML 小应用：加一个 html 字段，值是单文件 HTML（内嵌 CSS 和 JS、全中文、粉色圆润好看、手机宽度适配），此时 blocks 可留空数组。HTML 直接在页面里运行，不要引用外部地址或图片、不要联网请求。HTML 里可用 window.ephone.ask(提示词) 返回 Promise 生成文字（走主 API、需用户选好已授权角色）、window.ephone.send(文字) 发到单聊（需 permissions 含 send）、window.ephone.role() 返回 Promise 得到所选角色名。';
   }
   function aiEditor(old=null){
     const main=page('ai','让 AI 制作',studio);
@@ -280,6 +280,256 @@
       default:throw Error('未知操作');
     }
   }
+  // Scope a work's CSS to its container: prefix selectors with the scope
+  // class, map html/body/:root onto the container itself (so body.night
+  // toggles and :root variables keep working), keep @media/@supports/
+  // @keyframes, and drop external urls.
+  function scopeWorkCss(css,scope){
+    const splitSelectors=s=>{
+      const out=[];let depth=0,quote='',start=0;
+      for(let i=0;i<s.length;i++){
+        const ch=s[i];
+        if(quote){if(ch===quote&&s[i-1]!=='\\')quote='';continue;}
+        if(ch==='"'||ch==="'")quote=ch;
+        else if(ch==='('||ch==='[')depth++;
+        else if(ch===')'||ch===']')depth--;
+        else if(ch===','&&depth===0){out.push(s.slice(start,i));start=i+1;}
+      }
+      out.push(s.slice(start));
+      return out;
+    };
+    const scopeOne=sel=>{
+      let s=sel.trim();
+      if(!s)return s;
+      if(s==='*')return scope+','+scope+' *';
+      s=s.replace(/(^|[\s>+~])(?:html|body|:root)(?=$|[\s>+~.#[:])/gi,'$1'+scope);
+      s=s.replace(new RegExp('('+scope.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+)+','g'),scope+' ');
+      if(s===scope||s.startsWith(scope+' ')||s.startsWith(scope+'.')||s.startsWith(scope+'#')||s.startsWith(scope+':')||s.startsWith(scope+'[')||s.startsWith(scope+'>')||s.startsWith(scope+'+')||s.startsWith(scope+'~'))return s;
+      return scope+' '+s;
+    };
+    const stripUrls=text=>text.replace(/url\(\s*['"]?(?:https?:)?\/\/[^)]*\)/gi,'none');
+    try{
+      const doc=document.implementation.createHTMLDocument('');
+      const st=doc.createElement('style');
+      st.textContent=css;
+      doc.head.appendChild(st);
+      const walk=rules=>[...rules].map(rule=>{
+        if(rule.type===1)return splitSelectors(rule.selectorText).map(scopeOne).join(',')+'{'+stripUrls(rule.style.cssText)+'}';
+        if(rule.cssRules){
+          let head=null;
+          if(rule.media)head='@media '+rule.media.mediaText;
+          else if(rule.conditionText)head='@supports '+rule.conditionText;
+          else if(rule.name!=null)head='@layer '+rule.name;
+          if(head)return head+'{'+walk(rule.cssRules)+'}';
+        }
+        return stripUrls(rule.cssText);
+      }).join('\n');
+      return st.sheet?walk(st.sheet.cssRules):'';
+    }catch(e){
+      return '';
+    }
+  }
+  // Render an HTML work directly in the run page (no iframe): the user's
+  // Via browser rendered iframe works but never executed their main
+  // <script> (sandboxed/srcdoc/Blob alike), so buttons were dead. Body
+  // markup goes into a pink container, styles are scoped to it, and the
+  // work's scripts run in the parent page inside a Function scope whose
+  // parameters shadow window/document/storage/network globals. Top-level
+  // functions are hung on window so inline onclick can call them, and
+  // everything is cleaned up when the container leaves the page. This is
+  // not a hard security boundary; install preview warns to only import
+  // works she generated herself.
+  function renderHtmlWork(w,vars,preview,role,display){
+    const d=w.def;
+    const scopeClass='pw-html-scope-'+uid().replace(/[^A-Za-z0-9_-]/g,'');
+    const scope='.'+scopeClass;
+    const container=el('div','pw-html-app '+scopeClass);
+    container.style.cssText='width:100%;height:min(72vh,640px);overflow-y:auto;overscroll-behavior:contain;border:2px solid #f7c8dc;border-radius:24px;background:linear-gradient(160deg,#fff5f9,#ffe4f0);box-shadow:0 8px 24px rgba(244,143,177,.25);position:relative;z-index:1;touch-action:manipulation;-webkit-tap-highlight-color:transparent;';
+    const tip=el('div','pw-html-tip');
+    tip.style.cssText='display:none;position:sticky;bottom:10px;margin:10px;background:#fff0f6;border:1.5px solid #f7c8dc;color:#c2185b;border-radius:14px;padding:8px 12px;font-size:12px;z-index:99999;';
+    const showTip=msg=>{tip.textContent='小应用脚本出错啦：'+msg;tip.style.display='block';};
+    // In-memory storage synced back to the work record (never the real
+    // localStorage, which holds EPhone's own data).
+    const mem=(!preview&&vars.__storage&&typeof vars.__storage==='object')?{...vars.__storage}:{};
+    const persist=()=>{if(preview)return;vars.__storage={...mem};save();};
+    const storage={
+      getItem:k=>{k=String(k);return Object.prototype.hasOwnProperty.call(mem,k)?mem[k]:null;},
+      setItem:(k,v)=>{mem[String(k)]=String(v);persist();},
+      removeItem:k=>{delete mem[String(k)];persist();},
+      clear:()=>{for(const k of Object.keys(mem))delete mem[k];persist();},
+      key:i=>Object.keys(mem)[i]||null,
+      get length(){return Object.keys(mem).length;}
+    };
+    let askBusy=false,lastSend=0;
+    const bridge={
+      ask:async prompt=>{
+        if(preview)throw Error('试用不访问角色，安装后就能用啦。');
+        const c=chat(role.value);
+        if(!c)throw Error('请先在上方选择已授权的角色。');
+        if(askBusy)throw Error('上一句还在生成，等一下下。');
+        askBusy=true;
+        try{return await generate(w,c,String(prompt||'').slice(0,4000),vars);}
+        finally{askBusy=false;}
+      },
+      send:async text=>{
+        if(preview)throw Error('试用不访问角色，安装后就能用啦。');
+        const c=chat(role.value);
+        if(!c)throw Error('请先在上方选择已授权的角色。');
+        if(Date.now()-lastSend<1000)throw Error('发太快啦，等一下下。');
+        lastSend=Date.now();
+        await dispatch(w,c,String(text||'').slice(0,4000));
+        notice('已发送到单聊');
+        return '好啦';
+      },
+      role:async()=>{
+        if(preview)return '';
+        const c=chat(role.value);
+        return c?.name||'';
+      }
+    };
+    const blocked=()=>{throw Error('小应用不能联网哦');};
+    // Tracked timers/listeners so leaving the page cleans everything up.
+    const timeouts=new Set(),intervals=new Set(),rafs=new Set(),listeners=[];
+    const sSetTimeout=(fn,ms,...args)=>{const id=setTimeout(()=>{timeouts.delete(id);if(typeof fn==='function')fn(...args);},ms);timeouts.add(id);return id;};
+    const sSetInterval=(fn,ms,...args)=>{const id=setInterval(()=>{if(typeof fn==='function')fn(...args);},ms);intervals.add(id);return id;};
+    const sClearTimeout=id=>{timeouts.delete(id);clearTimeout(id);};
+    const sClearInterval=id=>{intervals.delete(id);clearInterval(id);};
+    const sRaf=fn=>{const id=requestAnimationFrame(t=>{rafs.delete(id);fn(t);});rafs.add(id);return id;};
+    const sCancelRaf=id=>{rafs.delete(id);cancelAnimationFrame(id);};
+    const addWorkListener=(target,type,fn,options)=>{
+      if(typeof fn!=='function')return;
+      if(type==='DOMContentLoaded'||type==='load'){
+        queueMicrotask(()=>{try{fn(new Event(type));}catch(e){showTip(e.message||String(e));}});
+        return;
+      }
+      const host=(type==='resize'||type==='orientationchange')?window:target;
+      host.addEventListener(type,fn,options);
+      listeners.push({target:host,type,fn,options});
+    };
+    const docProxy=new Proxy(document,{
+      get(target,prop){
+        if(prop==='body'||prop==='documentElement'||prop==='head')return container;
+        if(prop==='cookie')return '';
+        if(prop==='title')return d.name;
+        if(prop==='querySelector')return s=>container.querySelector(s);
+        if(prop==='querySelectorAll')return s=>container.querySelectorAll(s);
+        if(prop==='getElementById')return id=>container.querySelector('#'+(window.CSS&&CSS.escape?CSS.escape(String(id)):String(id)));
+        if(prop==='getElementsByClassName')return n=>container.getElementsByClassName(n);
+        if(prop==='getElementsByTagName')return n=>container.getElementsByTagName(n);
+        if(prop==='addEventListener')return (type,fn,options)=>addWorkListener(container,type,fn,options);
+        if(prop==='removeEventListener')return ()=>{};
+        const value=Reflect.get(target,prop,target);
+        return typeof value==='function'?value.bind(target):value;
+      },
+      set(target,prop,value){
+        if(prop==='cookie'||prop==='title')return true;
+        return Reflect.set(target,prop,value);
+      }
+    });
+    const fakeWindow={};
+    Object.assign(fakeWindow,{
+      window:fakeWindow,self:fakeWindow,parent:fakeWindow,top:fakeWindow,globalThis:fakeWindow,
+      document:docProxy,ephone:bridge,localStorage:storage,sessionStorage:storage,
+      innerWidth:window.innerWidth,innerHeight:window.innerHeight,devicePixelRatio:window.devicePixelRatio,
+      navigator:{userAgent:navigator.userAgent,language:navigator.language,sendBeacon:()=>false},
+      location:{href:'about:blank',origin:'null',protocol:'about:',host:'',hostname:'',pathname:'blank',search:'',hash:'',reload(){},assign(){},replace(){}},
+      history:{pushState(){},replaceState(){},back(){},forward(){}},
+      fetch:blocked,XMLHttpRequest:blocked,WebSocket:blocked,EventSource:blocked,indexedDB:undefined,
+      open:()=>null,alert:msg=>notice(String(msg||'')),confirm:()=>false,prompt:()=>null,
+      setTimeout:sSetTimeout,setInterval:sSetInterval,clearTimeout:sClearTimeout,clearInterval:sClearInterval,
+      requestAnimationFrame:sRaf,cancelAnimationFrame:sCancelRaf,
+      getComputedStyle:window.getComputedStyle.bind(window),matchMedia:window.matchMedia.bind(window),
+      console,addEventListener:(type,fn,options)=>addWorkListener(container,type,fn,options),removeEventListener:()=>{}
+    });
+    // Parse the work: styles scoped, scripts collected, body markup in.
+    const parsed=new DOMParser().parseFromString(d.html,'text/html');
+    const cssText=[...parsed.querySelectorAll('style')].map(s=>s.textContent).join('\n');
+    const scripts=[...parsed.querySelectorAll('script')].filter(s=>!s.getAttribute('src')).map(s=>s.textContent);
+    parsed.querySelectorAll('script,style,link,meta,title,base,iframe,object,embed,frame,frameset').forEach(n=>n.remove());
+    parsed.body.querySelectorAll('*').forEach(n=>{
+      for(const attr of ['src','href','action','poster','background']){
+        const v=n.getAttribute&&n.getAttribute(attr);
+        if(v&&(/^\s*(?:https?:)?\/\//i.test(v)||/^\s*javascript:/i.test(v)))n.removeAttribute(attr);
+      }
+      if(n.removeAttribute)n.removeAttribute('srcset');
+    });
+    const styleEl=document.createElement('style');
+    styleEl.textContent=scopeWorkCss(cssText,scope);
+    container.append(styleEl);
+    [...parsed.body.childNodes].forEach(n=>container.append(document.importNode(n,true)));
+    if(parsed.body.classList.length)container.classList.add(...parsed.body.classList);
+    const bodyStyle=parsed.body.getAttribute('style');
+    if(bodyStyle)container.style.cssText+=';'+bodyStyle;
+    container.style.height='min(72vh,640px)';
+    container.style.overflowY='auto';
+    container.style.position='relative';
+    container.append(tip);
+    container.addEventListener('submit',e=>e.preventDefault());
+    container.addEventListener('click',e=>{
+      const a=e.target.closest&&e.target.closest('a');
+      if(a&&a.getAttribute('href')&&!/^#/.test(a.getAttribute('href')))e.preventDefault();
+    });
+    display.append(container,note('🎀 HTML 小应用 · 只导入自己生成的作品哦。'));
+    // Execute scripts in a Function scope with shadowed globals. A capture
+    // closure registered before the code runs can still collect top-level
+    // functions after a runtime error, so inline onclick keeps working.
+    const paramNames=['window','document','localStorage','sessionStorage','fetch','XMLHttpRequest','WebSocket','EventSource','navigator','location','parent','top','self','globalThis','ephone','alert','confirm','prompt','open','setTimeout','setInterval','clearTimeout','clearInterval','requestAnimationFrame','cancelAnimationFrame','indexedDB','history','__ephoneExports','__ephoneShowTip'];
+    const paramValues=[fakeWindow,docProxy,storage,storage,blocked,blocked,blocked,blocked,fakeWindow.navigator,fakeWindow.location,fakeWindow,fakeWindow,fakeWindow,fakeWindow,bridge,fakeWindow.alert,fakeWindow.confirm,fakeWindow.prompt,fakeWindow.open,sSetTimeout,sSetInterval,sClearTimeout,sClearInterval,sRaf,sCancelRaf,undefined,fakeWindow.history];
+    const exportNames=new Set();
+    scripts.forEach(code=>{
+      for(const m of code.matchAll(/(?:^|[\n;{}])\s*(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g))exportNames.add(m[1]);
+      for(const m of code.matchAll(/(?:^|[\n;{}])\s*(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\()/g))exportNames.add(m[1]);
+      for(const m of code.matchAll(/(?:^|[\n;{}])\s*(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?[A-Za-z_$][\w$]*\s*=>/g))exportNames.add(m[1]);
+    });
+    const names=[...exportNames].filter(n=>!paramNames.includes(n));
+    const exported={};
+    const runCode=code=>{
+      const exportsObj={};
+      const capture='__ephoneExports.__capture=function(){return {'+
+        names.map(n=>JSON.stringify(n)+':(function(){try{return '+n+';}catch(e){return undefined;}})()').join(',')+'};};\n';
+      const fn=new Function(...paramNames,capture+code);
+      try{fn(...paramValues,exportsObj,showTip);}
+      catch(e){showTip(e.message||String(e));throw e;}
+      finally{
+        try{if(exportsObj.__capture)Object.assign(exported,exportsObj.__capture());}catch(e){}
+      }
+    };
+    const onWindowError=e=>{
+      if(container.isConnected&&e.message&&/is not defined|is not a function/.test(e.message))showTip(e.message);
+    };
+    window.addEventListener('error',onWindowError);
+    try{
+      runCode(scripts.join('\n;\n'));
+    }catch(e){
+      if(e instanceof SyntaxError&&scripts.length>1){
+        for(const code of scripts){try{runCode(code);}catch(err){/* tip already shown */}}
+      }
+    }
+    const previous=new Map();
+    const hang=(name,value)=>{
+      if(value===undefined)return;
+      if(!previous.has(name))previous.set(name,{had:Object.prototype.hasOwnProperty.call(window,name),value:window[name]});
+      window[name]=value;
+    };
+    Object.entries(exported).forEach(([name,value])=>hang(name,value));
+    Object.entries(fakeWindow).forEach(([name,value])=>{
+      if(typeof value==='function'&&!paramNames.includes(name)&&name!=='addEventListener'&&name!=='removeEventListener')hang(name,value);
+    });
+    hang('ephone',bridge);
+    let cleaned=false;
+    const observer=new MutationObserver(()=>{
+      if(container.isConnected||cleaned)return;
+      cleaned=true;
+      timeouts.forEach(id=>clearTimeout(id));
+      intervals.forEach(id=>clearInterval(id));
+      rafs.forEach(id=>cancelAnimationFrame(id));
+      listeners.forEach(({target,type,fn,options})=>{try{target.removeEventListener(type,fn,options);}catch(e){}});
+      window.removeEventListener('error',onWindowError);
+      previous.forEach((prev,name)=>{if(prev.had)window[name]=prev.value;else delete window[name];});
+      observer.disconnect();
+    });
+    observer.observe(document.body,{childList:true,subtree:true});
+  }
   function run(w,back=studio,preview=false,original=null){
     const d=w.def,main=page('run',d.name,back,...(original?[btn('原功能',original)]:[]));
     if(!w.enabled&&!preview)return main.append(note('此作品已关闭。'));
@@ -292,91 +542,7 @@
     if(d.description)main.append(note(d.description));
     if(usesAI)main.append(field('单聊已授权的角色',role),note('在单聊设置 → 权限与恢复里开启。'));
     const display=el('div');main.append(display);
-    if(d.html){
-      const frame=document.createElement('iframe');
-      frame.className='pw-html-frame';
-      // No sandbox attribute and no CSP meta: in the user's Via browser a
-      // sandboxed opaque-origin iframe (srcdoc and Blob alike) rendered the
-      // work but never executed its main <script>. Same-origin Blob iframe
-      // + shim below is what actually runs there; see header note.
-      frame.title=d.name;
-      frame.style.cssText='width:100%;height:min(72vh,640px);border:2px solid #f7c8dc;border-radius:24px;background:linear-gradient(160deg,#fff5f9,#ffe4f0);box-shadow:0 8px 24px rgba(244,143,177,.25);display:block;position:relative;z-index:1;touch-action:manipulation;-webkit-tap-highlight-color:transparent;';
-      // Shim runs before the work's own scripts (injected into <head>):
-      // ephone bridge ready immediately, in-memory localStorage (sandboxed
-      // opaque origin throws on the real one, which silently kills many
-      // AI-generated apps), and a visible tip instead of a dead page when
-      // the work's script errors. Storage syncs back to the work record.
-      const stored=(!preview&&vars.__storage&&typeof vars.__storage==='object')?vars.__storage:{};
-      const shim='<script>(function(){var seq=0,pending={};window.addEventListener("message",function(e){var m=e.data||{};if(m.type==="ephone-ask-result"&&pending[m.id]){var p=pending[m.id];delete pending[m.id];if(m.error)p.reject(new Error(m.error));else p.resolve(m.text||"");}});function call(type,payload){return new Promise(function(resolve,reject){var id="m"+(++seq);pending[id]={resolve:resolve,reject:reject};parent.postMessage(Object.assign({type:type,id:id},payload||{}),"*");setTimeout(function(){if(pending[id]){delete pending[id];reject(new Error("等太久啦，再试一次"));}},120000);});}window.ephone={ask:function(prompt){return call("ephone-ask",{prompt:String(prompt||"")});},send:function(text){return call("ephone-send",{text:String(text||"")});},role:function(){return call("ephone-role",{});}};'
-        +'var mem='+JSON.stringify(stored).replace(/</g,'\\u003c')+';function storage(){return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(mem,k)?mem[k]:null;},setItem:function(k,v){k=String(k);v=String(v);mem[k]=v;try{parent.postMessage({type:"ephone-storage",key:k,value:v},"*");}catch(e){}},removeItem:function(k){k=String(k);delete mem[k];try{parent.postMessage({type:"ephone-storage",key:k,value:null},"*");}catch(e){}},clear:function(){mem={};try{parent.postMessage({type:"ephone-storage-clear"},"*");}catch(e){}},key:function(i){return Object.keys(mem)[i]||null;},get length(){return Object.keys(mem).length;}};}'
-        +'["localStorage","sessionStorage"].forEach(function(name){try{Object.defineProperty(window,name,{value:storage(),configurable:true});}catch(e){try{window[name]=storage();}catch(e2){}}});'
-        +'function blocked(){throw new Error("小应用不能联网哦");}["fetch","XMLHttpRequest","WebSocket","EventSource"].forEach(function(name){try{Object.defineProperty(window,name,{value:blocked,configurable:true});}catch(e){try{window[name]=blocked;}catch(e2){}}});try{if(navigator.sendBeacon)navigator.sendBeacon=function(){return false;};}catch(e){}try{Object.defineProperty(window,"indexedDB",{value:undefined,configurable:true});}catch(e){}try{Object.defineProperty(document,"cookie",{get:function(){return "";},set:function(){},configurable:true});}catch(e){}try{window.open=function(){return null;};}catch(e){}'
-        +'window.addEventListener("error",function(e){try{var tip=document.getElementById("__ephone_tip__");if(!tip){tip=document.createElement("div");tip.id="__ephone_tip__";tip.style.cssText="position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#fff0f6;border:1.5px solid #f7c8dc;color:#c2185b;border-radius:14px;padding:8px 12px;font-size:12px;";(document.body||document.documentElement).appendChild(tip);}tip.textContent="小应用脚本出错啦："+(e.message||"未知错误");}catch(err){}});'
-        +'document.addEventListener("DOMContentLoaded",function(){try{parent.postMessage({type:"ephone-ready"},"*");}catch(e){}});})();<\/script>';
-      // Inject the shim right after <head> (else after the doctype, else
-      // at the very top) so it runs before the work's own scripts. No CSP
-      // meta: Via/WebView mishandled it around the work's main script.
-      const headAt=d.html.search(/<head[^>]*>/i);
-      let workDoc;
-      if(headAt>=0){
-        const insertAt=headAt+d.html.slice(headAt).indexOf('>')+1;
-        workDoc=d.html.slice(0,insertAt)+shim+d.html.slice(insertAt);
-      }else if(/<!doctype[^>]*>/i.test(d.html)){
-        workDoc=d.html.replace(/<!doctype[^>]*>/i,m=>m+'<head>'+shim+'</head>');
-      }else{
-        workDoc=shim+d.html;
-      }
-      // Load via Blob URL (parses like a normal page in mobile browsers);
-      // if no ready signal arrives, fall back to srcdoc.
-      let workReady=false,workBlobUrl=null;
-      try{
-        workBlobUrl=URL.createObjectURL(new Blob([workDoc],{type:'text/html;charset=utf-8'}));
-        frame.src=workBlobUrl;
-        setTimeout(()=>{
-          if(!workReady&&frame.isConnected){frame.removeAttribute('src');frame.srcdoc=workDoc;}
-          if(workBlobUrl)URL.revokeObjectURL(workBlobUrl);
-        },4000);
-      }catch(e){frame.srcdoc=workDoc;}
-      let askBusy=false,lastSend=0;
-      const onMessage=async event=>{
-        if(event.source!==frame.contentWindow||!frame.isConnected)return;
-        const m=event.data||{};
-        const reply=(text,error)=>frame.contentWindow?.postMessage({type:'ephone-ask-result',id:m.id,text:text||'',error:error||''},'*');
-        try{
-          if(m.type==='ephone-ready'){workReady=true;return;}
-          if(m.type==='ephone-storage'||m.type==='ephone-storage-clear'){
-            if(!preview){
-              if(m.type==='ephone-storage-clear')vars.__storage={};
-              else{
-                vars.__storage=vars.__storage&&typeof vars.__storage==='object'?vars.__storage:{};
-                const k=String(m.key||'').slice(0,200);
-                if(k){if(m.value==null)delete vars.__storage[k];else vars.__storage[k]=String(m.value).slice(0,20000);}
-              }
-              save();
-            }
-            return;
-          }
-          if(preview)throw Error('试用不访问角色，安装后就能用啦。');
-          const c=chat(role.value);
-          if(m.type==='ephone-role'){reply(c?.name||'');return;}
-          if(!c)throw Error('请先在上方选择已授权的角色。');
-          if(m.type==='ephone-ask'){
-            if(askBusy)throw Error('上一句还在生成，等一下下。');
-            askBusy=true;
-            try{reply(await generate(w,c,String(m.prompt||'').slice(0,4000),vars));}
-            finally{askBusy=false;}
-          }else if(m.type==='ephone-send'){
-            if(Date.now()-lastSend<1000)throw Error('发太快啦，等一下下。');
-            lastSend=Date.now();
-            await dispatch(w,c,String(m.text||'').slice(0,4000));
-            notice('已发送到单聊');reply('好啦');
-          }
-        }catch(error){reply('',error.message);}
-      };
-      window.addEventListener('message',onMessage);
-      display.append(frame,note('🎀 HTML 小应用 · 只导入自己生成的作品哦。'));
-      return;
-    }
+    if(d.html){renderHtmlWork(w,vars,preview,role,display);return;}
     const redraw=()=>{
       display.replaceChildren();
       const outputs=[];
