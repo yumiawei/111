@@ -299,7 +299,7 @@
   // 就再叠 transform scale 兜底（负 margin 补回占高，免得下面留一大块空白）。
   function measureCardSpan(scope, useScrollWidth = true) {
     const scopeRect = scope.getBoundingClientRect();
-    let left = 0, right = 0;
+    const entries = [];
     const descendants = scope.querySelectorAll('*');
     const limit = Math.min(descendants.length, 3000);
     for (let i = 0; i < limit; i++) {
@@ -309,12 +309,33 @@
       if (!rect.width) continue;
       // 比气泡宽一倍半以上的多半是背景层/全屏装饰，拿它量会把卡缩没。
       if (rect.width > scope.clientWidth * 1.5) continue;
-      left = Math.min(left, rect.left - scopeRect.left);
-      right = Math.max(right, rect.right - scopeRect.left);
+      entries.push({
+        left: rect.left - scopeRect.left,
+        right: rect.right - scopeRect.left,
+        absolute: ['absolute', 'fixed'].includes(getComputedStyle(el).position)
+      });
+    }
+    let left = 0, right = 0;
+    for (const entry of entries) {
+      if (entry.absolute) continue;
+      left = Math.min(left, entry.left);
+      right = Math.max(right, entry.right);
+    }
+    // 绝对定位的角标/贴纸只许把量宽撑出卡身 16px：all7 全算进去，右边探出
+    // 的装饰贴纸会把整卡连字一起缩太小（用户说 HTML 太小眼睛花）。
+    const hasBase = right > left;
+    for (const entry of entries) {
+      if (!entry.absolute) continue;
+      left = Math.min(left, hasBase ? Math.max(entry.left, left - 16) : entry.left);
+      right = Math.max(right, hasBase ? Math.min(entry.right, right + 16) : entry.right);
     }
     // scrollWidth 能量到被 overflow 裁掉的溢出部分，和 rect 取大者。
     // zoom 后 scrollWidth 可能仍报缩小前的值，复量时不能用它，会二次缩小。
-    if (useScrollWidth) right = Math.max(right, scope.scrollWidth);
+    if (useScrollWidth) {
+      right = Math.max(right, hasBase
+        ? Math.min(scope.scrollWidth, right + 16)
+        : scope.scrollWidth);
+    }
     return { left, right, span: right - left };
   }
   function fitCardScope(scope) {
@@ -332,13 +353,21 @@
       }
     }
     const { left, span } = measureCardSpan(scope);
+    scope.classList.remove('rr-fit-floor');
     if (span <= avail + 1 && left >= -1) { delete scope.dataset.rrFit; return; }
-    const ratio = Math.max(0.3, avail / span);
+    // 缩放下限 0.85：再小字就看不清（用户说 HTML 太小眼睛花）。宁可气泡
+    // 占满整行（CSS 已放宽），到下限还溢出就横向可滑，不截字也不缩没。
+    const MIN_FIT_RATIO = 0.85;
+    const ratio = Math.max(MIN_FIT_RATIO, avail / span);
     for (const kid of kids) kid.style.zoom = String(ratio);
     // 复量：zoom 在 Via 里若被忽略，右边还是溢出，叠 transform scale 兜底。
+    // 容差放宽到 2%：zoom 后 rect 有亚像素误差，卡着 1px 会误叠 transform 二次缩小。
     const after = measureCardSpan(scope, false);
-    if (after.span > avail + 1) {
-      const extra = Math.max(0.3, avail / after.span);
+    if (after.span > avail + Math.max(2, avail * 0.02)) {
+      // zoom 实际生效比例：被忽略时约 1、生效时约 ratio。总视觉缩放不低于下限。
+      const zoomEffect = span > 0 ? Math.min(1, after.span / span) : 1;
+      const extra = Math.min(1, Math.max(MIN_FIT_RATIO / Math.max(zoomEffect, 0.01),
+        avail / after.span));
       for (const kid of kids) {
         if (kid.dataset.rrOrigTransform === undefined) {
           kid.dataset.rrOrigTransform = kid.style.transform || '';
@@ -353,9 +382,13 @@
         kid.style.marginBottom = `${origMb - height * (1 - extra)}px`;
         kid.dataset.rrFitTransform = '1';
       }
-      scope.dataset.rrFit = (ratio * extra).toFixed(3) + 't';
+      scope.dataset.rrFit = (zoomEffect * extra).toFixed(3) + 't';
     } else {
       scope.dataset.rrFit = ratio.toFixed(3);
+    }
+    // 到缩放下限还溢出：作用域改横向可滑，右边滑得到，不截字。
+    if (measureCardSpan(scope, false).span > avail + 2) {
+      scope.classList.add('rr-fit-floor');
     }
   }
   const pendingFitScopes = new Set();
@@ -421,7 +454,7 @@
   }
 
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all7';
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all8';
   if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick 已被净化剥掉；点赞/评论/转发计数用委托安全等价：点一下数字 +1，再点 -1。
   if (typeof document !== 'undefined' && !window.__rrCounterBound) {

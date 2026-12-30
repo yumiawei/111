@@ -58,7 +58,46 @@
     if (items.some(item => !STATUS_LONG_KEYS.has(item.key) && item.value.length > 60)) return null;
     return { prefix: source.slice(0, hits[0].keyStart).replace(/[【[]\s*$/, '').trim(), items };
   }
+  // 管道段状态栏（京明远这类卡）：[Basic|日期|时间|地点|天气|服装]
+  // [Love|78|+1|内心…][Activities|…|…]，没有「键: 值」键值对，
+  // parsePlainStatus 解析不到、重组兜底进不去，只能落原始管道文字粉卡。
+  // 通用解析：至少 2 个 [段名|字段|字段] 段、字段总数够多才算状态，
+  // 普通聊天偶然带方括号管道不会误伤。段名认英文/中文短名，管道认半角/全角。
+  function parsePipeStatus(text) {
+    const source = String(text || '');
+    const sections = [];
+    let firstIndex = -1, lastEnd = -1;
+    for (const match of source.matchAll(/\[\s*([A-Za-z][\w-]{0,23}|[一-鿿]{1,12})\s*[|｜]([^\]]*)\]/g)) {
+      const fields = match[2].split(/[|｜]/).map(field => field.replace(/\s*\n\s*/g, ' ').trim());
+      while (fields.length && !fields[fields.length - 1]) fields.pop();
+      if (!fields.length || fields.some(field => !field)) continue;
+      if (firstIndex < 0) firstIndex = match.index;
+      lastEnd = match.index + match[0].length;
+      sections.push({ name: match[1], fields });
+    }
+    if (sections.length < 2) return null;
+    if (sections.reduce((sum, section) => sum + section.fields.length, 0) < 4) return null;
+    return {
+      prefix: source.slice(0, firstIndex).trim(),
+      suffix: source.slice(lastEnd).trim(),
+      sections
+    };
+  }
+  window.__parsePipeStatus = parsePipeStatus;
+  function renderPipeStatusCard(parsed, rich) {
+    const sectionHtml = section => {
+      const cells = section.fields.map(field =>
+        `<div style="${field.length > 18 ? 'grid-column:1/-1;' : ''}background:rgba(255,255,255,.65);border:1px solid #ffd0e0;border-radius:10px;padding:6px 9px;word-break:break-word">${escapeHTML(field)}</div>`).join('');
+      return `<div style="margin-top:7px"><span style="color:#d14d7e;font-weight:700;font-size:13px">${escapeHTML(section.name)}</span>`
+        + `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px">${cells}</div></div>`;
+    };
+    const card = `<div class="rr-status-card" style="background:linear-gradient(135deg,#ffe3ef,#fff7fa);border:1.5px solid #ffb3cd;border-radius:14px;padding:10px 12px;margin:6px 0;color:#7a2b4d"><b style="display:block">🎀 状态栏</b>${parsed.sections.map(sectionHtml).join('')}</div>`;
+    return (parsed.prefix && rich ? rich(parsed.prefix) : '') + card
+      + (parsed.suffix && rich ? rich(parsed.suffix) : '');
+  }
   function renderPlainStatusCard(text, rich) {
+    const pipe = parsePipeStatus(text);
+    if (pipe) return renderPipeStatusCard(pipe, rich);
     const parsed = parsePlainStatus(text);
     if (!parsed) return null;
     const cell = item => {
@@ -98,26 +137,48 @@
     let tagged = /<STATUS>([\s\S]*?)<\/STATUS>/i.exec(raw);
     if (!tagged) {
       for (const candidate of raw.matchAll(/<([a-zA-Z_][\w-]*)>([\s\S]*?)<\/\1>/g)) {
-        if (parsePlainStatus(candidate[2])) { tagged = candidate; break; }
+        if (parsePlainStatus(candidate[2]) || parsePipeStatus(candidate[2])) { tagged = candidate; break; }
       }
     }
     const inner = tagged ? tagged[tagged.length - 1] : raw.replace(/<\/?STATUS>/gi, '\n');
     const rebuilt = rebuildPlainStatusBlock(inner);
-    if (!rebuilt) return null;
-    const prefix = [tagged ? raw.slice(0, tagged.index).trim() : '', rebuilt.prefix]
-      .filter(Boolean).join('\n');
-    const suffix = tagged ? raw.slice(tagged.index + tagged[0].length).trim() : '';
-    const ruled = await applyRenderingRulesDetailed(rebuilt.block, chatId, ruleMeta);
-    if (ruled?.isHtml && ruled.content !== rebuilt.block) {
-      return { prefix, suffix, html: ruled.content, excluded: ruled.excluded };
+    const pipe = parsePipeStatus(inner);
+    if (!rebuilt && !pipe) return null;
+    const prefix = [tagged ? raw.slice(0, tagged.index).trim() : '',
+      rebuilt?.prefix || pipe?.prefix || ''].filter(Boolean).join('\n');
+    const suffix = [tagged ? raw.slice(tagged.index + tagged[0].length).trim() : '',
+      pipe?.suffix || ''].filter(Boolean).join('\n');
+    // 候选重组形态：键值块照旧；管道段把 AI 写散的空格/换行/全角管道规范化后，
+    // 依次试裸管道段、<STATUS> 包裹、原标签包裹、段名键值化——卡的 find 究竟
+    // 期望哪种包裹未知，哪种能匹配产出 HTML 就用哪种，不只认一种写法。
+    const candidates = [];
+    if (rebuilt) candidates.push(rebuilt.block);
+    if (pipe) {
+      const pipeBlock = pipe.sections
+        .map(section => `[${section.name}|${section.fields.join('|')}]`).join('\n');
+      candidates.push(pipeBlock, `<STATUS>\n${pipeBlock}\n</STATUS>`);
+      const tagName = tagged && tagged.length > 2 ? tagged[1] : '';
+      if (tagName && !/^status$/i.test(tagName)) {
+        candidates.push(`<${tagName}>\n${pipeBlock}\n</${tagName}>`);
+      }
+      candidates.push('<STATUS>\n' + pipe.sections
+        .map(section => `${section.name}: ${section.fields.join(' | ')}`).join('\n') + '\n</STATUS>');
     }
-    // 正常筛选没命中（规则绑别的聊天/角色、targets 没勾普通聊天、来源缺标记等）时，
-    // 粉色兜底前再放宽试一遍所有启用的酒馆导入规则：状态格式够 specific，
-    // 哪条 find 能匹配且产出 HTML 就用哪条，普通规则不参与放宽。
-    const fallback = await applyRenderingRulesDetailed(rebuilt.block, chatId,
-      { ...(ruleMeta || {}), rrStatusFallback: true });
-    if (!fallback?.isHtml || fallback.content === rebuilt.block) return null;
-    return { prefix, suffix, html: fallback.content, excluded: fallback.excluded };
+    for (const block of [...new Set(candidates)]) {
+      const ruled = await applyRenderingRulesDetailed(block, chatId, ruleMeta);
+      if (ruled?.isHtml && ruled.content !== block) {
+        return { prefix, suffix, html: ruled.content, excluded: ruled.excluded };
+      }
+      // 正常筛选没命中（规则绑别的聊天/角色、targets 没勾普通聊天、来源缺标记等）时，
+      // 粉色兜底前再放宽试一遍所有启用的酒馆导入规则：状态格式够 specific，
+      // 哪条 find 能匹配且产出 HTML 就用哪条，普通规则不参与放宽。
+      const fallback = await applyRenderingRulesDetailed(block, chatId,
+        { ...(ruleMeta || {}), rrStatusFallback: true });
+      if (fallback?.isHtml && fallback.content !== block) {
+        return { prefix, suffix, html: fallback.content, excluded: fallback.excluded };
+      }
+    }
+    return null;
   }
 
   // 普通路径（缓存+Worker）没产出 HTML 时，现读直跑本角色酒馆规则再试一次：

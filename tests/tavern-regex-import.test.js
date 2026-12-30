@@ -420,11 +420,11 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   assert.ok(runtime.includes('scope.scrollWidth'));
   assert.ok(runtime.includes('scale(${extra})'));
   assert.ok(runtime.includes('IntersectionObserver'));
-  assert.ok(runtime.includes('tavern-all7'));
+  assert.ok(runtime.includes('tavern-all8'));
   const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
   assert.ok(renderingCss.includes('.message-bubble:has(.rr-card-scope)'));
   assert.ok(renderingCss.includes('.content:has(.rr-card-scope)'));
-  assert.ok(renderingCss.includes('.message-wrapper:has(.rr-card-scope) { max-width: 100%; }'));
+  assert.ok(renderingCss.includes('.message-wrapper:has(.rr-card-scope) { max-width: 100%; width: 100%; align-self: stretch; }'));
   const preview = fs.readFileSync('modules/rendering-rule-preview.js', 'utf8');
   assert.ok(preview.includes('sanitizeCardHtml(result.content)'));
   const workbench = fs.readFileSync('modules/rendering-rule-workbench.js', 'utf8');
@@ -493,5 +493,34 @@ test('正式聊天状态兜底照 lingsha 现读现跑：不吃规则缓存/暂�
   assert.ok(runtime.includes('!preview && !meta.rrStatusFallback'));
   assert.ok(runtime.includes('const needsIsolation = !meta.rrStatusFallback'));
   assert.ok(runtime.includes('if (meta.rrStatusFallback || !rules.some'));
-  assert.ok(runtime.includes('tavern-all7'));
+  assert.ok(runtime.includes('tavern-all8'));
+});
+
+test('管道段状态栏解析重组 + HTML 卡缩放下限可读', () => {
+  const messageElement = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  const start = messageElement.indexOf('function parsePipeStatus');
+  const end = messageElement.indexOf('window.__parsePipeStatus');
+  const ctx = vm.createContext({ console });
+  vm.runInContext(messageElement.slice(start, end) + '\nthis.parsePipeStatus = parsePipeStatus;', ctx);
+  const sample = '[Basic|2026年12月30日|10:17 周三|太平半山璟峯一楼餐厅|阴天微凉|深灰色羊绒开衫配亚麻长裤]\n'
+    + '[Love|78|+1|明明快到上班时间却特意推迟了出门。]\n'
+    + '[Activities|机械表维修记录|清晨六点半完成校准。|私人厨师|早餐改为鲜虾云吞面。]';
+  const parsed = ctx.parsePipeStatus(sample);
+  assert.equal(parsed.sections.length, 3);
+  assert.equal(parsed.sections[0].name, 'Basic');
+  assert.equal(parsed.sections[1].fields[0], '78');
+  assert.equal(ctx.parsePipeStatus('普通聊天 [a|b] 不成卡'), null);
+  // 重组多形态候选 + 结构化兜底都在，不再落原始管道文字粉卡。
+  assert.ok(messageElement.includes('parsePipeStatus(candidate[2])'));
+  assert.ok(messageElement.includes('`<STATUS>\\n${pipeBlock}\\n</STATUS>`'));
+  assert.ok(messageElement.includes('renderPipeStatusCard'));
+  // 缩放下限 0.85、到下限横滑、气泡占满整行、装饰贴纸不撑量宽。
+  const runtime = fs.readFileSync('modules/rendering-rule-runtime.js', 'utf8');
+  assert.ok(runtime.includes('MIN_FIT_RATIO = 0.85'));
+  assert.ok(!runtime.includes('Math.max(0.3,'));
+  assert.ok(runtime.includes('rr-fit-floor'));
+  assert.ok(runtime.includes('left - 16'));
+  const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
+  assert.ok(renderingCss.includes('align-self: stretch'));
+  assert.ok(renderingCss.includes('.rr-card-scope.rr-fit-floor'));
 });
