@@ -303,27 +303,43 @@
         +'var mem='+JSON.stringify(stored).replace(/</g,'\\u003c')+';function storage(){return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(mem,k)?mem[k]:null;},setItem:function(k,v){k=String(k);v=String(v);mem[k]=v;try{parent.postMessage({type:"ephone-storage",key:k,value:v},"*");}catch(e){}},removeItem:function(k){k=String(k);delete mem[k];try{parent.postMessage({type:"ephone-storage",key:k,value:null},"*");}catch(e){}},clear:function(){mem={};try{parent.postMessage({type:"ephone-storage-clear"},"*");}catch(e){}},key:function(i){return Object.keys(mem)[i]||null;},get length(){return Object.keys(mem).length;}};}'
         +'["localStorage","sessionStorage"].forEach(function(name){var ok=false;try{var real=window[name];real.setItem("__ephone_probe__","1");real.removeItem("__ephone_probe__");ok=true;}catch(e){}if(!ok){try{Object.defineProperty(window,name,{value:storage(),configurable:true});}catch(e){try{window[name]=storage();}catch(e2){}}}});'
         +'window.addEventListener("error",function(e){try{var tip=document.getElementById("__ephone_tip__");if(!tip){tip=document.createElement("div");tip.id="__ephone_tip__";tip.style.cssText="position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#fff0f6;border:1.5px solid #f7c8dc;color:#c2185b;border-radius:14px;padding:8px 12px;font-size:12px;";(document.body||document.documentElement).appendChild(tip);}tip.textContent="小应用脚本出错啦："+(e.message||"未知错误");}catch(err){}});'
-        +'})();<\/script>';
-      const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; script-src-attr \'unsafe-inline\'; style-src \'unsafe-inline\'; style-src-attr \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; frame-src \'none\'; form-action \'none\'; base-uri \'none\'">';
+        +'document.addEventListener("DOMContentLoaded",function(){try{parent.postMessage({type:"ephone-ready"},"*");}catch(e){}});})();<\/script>';
+      const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; script-src-elem \'unsafe-inline\'; script-src-attr \'unsafe-inline\'; style-src \'unsafe-inline\'; style-src-attr \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src \'none\'; frame-src \'none\'; form-action \'none\'; base-uri \'none\'">';
       // CSP meta must live inside <head>; putting it before <!DOCTYPE html>
       // can make some mobile browsers parse the work in quirks mode and
       // mishandle inline handlers. Inject CSP+shim right after <head>,
       // else after the doctype, else at the very top.
       const headAt=d.html.search(/<head[^>]*>/i);
+      let workDoc;
       if(headAt>=0){
         const insertAt=headAt+d.html.slice(headAt).indexOf('>')+1;
-        frame.srcdoc=d.html.slice(0,insertAt)+csp+shim+d.html.slice(insertAt);
+        workDoc=d.html.slice(0,insertAt)+csp+shim+d.html.slice(insertAt);
       }else if(/<!doctype[^>]*>/i.test(d.html)){
-        frame.srcdoc=d.html.replace(/<!doctype[^>]*>/i,m=>m+'<head>'+csp+shim+'</head>');
+        workDoc=d.html.replace(/<!doctype[^>]*>/i,m=>m+'<head>'+csp+shim+'</head>');
       }else{
-        frame.srcdoc=csp+shim+d.html;
+        workDoc=csp+shim+d.html;
       }
+      // Load via Blob URL, not srcdoc: some mobile browsers (Via/WebView)
+      // truncate or mishandle large srcdoc documents, which renders the
+      // work's HTML but silently drops its trailing main <script>
+      // (buttons then throw "xxx is not defined"). Blob documents parse
+      // like normal pages. If no ready signal arrives, fall back to srcdoc.
+      let workReady=false,workBlobUrl=null;
+      try{
+        workBlobUrl=URL.createObjectURL(new Blob([workDoc],{type:'text/html;charset=utf-8'}));
+        frame.src=workBlobUrl;
+        setTimeout(()=>{
+          if(!workReady&&frame.isConnected){frame.removeAttribute('src');frame.srcdoc=workDoc;}
+          if(workBlobUrl)URL.revokeObjectURL(workBlobUrl);
+        },4000);
+      }catch(e){frame.srcdoc=workDoc;}
       let askBusy=false,lastSend=0;
       const onMessage=async event=>{
         if(event.source!==frame.contentWindow||!frame.isConnected)return;
         const m=event.data||{};
         const reply=(text,error)=>frame.contentWindow?.postMessage({type:'ephone-ask-result',id:m.id,text:text||'',error:error||''},'*');
         try{
+          if(m.type==='ephone-ready'){workReady=true;return;}
           if(m.type==='ephone-storage'||m.type==='ephone-storage-clear'){
             if(!preview){
               if(m.type==='ephone-storage-clear')vars.__storage={};
