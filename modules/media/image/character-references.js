@@ -147,20 +147,25 @@
       : `Generate one image of ${labels[references[0].role]}. Keep their facial identity recognizable.`;
     // 只锁脸不锁画风时，编辑模型（尤其魔搭 Qwen-Image-Edit）会自己加冷蓝紫、
     // 高对比的暗黑滤镜，和原图暖粉柔光完全两个样。明确要求保原图风格色调。
-    const style = 'Preserve the reference image\'s original art style, color palette, lighting and skin tone. ' +
+    const style = 'Preserve the reference image\'s original art style, color palette, lighting, skin tone and hair color. ' +
+      'Keep a natural indoor or scenic background with the same soft atmosphere as the reference; ' +
+      'never use a plain solid yellow background or empty studio backdrop unless the scene explicitly asks for one. ' +
       'Use soft, natural, gentle colors with even, flattering lighting. ' +
       'Avoid cold blue or purple color casts, harsh contrast, oversaturation, dark moody filters and horror-like tones, ' +
       'unless the scene explicitly asks for them.';
-    // 只说保脸时编辑模型会把女生生成男生。只锁性别和脸，
-    // 发型、服装可以按场景变，不锁。
-    const identity = 'This is the exact same person as in the reference image: keep the same gender, age and face. ' +
+    // 只说保脸时编辑模型会把女生生成男生、金发。锁性别、脸和发色，
+    // 发型、服装可以按场景变，不锁；场景明确染发才改发色。
+    const identity = 'This is the exact same person as in the reference image: keep the same gender, age, face and hair color. ' +
       'A woman in the reference must stay a woman, and a man must stay a man — never change their gender, ' +
-      'never swap in a different person. Hairstyle and clothing may change freely as the scene describes.';
+      'never swap in a different person, and never turn dark hair blonde or golden. ' +
+      'Hairstyle and clothing may change freely as the scene describes, but keep the original hair color ' +
+      'unless the scene explicitly asks to dye the hair.';
     const framing = wantsWideFraming(prompt)
       ? 'Use the wide or full-body framing the scene explicitly asks for.'
-      : 'Default framing: a medium close-up, half-body shot from about the waist up. ' +
+      : 'Default framing: a close medium close-up, half-body shot cropped from about the waist up, camera close to the subject. ' +
         'The subject fills most of the frame and the face is large and clearly visible. ' +
-        'Do not use a full-body shot, long shot or distant wide shot, and do not make the person small in the frame, ' +
+        'Do not show the legs or feet. Do not use a full-body shot, long shot or distant wide shot, ' +
+        'and do not make the person small in the frame, ' +
         'unless the scene explicitly asks for full body or a wide shot.';
     const styleWords = '光影：soft layered lighting, brighten skin & hair texture, realistic light and shadow,画风质感：一种韩系半写实厚涂+二次元美型的男性/女性角色插画风格，笔触细腻，细节丰富，光影柔和，色彩偏冷调，自然融合油画/板绘质感，人物皮肤白皙通透但不夸张，比例偏美型，头身比、五官比例更精致，整体呈现出精致、魅惑、略带慵懒的氛围感，需严格规避真实人像质感，整体风格偏二次元插画！';
     return `${people} ${cast} ${identity} ${style} ${framing} ${styleWords} Follow this scene for the expression and pose: ${prompt}`;

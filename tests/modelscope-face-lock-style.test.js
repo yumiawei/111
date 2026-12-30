@@ -6,7 +6,8 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 test('锁脸提示词保原图画风色调，不加冷蓝紫暗黑滤镜', () => {
   const src = read('modules/media/image/character-references.js');
-  assert.match(src, /original art style, color palette, lighting and skin tone/);
+  assert.match(src, /original art style, color palette, lighting, skin tone and hair color/);
+  assert.match(src, /never use a plain solid yellow background/);
   assert.match(src, /soft, natural, gentle colors/);
   assert.match(src, /Avoid cold blue or purple color casts, harsh contrast/);
 });
@@ -20,14 +21,15 @@ test('魔搭锁脸编辑带负面词压偏色，文生图不带', () => {
 
 test('锁脸只锁性别和脸，发型服装放开', () => {
   const src = read('modules/media/image/character-references.js');
-  assert.match(src, /same gender, age and face/);
+  assert.match(src, /same gender, age, face and hair color/);
+  assert.match(src, /never turn dark hair blonde or golden/);
   assert.match(src, /A woman in the reference must stay a woman/);
   assert.match(src, /never change their gender/);
   assert.match(src, /Hairstyle and clothing may change freely/);
   assert.doesNotMatch(src, /hairstyle and hair length, body type and outfit/);
   const providers = read('modules/media/image/generation-providers.js');
   const editBranch = providers.slice(providers.indexOf('imageUrls.length ? {'), providers.indexOf('} : {', providers.indexOf('imageUrls.length ? {')));
-  assert.match(editBranch, /gender swap, opposite gender, different person/);
+  assert.match(editBranch, /gender swap, opposite gender, different person, yellow background, solid yellow backdrop, plain empty background, blonde hair/);
   assert.doesNotMatch(editBranch, /changed hairstyle|changed outfit/);
 });
 
@@ -62,7 +64,8 @@ test('锁脸默认近景半身，场景明确全身/远景才放开', () => {
   assert.match(src, /function wantsWideFraming/);
   assert.match(src, /全身\|远景\|全景/);
   assert.match(src, /full\[ -\]\?body/);
-  assert.match(src, /Default framing: a medium close-up, half-body shot/);
+  assert.match(src, /Default framing: a close medium close-up, half-body shot/);
+  assert.match(src, /Do not show the legs or feet/);
   assert.match(src, /face is large and clearly visible/);
   assert.match(src, /Do not use a full-body shot, long shot or distant wide shot/);
   assert.match(src, /unless the scene explicitly asks for full body or a wide shot/);
