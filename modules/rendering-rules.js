@@ -20,8 +20,24 @@
   const renderingResultCache = new Map();
   const MAX_RENDERING_RESULT_CACHE = 300;
 
+  // 状态栏/直跑兜底以前每条消息都 db.renderingRules.toArray() 现读全表
+  // （含整页模板），一屏几十条消息就是几十次全表读+反序列化，Via 上明显卡。
+  // 改成短时共享缓存：5 秒内并发/连续渲染共用同一次读；规则增删改/导入
+  // 都走 resetRenderingRuleCache 立即失效，不会重蹈旧缓存钉死匹配不上的覆辙。
+  let freshRulesCache = null;
+  function loadFreshEnabledRules() {
+    const now = Date.now();
+    if (freshRulesCache && now - freshRulesCache.at < 5000) return freshRulesCache.promise;
+    const promise = db.renderingRules.toArray()
+      .then(all => all.filter(r => r.isEnabled !== false && r.enabled !== false));
+    freshRulesCache = { at: now, promise };
+    promise.catch(() => { if (freshRulesCache?.promise === promise) freshRulesCache = null; });
+    return promise;
+  }
+
   function resetRenderingRuleCache() {
     ruleCache = {};
+    freshRulesCache = null;
     renderingResultCache.clear();
     window.RenderingRuleRuntime?.clear();
     window.ruleCache = ruleCache;
@@ -691,8 +707,7 @@
     // 靠缓存，缓存若在规则导入/启用前就填好（甚至填了空表），正式聊天永远匹配不上、
     // 编辑器测试现读草稿却正常。状态栏兜底每次现读数据库，不吃缓存。
     if (metadata.rrStatusFallback && window.RenderingRuleRuntime) {
-      const fresh = (await db.renderingRules.toArray())
-        .filter(r => r.isEnabled !== false && r.enabled !== false);
+      const fresh = await loadFreshEnabledRules();
       return window.RenderingRuleRuntime.run(rawContent, fresh, chatId, metadata);
     }
 
@@ -705,9 +720,8 @@
     // 调用方只接受产出 HTML 的结果，普通消息不会被误改）。暂停开关仍尊重。
     if (metadata.rrDirectTavern && window.RenderingRuleRuntime && window.RenderingRuleEngine) {
       if (window.areRenderingRulesPaused?.()) return { content: rawContent, isHtml: false };
-      const fresh = (await db.renderingRules.toArray())
-        .filter(r => r.isEnabled !== false && r.enabled !== false
-          && window.RenderingRuleEngine.isTavernRule(r));
+      const fresh = (await loadFreshEnabledRules())
+        .filter(r => window.RenderingRuleEngine.isTavernRule(r));
       const chat = typeof state !== 'undefined' ? state.chats?.[chatId] : null;
       const chatName = window.RenderingRuleEngine.baseCharacterName(chat?.originalName || chat?.name || metadata.originalName || metadata.chatName);
       const bound = fresh.filter(rule => {

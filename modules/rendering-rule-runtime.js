@@ -2,7 +2,41 @@
   'use strict';
   let worker = null, workerBlob = null, sequence = 0, queue = Promise.resolve();
   const results = new Map();
+  const inflight = new Map(); // 同键并发渲染共用一次执行，不重复跑规则/净化
   let resultBytes = 0;
+  // 结果缓存键以前把整条输入+每条规则的完整模板 JSON.stringify 进去，
+  // 每条消息都要对几十条整页模板做大字符串拼接。改成短哈希：
+  // 规则有 id 时用 id+关键字段（增删改走 clear() 失效），无 id 才算指纹。
+  function hashText(text) {
+    let a = 2166136261, b = 5381;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      a = Math.imul(a ^ c, 16777619);
+      b = (Math.imul(b, 33) ^ c) | 0;
+    }
+    return text.length + ':' + (a >>> 0).toString(36) + ':' + (b >>> 0).toString(36);
+  }
+  const templateHashCache = new Map();
+  function cachedHash(text) {
+    let hashed = templateHashCache.get(text);
+    if (hashed === undefined) {
+      hashed = hashText(text);
+      if (templateHashCache.size > 200) templateHashCache.clear();
+      templateHashCache.set(text, hashed);
+    }
+    return hashed;
+  }
+  function ruleCacheKey(rule) {
+    const tail = [rule.executionOrder, rule.isEnabled, rule.chatId, rule.doNotSend,
+      rule.sourceChatName || rule.scopeChatName || ''].join('|');
+    // find/template 内容哈希进键：同 id 规则改了模板不能吃旧结果；
+    // 哈希按字符串缓存，重复渲染只查 Map 不重算整页模板。
+    const content = cachedHash(String(rule.regex ?? rule.findRegex ?? ''))
+      + '|' + cachedHash(String(rule.template ?? rule.replaceString ?? ''))
+      + '|' + cachedHash(JSON.stringify(rule.options || null));
+    if (rule.id !== undefined && rule.id !== null) return rule.id + '|' + tail + '|' + content;
+    return content + '|' + tail;
+  }
   const maxResultBytes = 2 * 1024 * 1024;
   const reported = new Set();
   const runtimeUrl = new URL(document.currentScript?.src || location.href);
@@ -513,8 +547,12 @@
       meta = { ...meta, appearanceVariables: window.getAppearanceVariables(chat || null) };
     }
     const volatile = rules.some(rule => rule.options?.randomMode === 'reroll');
-    const key = !preview && !volatile && input.length <= 50000 ? JSON.stringify([input, rules.map(rule => [engine.fingerprint(rule), rule.executionOrder, rule.isEnabled, rule.chatId, rule.doNotSend, rule.sourceChatName || rule.scopeChatName || '']), chatId, meta, stage]) : null;
+    const key = !preview && !volatile && input.length <= 50000
+      ? hashText(input) + '|' + rules.map(ruleCacheKey).join(',') + '|' + chatId
+        + '|' + JSON.stringify(meta) + '|' + stage
+      : null;
     if (key && results.has(key)) return results.get(key).result;
+    if (key && inflight.has(key)) return inflight.get(key);
     const execute = async () => {
       let active = rules;
       let result;
@@ -573,9 +611,20 @@
       return result;
     };
     // 同步路径不排在其他聊天的正则 Worker 后面。
-    if (meta.rrStatusFallback || !rules.some(rule => rule.options && (rule.options.matchMode || 'regex') === 'regex' && !['map', 'format'].includes(rule.options.action))) return execute();
-    const pending = queue.then(execute, execute);
-    queue = pending.then(() => {}, () => {});
+    let pending;
+    if (meta.rrStatusFallback || !rules.some(rule => rule.options && (rule.options.matchMode || 'regex') === 'regex' && !['map', 'format'].includes(rule.options.action))) {
+      pending = execute();
+    } else {
+      pending = queue.then(execute, execute);
+      queue = pending.then(() => {}, () => {});
+    }
+    if (key) {
+      const tracked = Promise.resolve(pending).finally(() => {
+        if (inflight.get(key) === tracked) inflight.delete(key);
+      });
+      inflight.set(key, tracked);
+      return tracked;
+    }
     return pending;
   }
 
@@ -586,11 +635,12 @@
   // zoom 没生效、也可能是右边框/角标是绝对定位没量进去。现在量宽把绝对定位
   // 一并算（超大背景层除外）、留内边距给边框阴影，zoom 后立刻复量，没缩到位
   // 就再叠 transform scale 兜底（负 margin 补回占高，免得下面留一大块空白）。
+  const positionCache = new WeakMap();
   function measureCardSpan(scope, useScrollWidth = true) {
     const scopeRect = scope.getBoundingClientRect();
     const entries = [];
     const descendants = scope.querySelectorAll('*');
-    const limit = Math.min(descendants.length, 3000);
+    const limit = Math.min(descendants.length, 1500);
     for (let i = 0; i < limit; i++) {
       const el = descendants[i];
       if (el.tagName === 'STYLE') continue;
@@ -598,10 +648,16 @@
       if (!rect.width) continue;
       // 比气泡宽一倍半以上的多半是背景层/全屏装饰，拿它量会把卡缩没。
       if (rect.width > scope.clientWidth * 1.5) continue;
+      // getComputedStyle 每元素都贵且会逼布局；定位方式基本不变，缓存住。
+      let absolute = positionCache.get(el);
+      if (absolute === undefined) {
+        absolute = ['absolute', 'fixed'].includes(getComputedStyle(el).position);
+        positionCache.set(el, absolute);
+      }
       entries.push({
         left: rect.left - scopeRect.left,
         right: rect.right - scopeRect.left,
-        absolute: ['absolute', 'fixed'].includes(getComputedStyle(el).position)
+        absolute
       });
     }
     let left = 0, right = 0;
@@ -627,10 +683,15 @@
     }
     return { left, right, span: right - left };
   }
-  function fitCardScope(scope) {
+  function fitCardScope(scope, force = false) {
     if (!scope || !scope.isConnected) return;
     const avail = scope.clientWidth - 2; // 作用域左右各 2px 内边距给边框阴影
     if (avail <= 0) return;
+    // 同一宽度适配过就别重复量：滚动进视口、延迟重试、resize 都会反复触发，
+    // 每次量宽遍历上千元素读 rect，是聊天滚动卡顿的大头。点击展开/图片
+    // 加载会改变卡宽，那两处传 force 强制重测；宽度变了自然重测。
+    if (!force && scope.dataset.rrFitWidth === String(scope.clientWidth)) return;
+    scope.dataset.rrFitWidth = String(scope.clientWidth);
     const kids = [...scope.children].filter(el => el.tagName !== 'STYLE');
     if (!kids.length) return;
     for (const kid of kids) {
@@ -672,18 +733,22 @@
         kid.dataset.rrFitTransform = '1';
       }
       scope.dataset.rrFit = (zoomEffect * extra).toFixed(3) + 't';
+      // 到缩放下限还溢出：作用域改横向可滑，右边滑得到，不截字。
+      // 用已量到的 after.span 推算，不再整卡重测一遍。
+      if (after.span * extra > avail + 2) scope.classList.add('rr-fit-floor');
     } else {
       scope.dataset.rrFit = ratio.toFixed(3);
-    }
-    // 到缩放下限还溢出：作用域改横向可滑，右边滑得到，不截字。
-    if (measureCardSpan(scope, false).span > avail + 2) {
-      scope.classList.add('rr-fit-floor');
+      if (after.span > avail + 2) scope.classList.add('rr-fit-floor');
     }
   }
   const pendingFitScopes = new Set();
+  const pendingForceScopes = new Set();
   let fitScheduled = false;
-  function scheduleFitCardScopes(scopes) {
-    if (scopes) for (const scope of scopes) pendingFitScopes.add(scope);
+  function scheduleFitCardScopes(scopes, force = false) {
+    if (scopes) for (const scope of scopes) {
+      pendingFitScopes.add(scope);
+      if (force) pendingForceScopes.add(scope);
+    }
     if (fitScheduled) return;
     fitScheduled = true;
     requestAnimationFrame(() => {
@@ -691,8 +756,10 @@
       const list = pendingFitScopes.size
         ? [...pendingFitScopes]
         : [...document.querySelectorAll('.rr-card-scope')];
+      const forced = new Set(pendingForceScopes);
       pendingFitScopes.clear();
-      for (const scope of list) fitCardScope(scope);
+      pendingForceScopes.clear();
+      for (const scope of list) fitCardScope(scope, forced.has(scope));
     });
   }
   if (typeof document !== 'undefined' && !window.__rrFitBound) {
@@ -700,7 +767,9 @@
     const collectScopes = node => {
       if (!node || node.nodeType !== 1) return [];
       const found = node.classList?.contains('rr-card-scope') ? [node] : [];
-      return found.concat([...node.querySelectorAll?.('.rr-card-scope') || []]);
+      // getElementsByClassName 比 querySelectorAll 便宜；body 子树观察
+      // 每次 DOM 变动都跑，流式输出时别在选择器上烧时间。
+      return found.concat([...node.getElementsByClassName?.('rr-card-scope') || []]);
     };
     const startFitObserver = () => {
       scheduleFitCardScopes();
@@ -718,7 +787,8 @@
           if (!scope.dataset.rrFitRetry) {
             scope.dataset.rrFitRetry = '1';
             setTimeout(() => scheduleFitCardScopes([scope]), 350);
-            setTimeout(() => scheduleFitCardScopes([scope]), 1200);
+            // 已缩放的卡对字体晚到更敏感，1200ms 那次强制复量；没缩放的跳过。
+            setTimeout(() => scheduleFitCardScopes([scope], !!scope.dataset.rrFit), 1200);
           }
         }
       };
@@ -733,17 +803,22 @@
     // 图片后加载、展开动画结束都会改变卡宽，重新量一次。
     document.addEventListener('load', event => {
       const scope = event.target.closest?.('.rr-card-scope');
-      if (scope) scheduleFitCardScopes([scope]);
+      if (scope) scheduleFitCardScopes([scope], true);
     }, true);
     document.addEventListener('click', event => {
       const scope = event.target.closest?.('.rr-card-scope');
-      if (scope) setTimeout(() => scheduleFitCardScopes([scope]), 380);
+      if (scope) setTimeout(() => scheduleFitCardScopes([scope], true), 380);
     });
-    window.addEventListener('resize', () => scheduleFitCardScopes());
+    // resize 连续触发（旋转/键盘弹起）防抖后再量，同宽的卡会被宽度记忆跳过。
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => scheduleFitCardScopes(), 150);
+    });
   }
 
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all10';
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all11';
   if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick/script 已被净化剥掉，点击展开靠委托模拟：解析出的安全操作
   // （data-rr-actions）、checkbox hack、details、aria/data-toggle、锚点
@@ -966,7 +1041,7 @@
     });
   }
 
-  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fitCardScope, scheduleFitCardScopes, clear() { results.clear(); resultBytes = 0; reported.clear(); } };
+  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fitCardScope, scheduleFitCardScopes, clear() { results.clear(); inflight.clear(); templateHashCache.clear(); resultBytes = 0; reported.clear(); } };
   window.applyRenderingRulesForStage = async (content, chatId, meta = {}, stage = 'copy') => {
     const rules = await db.renderingRules.toArray();
     return run(content, rules, chatId, meta, stage);

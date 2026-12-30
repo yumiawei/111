@@ -431,7 +431,7 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   assert.ok(runtime.includes('scope.scrollWidth'));
   assert.ok(runtime.includes('scale(${extra})'));
   assert.ok(runtime.includes('IntersectionObserver'));
-  assert.ok(runtime.includes('tavern-all10'));
+  assert.ok(runtime.includes('tavern-all11'));
   const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
   assert.ok(renderingCss.includes('.message-bubble:has(.rr-card-scope)'));
   assert.ok(renderingCss.includes('.content:has(.rr-card-scope)'));
@@ -495,16 +495,17 @@ test('酒馆正则默认 dotAll：.* 跨行匹配整段内容', () => {
 test('正式聊天状态兜底照 lingsha 现读现跑：不吃规则缓存/暂停开关/Worker 队列', () => {
   const rules = fs.readFileSync('modules/rendering-rules.js', 'utf8');
   const runtime = fs.readFileSync('modules/rendering-rule-runtime.js', 'utf8');
-  // 状态兜底现读数据库，不走可能为空/过期的 activeRules 缓存。
+  // 状态兜底现读数据库（5 秒短缓存共享，增删改立即失效），
+  // 不走可能为空/过期的 activeRules 缓存。
   assert.ok(rules.includes('metadata.rrStatusFallback && window.RenderingRuleRuntime'));
-  assert.ok(rules.includes('const fresh = (await db.renderingRules.toArray())'));
+  assert.ok(rules.includes('const fresh = await loadFreshEnabledRules()'));
   // 空缓存不钉死，规则随后导入/启用能重新读到。
   assert.ok(rules.includes('cacheToPopulate.activeRulesPromise = null'));
   // 暂停开关与 Worker 队列不挡状态兜底（测试 preview 本就绕过暂停，两边须一致）。
   assert.ok(runtime.includes('!preview && !meta.rrStatusFallback'));
   assert.ok(runtime.includes('const needsIsolation = !meta.rrStatusFallback'));
   assert.ok(runtime.includes('if (meta.rrStatusFallback || !rules.some'));
-  assert.ok(runtime.includes('tavern-all10'));
+  assert.ok(runtime.includes('tavern-all11'));
 });
 
 test('管道段状态栏解析重组 + HTML 卡缩放下限可读', () => {
@@ -534,6 +535,26 @@ test('管道段状态栏解析重组 + HTML 卡缩放下限可读', () => {
   const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
   assert.ok(renderingCss.includes('align-self: stretch'));
   assert.ok(renderingCss.includes('.rr-card-scope.rr-fit-floor'));
+});
+
+test('卡顿优化：规则现读短缓存、结果键哈希+并发去重、量宽同宽跳过', () => {
+  const rules = fs.readFileSync('modules/rendering-rules.js', 'utf8');
+  // 状态栏/直跑兜底不再每条消息全表读，5 秒共享一次，失效走 reset。
+  assert.ok(rules.includes('loadFreshEnabledRules'));
+  assert.ok(rules.includes('now - freshRulesCache.at < 5000'));
+  assert.ok(rules.includes('freshRulesCache = null;'));
+  assert.equal((rules.match(/= (?:await )?db\.renderingRules\.toArray\(\)/g) || []).length, 3,
+    '全表读只剩现读缓存/普通缓存/历史过滤三处（规则列表页除外）');
+  const runtime = fs.readFileSync('modules/rendering-rule-runtime.js', 'utf8');
+  // 结果键不再拼接完整模板，短哈希 + 同键并发共用一次执行。
+  assert.ok(runtime.includes('function hashText'));
+  assert.ok(runtime.includes('inflight'));
+  assert.ok(!runtime.includes('rules.map(rule => [engine.fingerprint(rule)'));
+  // 量宽：同宽跳过、定位缓存、resize 防抖、点击/图片强制重测。
+  assert.ok(runtime.includes('rrFitWidth'));
+  assert.ok(runtime.includes('positionCache'));
+  assert.ok(runtime.includes('scheduleFitCardScopes([scope], true)'));
+  assert.ok(runtime.includes('resizeTimer'));
 });
 
 test('卡内 onclick+script 点击展开：委托模拟通用解析，不执行任意 JS', () => {
@@ -590,7 +611,7 @@ test('卡内 onclick+script 点击展开：委托模拟通用解析，不执行�
   assert.ok(runtime.includes('elementsFromPoint'));
   assert.ok(runtime.includes('toggleHeuristic'));
   assert.ok(runtime.includes('rr-modal-open'));
-  assert.ok(runtime.includes('tavern-all10'));
+  assert.ok(runtime.includes('tavern-all11'));
   // :hover/:target 展开复制成 .rr-open/.rr-target 选择器，触屏点得开。
   const cssStart = runtime.indexOf('function scopeCardCss');
   const cssCtx = vm.createContext({ console });
@@ -704,5 +725,5 @@ test('连续中文标签只开不闭：重组补闭标签跑卡规则；全局�
   // SVG 图标净化保留、use/animate 仍剥；整页 HTML 走卡片净化。
   assert.ok(runtime.includes("'SVG', 'PATH'"));
   assert.ok(runtime.includes("'USE', 'ANIMATE'"));
-  assert.ok(runtime.includes('tavern-all10'));
+  assert.ok(runtime.includes('tavern-all11'));
 });
