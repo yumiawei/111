@@ -345,12 +345,14 @@
       // 和真实聊天一样先重组回规范 <STATUS> 块再测，别让用户以为规则坏了。
       if (!result.trace.reduce((sum, item) => sum + item.matched, 0)
         && typeof window.__rebuildPlainStatusBlock === 'function') {
-        const rebuilt = window.__rebuildPlainStatusBlock(String(inputText).replace(/<\/?STATUS>/gi, '\n'));
+        // 连续标签只开不闭（<位置>…<服装>…）先补齐闭标签；纯文字键值串重组 <STATUS>。
+        const rebuilt = window.__rebuildTaggedStatusBlock?.(String(inputText))
+          || window.__rebuildPlainStatusBlock(String(inputText).replace(/<\/?STATUS>/gi, '\n'));
         if (rebuilt && rebuilt.block !== inputText) {
           const retry = await window.RenderingRuleRuntime.run(rebuilt.block, rules, value('test-chat'), meta, stage, true);
           if (retry.trace.reduce((sum, item) => sum + item.matched, 0)) {
             result = retry;
-            rebuiltNote = '（原文缺 <STATUS> 标签，已自动补标签测试；真实聊天也会这样处理）';
+            rebuiltNote = '（原文标签不完整，已自动补齐标签测试；真实聊天也会这样处理）';
           }
         }
       }

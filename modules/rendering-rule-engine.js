@@ -160,7 +160,11 @@
       || !!rule.sourceScriptId
       || (Array.isArray(rule.trimStrings) && rule.trimStrings.length > 0)
       || /<style[\s>]/i.test(String(rule.template ?? rule.replaceString ?? ''))
-      || /<\\?\/?STATUS>/i.test(String(rule.regex ?? rule.findRegex ?? ''));
+      || /<html[\s>]/i.test(String(rule.template ?? rule.replaceString ?? ''))
+      || /<\\?\/?STATUS>/i.test(String(rule.regex ?? rule.findRegex ?? ''))
+      // 连续中文标签状态栏（<位置>…<服装>…）也是酒馆卡格式，别因没写
+      // sourceKind/allowStyleHtml 就被当普通规则挡在通用放行之外。
+      || /<[一-鿿]{1,12}>/.test(String(rule.regex ?? rule.findRegex ?? ''));
   }
 
   function compileRule(rule) {
@@ -224,6 +228,9 @@
     // 参考实现（lingsha lephone）给酒馆正则默认加 s：find 里的 .* 要跨行
     // 才能吃下整段状态/卡片内容，没有 s 时多行内容整条匹配不上。
     if (isTavernRule(rule) && !flags.includes('s') && !flags.includes('m')) flags += 's';
+    // 酒馆 find 常写成 /…/s（只有 s 没 g）：状态段一条消息可能出现多次，
+    // 酒馆里也是全局替换，补 g 免得只换第一处（firstOnly 下面会再去掉）。
+    if (isTavernRule(rule) && !flags.includes('g')) flags += 'g';
     if (options.firstOnly) flags = flags.replace(/g/g, '');
     const regex = new RegExp(source, flags);
     const template = String(rule.template ?? rule.replaceString ?? '');

@@ -108,7 +108,19 @@
       if (s === '*') return `${scope},${scope} *`;
       s = s.replace(/^(?:html|body|:root)(?=$|[\s>+~.:#\[])/i, scope)
            .replace(/^(\*|html|body|:root)\s+/i, scope + ' ');
-      return s.startsWith(scope) ? s : `${scope} ${s}`;
+      if (s.startsWith(scope)) return s;
+      // 主题切换类卡把类加在 document.body 上（body.classList.toggle('dark-mode')），
+      // 委托模拟里 body 就是作用域本身；CSS 写的是 .dark-mode .panel 这类
+      // 祖先选择器，只作用域化成后代（scope .dark-mode .panel）永远匹配不到。
+      // 首个类/id 复合段同时生成「类在作用域上」与「类在后代上」两种形态。
+      const compound = /^([.#][\w-]+(?:[.#][\w-]+|\[[^\]]*\]|::?[a-z-]+(?:\([^)]*\))?)*)(?=$|[\s>+~])/.exec(s);
+      if (compound) {
+        const rest = s.slice(compound[1].length)
+          .replace(/^(\s+)(?:html|body)(?=$|[\s>+~.:#\[])/i, '')
+          .replace(/^(?:html|body)(?=$|[\s>+~.:#\[])/i, '');
+        return `${scope}${compound[1]}${rest},${scope} ${s}`;
+      }
+      return `${scope} ${s}`;
     }).join(',');
     const walk = text => {
       let out = '', i = 0;
@@ -181,6 +193,26 @@
     }
     return functions;
   }
+  // 卡 script 顶层常先绑全局变量再在函数里用：
+  // const widget = document.getElementById('status-widget'); const body = document.body;
+  // const sunIcon = `<svg…>`; 函数体里只有 widget/body/sunIcon，
+  // 不收集全局变量，toggleCollapse/toggleTheme 就解析不出任何操作、点不开。
+  function extractCardGlobals(scriptText) {
+    const globals = {};
+    const text = String(scriptText || '');
+    const pattern = /(?:^|[;\n])\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(`(?:[^`\\]|\\.)*`|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|document\.(?:body|documentElement|getElementById\(\s*['"][^'"]+['"]\s*\)|querySelector(?:All)?\(\s*['"][^'"]+['"]\s*\)))/g;
+    for (const match of text.matchAll(pattern)) {
+      if (globals[match[1]]) continue;
+      const raw = match[2];
+      if (raw.startsWith('`') || raw.startsWith("'") || raw.startsWith('"')) {
+        const literal = raw.slice(1, -1);
+        if (!literal.includes('${')) globals[match[1]] = { literal };
+      } else {
+        globals[match[1]] = { expr: raw };
+      }
+    }
+    return globals;
+  }
   function remapCardSelector(selector, idMap) {
     return String(selector).replace(/#([A-Za-z_][\w-]*)/g,
       (m, id) => '#' + (idMap.get(id) || id));
@@ -240,10 +272,10 @@
       .replace(/^(?:else\s+)?(?:if|while)\s*\(?\s*/, '')
       .replace(/^(?:return|await)\s+/, '');
   }
-  function parseCardClickOps(code, functions, idMap, depth = 0, boundVars = {}) {
+  function parseCardClickOps(code, functions, idMap, depth = 0, boundVars = {}, globalVars = {}) {
     const text = String(code || '');
     if (!text.trim() || depth > 4) return [];
-    const vars = { ...boundVars };
+    const vars = { ...globalVars, ...boundVars };
     for (const m of text.matchAll(/(?:^|[;{\n])\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;]+)/g)) {
       const chain = resolveCardTargetExpr(m[2], vars, idMap);
       if (chain) vars[m[1]] = chain;
@@ -291,6 +323,35 @@
       push({ target: resolveCardTargetExpr(exprBefore(text, m.index), vars, idMap),
         op: m[1] === '+=' ? 'addClass' : 'setClass', v: m[2].trim() });
     }
+    // 主题图标/提示文字切换：el.innerHTML = isDark ? sunIcon : moonIcon、
+    // hint.innerText = open ? '收起' : '展开'。只认字面量/字面量变量，
+    // HTML 里带脚本/事件属性的一律不编码，委托执行时不跑任意 JS。
+    const literalOf = expr => {
+      const e = String(expr || '').trim();
+      const quoted = /^['"`]([\s\S]*)['"`]$/.exec(e);
+      if (quoted && !quoted[1].includes('${')) return quoted[1];
+      return vars[e]?.literal;
+    };
+    const safeHtmlLiteral = value => typeof value === 'string' && value.length <= 20000
+      && !/<\s*(?:script|iframe|object|embed|form)\b|\son\w+\s*=|javascript:/i.test(value);
+    for (const m of text.matchAll(/\.(innerHTML|textContent|innerText)\s*=(?!=)\s*([^;]+)/g)) {
+      const target = resolveCardTargetExpr(exprBefore(text, m.index), vars, idMap);
+      const value = m[2].trim();
+      const ternary = /^[\s\S]*?\?\s*([^:;]+?)\s*:\s*([^;]+)$/.exec(value);
+      const isHtml = m[1] === 'innerHTML';
+      if (ternary) {
+        const v = literalOf(ternary[1]);
+        const v2 = literalOf(ternary[2]);
+        if (v !== undefined && v2 !== undefined && (!isHtml || (safeHtmlLiteral(v) && safeHtmlLiteral(v2)))) {
+          push({ target, op: isHtml ? 'toggleHtml' : 'toggleText', v, v2 });
+        }
+      } else {
+        const v = literalOf(value);
+        if (v !== undefined && (!isHtml || safeHtmlLiteral(v))) {
+          push({ target, op: isHtml ? 'setHtml' : 'setText', v });
+        }
+      }
+    }
     for (const m of text.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)\s*\.\s*(toggle|slideToggle|fadeToggle|show|hide|fadeIn|fadeOut|slideDown|slideUp|toggleClass|addClass|removeClass)\s*\(\s*(?:['"]([^'"]+)['"])?/g)) {
       const target = [{ t: 'sel', v: remapCardSelector(m[1], idMap), all: true }];
       if (/Class$/.test(m[2])) push({ target, op: m[2], v: m[3] || '' });
@@ -311,7 +372,7 @@
         if (chain) innerVars[param] = chain;
         else if (lit) innerVars[param] = { literal: lit[1] };
       });
-      ops.push(...parseCardClickOps(fn.body, functions, idMap, depth + 1, innerVars));
+      ops.push(...parseCardClickOps(fn.body, functions, idMap, depth + 1, innerVars, globalVars));
     }
     const seen = new Set();
     return ops.filter(op => {
@@ -330,15 +391,19 @@
   function sanitizeCardHtml(content) {
     const template = document.createElement('template');
     template.innerHTML = content;
-    const allowed = new Set(['DIV', 'SPAN', 'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'MARK', 'SMALL', 'BLOCKQUOTE', 'ASIDE', 'DETAILS', 'SUMMARY', 'DL', 'DT', 'DD', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TH', 'TD', 'UL', 'OL', 'LI', 'PRE', 'CODE', 'A', 'IMG', 'HR', 'STYLE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'FIGURE', 'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BUTTON', 'LABEL', 'PROGRESS', 'METER', 'INPUT']);
+    const allowed = new Set(['DIV', 'SPAN', 'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'MARK', 'SMALL', 'BLOCKQUOTE', 'ASIDE', 'DETAILS', 'SUMMARY', 'DL', 'DT', 'DD', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TH', 'TD', 'UL', 'OL', 'LI', 'PRE', 'CODE', 'A', 'IMG', 'HR', 'STYLE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'FIGURE', 'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BUTTON', 'LABEL', 'PROGRESS', 'METER', 'INPUT',
+      // 主题/折叠按钮常用内联 SVG 图标，整块剥掉按钮就剩空壳点不准；
+      // 只放行静态图形元素，use/animate/script 等仍剥（见下面移除名单）。
+      'SVG', 'PATH', 'CIRCLE', 'ELLIPSE', 'RECT', 'LINE', 'POLYLINE', 'POLYGON', 'G']);
     // 状态卡常用 checkbox hack 展开（#toggle:checked ~ .main）：保留 checkbox/radio 与 label，
     // 但每张卡 id 加唯一后缀，免得同屏多张卡 label 点到第一张；onclick 不执行，点赞/评论/转发
     // 这类计数点击转成 data 标记，由下面的委托处理安全地 +1。
     const uid = 'rr' + Math.random().toString(36).slice(2, 9);
     const scopeClass = 'rr-card-' + uid;
     // script 先收集再剥：onclick 调的展开函数定义都在里面，静态解析成委托操作。
-    const cardFunctions = extractCardFunctions(
-      [...template.content.querySelectorAll('script')].map(s => s.textContent).join('\n'));
+    const cardScript = [...template.content.querySelectorAll('script')].map(s => s.textContent).join('\n');
+    const cardFunctions = extractCardFunctions(cardScript);
+    const cardGlobalsRaw = extractCardGlobals(cardScript);
     const hasHoverExpand = [...template.content.querySelectorAll('style')]
       .some(s => /:(?:hover|active|focus-within|target)\b/.test(s.textContent));
     const idMap = new Map();
@@ -346,17 +411,27 @@
       const oldId = element.getAttribute('id');
       if (oldId && !idMap.has(oldId)) idMap.set(oldId, oldId + '-' + uid);
     }
+    const cardGlobals = {};
+    for (const [name, entry] of Object.entries(cardGlobalsRaw)) {
+      if (entry.literal !== undefined) cardGlobals[name] = { literal: entry.literal };
+      else {
+        const chain = resolveCardTargetExpr(entry.expr, {}, idMap);
+        if (chain) cardGlobals[name] = chain;
+      }
+    }
     for (const element of [...template.content.querySelectorAll('*')]) {
-      if (element.tagName === 'INPUT' && !['checkbox', 'radio'].includes((element.getAttribute('type') || '').toLowerCase())) {
+      // SVG 元素 tagName 是小写（svg/path），统一大写再比白名单。
+      const tag = element.tagName.toUpperCase();
+      if (tag === 'INPUT' && !['checkbox', 'radio'].includes((element.getAttribute('type') || '').toLowerCase())) {
         element.remove();
         continue;
       }
-      if (!allowed.has(element.tagName)) {
-        if (['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'LINK', 'META', 'TITLE', 'BASE', 'TEXTAREA', 'SELECT', 'VIDEO', 'AUDIO', 'SOURCE', 'CANVAS', 'SVG', 'MATH'].includes(element.tagName)) element.remove();
+      if (!allowed.has(tag)) {
+        if (['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'LINK', 'META', 'TITLE', 'BASE', 'TEXTAREA', 'SELECT', 'VIDEO', 'AUDIO', 'SOURCE', 'CANVAS', 'MATH', 'USE', 'ANIMATE', 'ANIMATETRANSFORM', 'SET', 'FOREIGNOBJECT'].includes(tag)) element.remove();
         else element.replaceWith(...element.childNodes);
         continue;
       }
-      if (element.tagName === 'STYLE') {
+      if (tag === 'STYLE') {
         for (const [oldId, newId] of idMap) {
           element.textContent = element.textContent.replace(new RegExp('#' + oldId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'), '#' + newId);
         }
@@ -366,7 +441,7 @@
         const name = attribute.name.toLowerCase();
         const value = attribute.value;
         if (name === 'onclick' || name === 'ondblclick') {
-          const ops = parseCardClickOps(value, cardFunctions, idMap);
+          const ops = parseCardClickOps(value, cardFunctions, idMap, 0, {}, cardGlobals);
           const calledBodies = [...value.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)]
             .map(m => cardFunctions[m[1]]?.body || '').join('\n');
           if (ops.length) element.setAttribute('data-rr-actions', JSON.stringify(ops));
@@ -394,7 +469,10 @@
           continue;
         }
         if ((name === 'href' || name === 'src') && !/^(https?:\/\/|data:image\/|\/[^/]|#)/i.test(value.trim())) { element.removeAttribute(name); continue; }
-        if (!['class', 'id', 'title', 'open', 'alt', 'colspan', 'rowspan', 'href', 'src', 'style', 'type', 'value', 'max', 'min', 'for', 'name', 'checked', 'hidden', 'role', 'tabindex', 'aria-expanded', 'aria-controls', 'aria-label'].includes(name) && !name.startsWith('data-')) element.removeAttribute(name);
+        // SVG fill/stroke 只许纯色/currentColor/内部渐变引用，不许外部 url。
+        if (['fill', 'stroke'].includes(name) && /url\s*\(\s*['"]?(?!#)/i.test(value)) { element.removeAttribute(name); continue; }
+        if (!['class', 'id', 'title', 'open', 'alt', 'colspan', 'rowspan', 'href', 'src', 'style', 'type', 'value', 'max', 'min', 'for', 'name', 'checked', 'hidden', 'role', 'tabindex', 'aria-expanded', 'aria-controls', 'aria-label',
+          'viewbox', 'xmlns', 'preserveaspectratio', 'd', 'fill', 'fill-rule', 'clip-rule', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-opacity', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'width', 'height', 'points', 'transform', 'opacity'].includes(name) && !name.startsWith('data-')) element.removeAttribute(name);
       }
       if (element.tagName === 'A') element.setAttribute('rel', 'noopener noreferrer');
       if (element.tagName === 'BUTTON') element.setAttribute('type', 'button');
@@ -467,7 +545,7 @@
         // 状态栏兜底产出、或模板自带 <style> 的卡（编辑保存可能丢 allowStyleHtml），
         // 走卡片净化保留样式/展开结构；其余仍走严格净化。
         const cardHtml = meta.rrStatusFallback
-          || rules.some(rule => rule.options?.allowStyleHtml || /<style[\s>]/i.test(String(rule.template ?? rule.replaceString ?? '')));
+          || rules.some(rule => rule.options?.allowStyleHtml || /<style[\s>]|<html[\s>]/i.test(String(rule.template ?? rule.replaceString ?? '')));
         result.content = cardHtml ? sanitizeCardHtml(result.content) : sanitizeNewHtml(result.content);
       }
       if (stage === 'copy' || stage === 'export') {
@@ -665,7 +743,7 @@
   }
 
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all9';
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all10';
   if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick/script 已被净化剥掉，点击展开靠委托模拟：解析出的安全操作
   // （data-rr-actions）、checkbox hack、details、aria/data-toggle、锚点
@@ -723,6 +801,18 @@
           else if (op.op === 'setHidden') el.hidden = !!op.v;
           else if (op.op === 'setAttr' && ['open', 'hidden', 'aria-expanded', 'class'].includes(op.prop)) el.setAttribute(op.prop, op.v);
           else if (op.op === 'removeAttr' && ['open', 'hidden', 'aria-expanded', 'class'].includes(op.prop)) el.removeAttribute(op.prop);
+          // 图标/提示文字切换：值是净化时编码的字面量（已拦脚本/事件属性），
+          // toggle 用标记交替，免得和浏览器序列化后的 innerHTML 比对不上。
+          else if (op.op === 'setHtml') el.innerHTML = op.v;
+          else if (op.op === 'toggleHtml') {
+            el.innerHTML = el.dataset.rrHtmlAlt ? op.v2 : op.v;
+            if (el.dataset.rrHtmlAlt) delete el.dataset.rrHtmlAlt; else el.dataset.rrHtmlAlt = '1';
+          }
+          else if (op.op === 'setText') el.textContent = op.v;
+          else if (op.op === 'toggleText') {
+            el.textContent = el.dataset.rrTextAlt ? op.v2 : op.v;
+            if (el.dataset.rrTextAlt) delete el.dataset.rrTextAlt; else el.dataset.rrTextAlt = '1';
+          }
         }
       }
       syncModalScope(scope);

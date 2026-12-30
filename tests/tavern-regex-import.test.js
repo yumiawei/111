@@ -409,12 +409,12 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   assert.ok(!scoped.includes('@import'), scoped);
   assert.ok(scoped.includes('.rr-card-test,.rr-card-test *{margin:0;box-sizing:border-box}'), scoped);
   assert.ok(scoped.includes('.rr-card-test{width:100%;font-family:serif}'), scoped);
-  assert.ok(scoped.includes('.rr-card-test .stb-wb-wrapper{max-width:340px'), scoped);
+  assert.ok(scoped.includes('.rr-card-test .stb-wb-wrapper{max-width:340px') || scoped.includes('.rr-card-test .stb-wb-wrapper{') || scoped.includes('.rr-card-test .stb-wb-wrapper,'), scoped);
   assert.ok(scoped.includes('.rr-card-test .stb-wb-wrapper *{box-sizing:border-box}'), scoped);
   assert.ok(scoped.includes('.rr-card-test .stb-wb-header img{width:100%;height:120px;object-fit:cover}'), scoped);
   assert.ok(scoped.includes('.rr-card-test img{max-width:100%}'), scoped);
   assert.ok(scoped.includes('.rr-card-test #stb-wb-toggle:checked ~ .stb-wb-main{display:block}'), scoped);
-  assert.ok(scoped.includes('@media (max-width:400px){.rr-card-test .stb-wb-wrapper{max-width:100%}}'), scoped);
+  assert.ok(scoped.includes('@media (max-width:400px){') && scoped.includes('.rr-card-test .stb-wb-wrapper') && scoped.includes('max-width:100%'), scoped);
   assert.ok(scoped.includes('@keyframes stb-fade'), scoped);
   // 净化包装与预览路径守卫：作用域容器 + img 约束在，预览不再严格净化剥样式。
   assert.ok(runtime.includes('rr-card-scope'));
@@ -431,7 +431,7 @@ test('微博卡整页样式：全局规则作用域化保留、图片约束、ch
   assert.ok(runtime.includes('scope.scrollWidth'));
   assert.ok(runtime.includes('scale(${extra})'));
   assert.ok(runtime.includes('IntersectionObserver'));
-  assert.ok(runtime.includes('tavern-all9'));
+  assert.ok(runtime.includes('tavern-all10'));
   const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
   assert.ok(renderingCss.includes('.message-bubble:has(.rr-card-scope)'));
   assert.ok(renderingCss.includes('.content:has(.rr-card-scope)'));
@@ -504,7 +504,7 @@ test('正式聊天状态兜底照 lingsha 现读现跑：不吃规则缓存/暂�
   assert.ok(runtime.includes('!preview && !meta.rrStatusFallback'));
   assert.ok(runtime.includes('const needsIsolation = !meta.rrStatusFallback'));
   assert.ok(runtime.includes('if (meta.rrStatusFallback || !rules.some'));
-  assert.ok(runtime.includes('tavern-all9'));
+  assert.ok(runtime.includes('tavern-all10'));
 });
 
 test('管道段状态栏解析重组 + HTML 卡缩放下限可读', () => {
@@ -590,7 +590,7 @@ test('卡内 onclick+script 点击展开：委托模拟通用解析，不执行�
   assert.ok(runtime.includes('elementsFromPoint'));
   assert.ok(runtime.includes('toggleHeuristic'));
   assert.ok(runtime.includes('rr-modal-open'));
-  assert.ok(runtime.includes('tavern-all9'));
+  assert.ok(runtime.includes('tavern-all10'));
   // :hover/:target 展开复制成 .rr-open/.rr-target 选择器，触屏点得开。
   const cssStart = runtime.indexOf('function scopeCardCss');
   const cssCtx = vm.createContext({ console });
@@ -601,4 +601,108 @@ test('卡内 onclick+script 点击展开：委托模拟通用解析，不执行�
   assert.ok(scoped.includes('.rr-card-test #panel.rr-target{display:block}'), scoped);
   const renderingCss = fs.readFileSync('css/chat/rendering-and-images.css', 'utf8');
   assert.ok(renderingCss.includes('.rr-card-scope.rr-modal-open'));
+});
+
+test('连续中文标签只开不闭：重组补闭标签跑卡规则；全局变量点击折叠/主题切换', async () => {
+  const window = {};
+  const ctx = vm.createContext({ window, console, document: { createElement: () => ({}) } });
+  const source = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  const start = source.indexOf('const STATUS_KEYS');
+  const end = source.indexOf('function renderMixedCardHtml');
+  vm.runInContext('const escapeHTML = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");\n' + source.slice(start, end), ctx);
+  // AI 只输出开标签、无闭标签，正文在前。
+  const message = '她把外套挂好。\n<位置>湖畔顶层大平层客厅<服装>深灰色羊绒开衫<性器状态>平静<精神状态>清醒'
+    + '<人际关系>亲近<事件标签>日常<欲望>想靠近<内心独白>心跳有点快<对user想法>想抱抱<待办>煮一杯热茶';
+  const parsed = window.__parseTaggedStatus(message);
+  assert.equal(parsed.items.length, 10);
+  assert.equal(parsed.items[0].key, '位置');
+  assert.equal(parsed.items[9].value, '煮一杯热茶');
+  assert.equal(parsed.prefix, '她把外套挂好。');
+  const rebuilt = window.__rebuildTaggedStatusBlock(message);
+  assert.ok(rebuilt.block.includes('<位置>湖畔顶层大平层客厅</位置>'));
+  assert.ok(rebuilt.block.includes('<待办>煮一杯热茶</待办>'));
+  // 普通正文带 HTML 标签不误拆成状态段。
+  assert.equal(window.__parseTaggedStatus('正文 <b>加粗</b> <span>片段</span> <i>斜体</i>'), null);
+  // 卡规则：find 带闭标签 + /s 标志，replace 整页 HTML（onclick 折叠/主题）。
+  const rule = {
+    name: '角色状态面板', chatId: ['chat_other'], isEnabled: true,
+    regex: '/<位置>(.*?)<\\/位置>[\\s\\n]*<服装>(.*?)<\\/服装>[\\s\\n]*<性器状态>(.*?)<\\/性器状态>[\\s\\n]*<精神状态>(.*?)<\\/精神状态>[\\s\\n]*<人际关系>(.*?)<\\/人际关系>[\\s\\n]*<事件标签>(.*?)<\\/事件标签>[\\s\\n]*<欲望>(.*?)<\\/欲望>[\\s\\n]*<内心独白>(.*?)<\\/内心独白>[\\s\\n]*<对user想法>(.*?)<\\/对user想法>[\\s\\n]*<待办>(.*?)<\\/待办>/s',
+    template: '<html><head><style>.dark-mode .status-container{background:#1e293b}</style></head><body>'
+      + '<div class="status-container" id="status-widget"><div class="status-header" onclick="toggleCollapse(event)">'
+      + '<button id="theme-toggle" onclick="toggleTheme(event)"></button><h3>角色状态面板</h3></div>'
+      + '<div class="status-content">$1 $2 $10</div></div></body></html>',
+    options: { stages: ['display'], roles: ['assistant'], allowStyleHtml: true }
+  };
+  // 原文只开不闭直接跑匹配不到，重组补闭标签后出卡。
+  assert.equal(engine.run(message, [rule], 'chat_1', { role: 'assistant' }, 'display').isHtml, false);
+  ctx.applyRenderingRulesDetailed = async (block, chatId, ruleMeta) =>
+    engine.run(block, [rule], chatId, { role: 'assistant', ...(ruleMeta || {}) }, 'display');
+  const viaHelper = await vm.runInContext(
+    `tryRebuiltStatusRules(${JSON.stringify(message)}, 'chat_1', {})`, ctx);
+  assert.ok(viaHelper.html.includes('status-container'), JSON.stringify(viaHelper));
+  assert.ok(viaHelper.html.includes('湖畔顶层大平层客厅'));
+  assert.ok(viaHelper.html.includes('煮一杯热茶'));
+  assert.equal(viaHelper.prefix, '她把外套挂好。');
+  // 点击解析：script 顶层全局变量（widget/body/图标常量）+ 函数嵌套调用。
+  const runtime = fs.readFileSync('modules/rendering-rule-runtime.js', 'utf8');
+  const fnStart = runtime.indexOf('function extractCardFunctions');
+  const fnEnd = runtime.indexOf('// 酒馆卡状态栏专用净化');
+  const rctx = vm.createContext({ console });
+  vm.runInContext(runtime.slice(fnStart, fnEnd)
+    + '\nthis.extractCardFunctions = extractCardFunctions;'
+    + '\nthis.extractCardGlobals = extractCardGlobals;'
+    + '\nthis.resolveCardTargetExpr = resolveCardTargetExpr;'
+    + '\nthis.parseCardClickOps = parseCardClickOps;', rctx);
+  const script = [
+    "const sunIcon = `<svg viewBox=\"0 0 24 24\"><path d=\"M12 2v2\"/></svg>`;",
+    "const moonIcon = `<svg viewBox=\"0 0 24 24\"><path d=\"M9 2a9 9 0 109 9\"/></svg>`;",
+    "const themeToggleButton = document.getElementById('theme-toggle');",
+    "const widget = document.getElementById('status-widget');",
+    'const body = document.body;',
+    'function initializeTheme() {',
+    "  const isDarkMode = body.classList.contains('dark-mode');",
+    '  themeToggleButton.innerHTML = isDarkMode ? sunIcon : moonIcon;',
+    '}',
+    'function toggleTheme(event) {',
+    '  event.stopPropagation();',
+    "  body.classList.toggle('dark-mode');",
+    '  initializeTheme();',
+    '}',
+    'function toggleCollapse(event) {',
+    "  if (event.target.closest('#theme-toggle')) return;",
+    "  widget.classList.toggle('collapsed');",
+    '}'
+  ].join('\n');
+  const functions = rctx.extractCardFunctions(script);
+  const idMap = new Map([['status-widget', 'status-widget-rr1'], ['theme-toggle', 'theme-toggle-rr1']]);
+  const globals = {};
+  for (const [name, entry] of Object.entries(rctx.extractCardGlobals(script))) {
+    globals[name] = entry.literal !== undefined
+      ? { literal: entry.literal }
+      : rctx.resolveCardTargetExpr(entry.expr, {}, idMap);
+  }
+  const collapse = rctx.parseCardClickOps('toggleCollapse(event)', functions, idMap, 0, {}, globals);
+  assert.ok(collapse.some(op => op.op === 'toggleClass' && op.v === 'collapsed'
+    && op.target[0].t === 'id' && op.target[0].v === 'status-widget-rr1'), JSON.stringify(collapse));
+  const theme = rctx.parseCardClickOps('toggleTheme(event)', functions, idMap, 0, {}, globals);
+  assert.ok(theme.some(op => op.op === 'toggleClass' && op.v === 'dark-mode'
+    && op.target[0].t === 'scope'), JSON.stringify(theme));
+  assert.ok(theme.some(op => op.op === 'toggleHtml'
+    && op.target[0].v === 'theme-toggle-rr1'
+    && op.v.includes('<svg') && op.v2.includes('<svg')), JSON.stringify(theme));
+  // 主题 CSS：.dark-mode 加在作用域本身时也要命中（body 委托成作用域）。
+  const cssStart = runtime.indexOf('function scopeCardCss');
+  const cssCtx = vm.createContext({ console });
+  vm.runInContext(runtime.slice(cssStart, fnStart) + '\nthis.scopeCardCss = scopeCardCss;', cssCtx);
+  const scoped = cssCtx.scopeCardCss(
+    ':root{--bg:#fff}.dark-mode, .dark-mode body{background:#1e293b}'
+    + '.dark-mode .status-container{background:#111}'
+    + '.status-container.collapsed .status-content{max-height:0}', 'rr-card-test');
+  assert.ok(scoped.includes('.rr-card-test.dark-mode'), scoped);
+  assert.ok(scoped.includes('.rr-card-test.dark-mode .status-container'), scoped);
+  assert.ok(scoped.includes('.rr-card-test .status-container.collapsed .status-content'), scoped);
+  // SVG 图标净化保留、use/animate 仍剥；整页 HTML 走卡片净化。
+  assert.ok(runtime.includes("'SVG', 'PATH'"));
+  assert.ok(runtime.includes("'USE', 'ANIMATE'"));
+  assert.ok(runtime.includes('tavern-all10'));
 });

@@ -84,6 +84,54 @@
     };
   }
   window.__parsePipeStatus = parsePipeStatus;
+  // 连续标签状态栏：<位置>客厅<服装>睡衣<精神状态>… AI 常只写开标签、
+  // 不写闭标签，卡的 find（<位置>(.*?)</位置>…）整条匹配不到；带闭标签时
+  // 字段间多空格/换行也常对不上。通用解析成段，重组补齐闭标签再跑卡规则。
+  // 标准 HTML 标签不算状态段，免得正文里的 <b>/<span> 被误拆。
+  const TAGGED_STATUS_HTML_TAGS = new Set(['html', 'head', 'body', 'div', 'span', 'p', 'br', 'b', 'i', 'em', 'strong', 'u', 's', 'a', 'img', 'ul', 'ol', 'li', 'table', 'tr', 'td', 'th', 'style', 'script', 'details', 'summary', 'section', 'article', 'header', 'footer', 'main', 'nav', 'figure', 'figcaption', 'blockquote', 'pre', 'code', 'hr', 'button', 'label', 'input', 'select', 'option', 'textarea', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'font', 'small', 'mark', 'sub', 'sup', 'svg', 'path']);
+  function parseTaggedStatus(text) {
+    const source = String(text || '');
+    const opens = [...source.matchAll(/<([A-Za-z_][\w-]{0,31}|[一-鿿][一-鿿A-Za-z0-9_]{0,15})>/g)]
+      .filter(match => !TAGGED_STATUS_HTML_TAGS.has(match[1].toLowerCase()));
+    if (opens.length < 3) return null;
+    const items = [];
+    let suffix = '';
+    for (let i = 0; i < opens.length; i++) {
+      const tag = opens[i][1];
+      const valueStart = opens[i].index + opens[i][0].length;
+      const valueEnd = i + 1 < opens.length ? opens[i + 1].index : source.length;
+      let value = source.slice(valueStart, valueEnd);
+      const close = new RegExp('</' + tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '>', 'i').exec(value);
+      if (close) {
+        const after = value.slice(close.index + close[0].length);
+        // 闭标签后还有正文：中间段说明标签不连续（正文夹在中间），不重组免得吞正文；
+        // 最后一段的尾随文字作 suffix 保留。
+        if (after.trim() && i + 1 < opens.length) return null;
+        if (i + 1 === opens.length) suffix = after.trim();
+        value = value.slice(0, close.index);
+      }
+      value = value.trim();
+      // 空段多半是包裹标签（如 <状态栏><位置>…），跳过不算字段。
+      if (!value) continue;
+      if (value.length > 3000) return null;
+      items.push({ key: tag, value });
+    }
+    if (items.length < 3 || new Set(items.map(item => item.key)).size < 3) return null;
+    const prefix = source.slice(0, opens[0].index).trim()
+      .replace(/<[^>]+>\s*$/, '').trim();
+    suffix = suffix.replace(/^\s*<\/[^>]+>/, '').trim();
+    return { prefix, suffix, items };
+  }
+  window.__parseTaggedStatus = parseTaggedStatus;
+  function rebuildTaggedStatusBlock(text) {
+    const parsed = parseTaggedStatus(text);
+    if (!parsed) return null;
+    return {
+      ...parsed,
+      block: parsed.items.map(item => `<${item.key}>${item.value}</${item.key}>`).join('\n')
+    };
+  }
+  window.__rebuildTaggedStatusBlock = rebuildTaggedStatusBlock;
   function renderPipeStatusCard(parsed, rich) {
     const sectionHtml = section => {
       const cells = section.fields.map(field =>
@@ -98,14 +146,16 @@
   function renderPlainStatusCard(text, rich) {
     const pipe = parsePipeStatus(text);
     if (pipe) return renderPipeStatusCard(pipe, rich);
-    const parsed = parsePlainStatus(text);
+    // 连续标签（只开不闭）没规则命中时也结构化成粉卡，不落原始标签文字。
+    const parsed = parsePlainStatus(text) || parseTaggedStatus(text);
     if (!parsed) return null;
     const cell = item => {
       const wide = STATUS_LONG_KEYS.has(item.key) || item.value.length > 18;
       return `<div style="${wide ? 'grid-column:1/-1;' : ''}background:rgba(255,255,255,.65);border:1px solid #ffd0e0;border-radius:10px;padding:6px 9px;word-break:break-word"><span style="color:#d14d7e;font-weight:700">${escapeHTML(item.key)}</span><span style="margin-left:6px">${escapeHTML(item.value)}</span></div>`;
     };
     const card = `<div class="rr-status-card" style="background:linear-gradient(135deg,#ffe3ef,#fff7fa);border:1.5px solid #ffb3cd;border-radius:14px;padding:10px 12px;margin:6px 0;color:#7a2b4d"><b style="display:block;margin-bottom:7px">🎀 状态栏</b><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">${parsed.items.map(cell).join('')}</div></div>`;
-    return (parsed.prefix && rich ? rich(parsed.prefix) : '') + card;
+    return (parsed.prefix && rich ? rich(parsed.prefix) : '') + card
+      + (parsed.suffix && rich ? rich(parsed.suffix) : '');
   }
   window.__parsePlainStatus = parsePlainStatus;
 
@@ -143,15 +193,27 @@
     const inner = tagged ? tagged[tagged.length - 1] : raw.replace(/<\/?STATUS>/gi, '\n');
     const rebuilt = rebuildPlainStatusBlock(inner);
     const pipe = parsePipeStatus(inner);
-    if (!rebuilt && !pipe) return null;
-    const prefix = [tagged ? raw.slice(0, tagged.index).trim() : '',
-      rebuilt?.prefix || pipe?.prefix || ''].filter(Boolean).join('\n');
-    const suffix = [tagged ? raw.slice(tagged.index + tagged[0].length).trim() : '',
-      pipe?.suffix || ''].filter(Boolean).join('\n');
+    // 连续标签状态段（<位置>…<服装>…，AI 常只写开标签不写闭标签）：
+    // 对整条原文解析，重组补齐闭标签——卡的 find 带闭标签时只有这样才匹配得上。
+    const taggedStatus = rebuildTaggedStatusBlock(raw);
+    if (!rebuilt && !pipe && !taggedStatus) return null;
+    const prefix = taggedStatus
+      ? taggedStatus.prefix
+      : [tagged ? raw.slice(0, tagged.index).trim() : '',
+        rebuilt?.prefix || pipe?.prefix || ''].filter(Boolean).join('\n');
+    const suffix = taggedStatus
+      ? taggedStatus.suffix
+      : [tagged ? raw.slice(tagged.index + tagged[0].length).trim() : '',
+        pipe?.suffix || ''].filter(Boolean).join('\n');
     // 候选重组形态：键值块照旧；管道段把 AI 写散的空格/换行/全角管道规范化后，
     // 依次试裸管道段、<STATUS> 包裹、原标签包裹、段名键值化——卡的 find 究竟
     // 期望哪种包裹未知，哪种能匹配产出 HTML 就用哪种，不只认一种写法。
     const candidates = [];
+    if (taggedStatus) {
+      candidates.push(taggedStatus.block);
+      candidates.push('<STATUS>\n' + taggedStatus.items
+        .map(item => `${item.key}: ${item.value.replace(/\s*\n\s*/g, ' ')}`).join('\n') + '\n</STATUS>');
+    }
     if (rebuilt) candidates.push(rebuilt.block);
     if (pipe) {
       const pipeBlock = pipe.sections
