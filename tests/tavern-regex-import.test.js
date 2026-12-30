@@ -158,3 +158,51 @@ test('旧消息纯文字状态串：重组 <STATUS> 后走卡正则出微博卡�
   ctx.applyRenderingRulesDetailed = async block => engine.run(block, [], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
   assert.equal(await vm.runInContext(`tryRebuiltStatusRules(${JSON.stringify(plain)}, 'chat_1', {})`, ctx), null);
 });
+
+test('真实链路筛选：规则绑旧聊天ID、同名副本聊天仍出微博卡；异名角色不放行', () => {
+  const rule = {
+    name: '微博状态栏', chatId: ['chat_old_copy'], isEnabled: true,
+    sourceKind: 'tavern-card-regex', sourceChatName: '林夏宜',
+    regex: '<STATUS>\\s*关注:\\s*([^\\n]*?)\\s*粉丝:\\s*([^\\n]*?)\\s*好感:\\s*([^\\n]*?)\\s*时间:\\s*([^\\n]*?)\\s*天气:\\s*([^\\n]*?)\\s*地点:\\s*([^\\n]*?)\\s*心声:\\s*([\\s\\S]*?)\\s*</STATUS>',
+    template: '<div class="stb-wb-wrapper"><span>$1</span> 关注 <span>$2</span> 粉丝 专属好感 $3% $4 $5 发布于 $6 <div>$7</div></div>',
+    options: { stages: ['display'], roles: ['assistant'], allowStyleHtml: true,
+      targets: { origins: ['ai'], views: ['ephone.chat'], afterEdit: true } }
+  };
+  const fresh = '<STATUS>\n关注: 128\n粉丝: 5200万\n好感: 100\n时间: 2026-12-30 13:55\n天气: 冬日晴朗\n地点: 湖畔顶层大平层客厅\n心声: 想亲她。\n</STATUS>';
+  // 新聊天 ID 不同、名字带线别后缀、消息无 rrOrigin：靠角色名+来源推断放行。
+  const meta = { role: 'assistant', depth: 0, rrView: 'ephone.chat', rrOrigin: '',
+    chatName: '林夏宜（影后线）', originalName: '林夏宜（影后线）' };
+  const result = engine.run(fresh, [rule], 'chat_new_copy', meta, 'display');
+  assert.equal(result.isHtml, true, JSON.stringify(result));
+  assert.ok(result.content.includes('stb-wb-wrapper'));
+  assert.ok(!result.content.includes('rr-status-card'));
+  // 绑在别的角色身上不放行。
+  const other = engine.run(fresh, [rule], 'chat_jing', { ...meta, chatName: '京明远', originalName: '京明远' }, 'display');
+  assert.equal(other.isHtml, false);
+  // 旧规则无 sourceChatName、运行时补 scopeChatName 同样放行。
+  const legacy = { ...rule, sourceChatName: '', scopeChatName: '林夏宜' };
+  assert.equal(engine.run(fresh, [legacy], 'chat_new_copy', meta, 'display').isHtml, true);
+});
+
+test('全角冒号/小写标签/字段空格容忍，带标签文本重组后出微博卡', async () => {
+  const rule = {
+    name: '微博状态栏', chatId: ['chat_1'], isEnabled: true, sourceKind: 'tavern-card-regex',
+    regex: '<STATUS>\\s*关注:\\s*([^\\n]*?)\\s*粉丝:\\s*([^\\n]*?)\\s*好感:\\s*([^\\n]*?)\\s*时间:\\s*([^\\n]*?)\\s*天气:\\s*([^\\n]*?)\\s*地点:\\s*([^\\n]*?)\\s*心声:\\s*([\\s\\S]*?)\\s*</STATUS>',
+    template: '<div class="stb-wb-wrapper">$1|$2|$3|$7</div>',
+    options: { stages: ['display'], roles: ['assistant'], allowStyleHtml: true }
+  };
+  const fullwidth = '<status>\n关注：128\n粉丝：5200万\n好感：100\n时间：2026-12-30 13:55\n天气：冬日晴朗\n地点：湖畔顶层大平层客厅\n心声：想亲她。\n</status>';
+  const direct = engine.run(fullwidth, [rule], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  assert.equal(direct.isHtml, true, JSON.stringify(direct));
+  assert.ok(direct.content.includes('stb-wb-wrapper'));
+  // tryRebuiltStatusRules 对带标签文本不再提前返回。
+  const window = {};
+  const ctx = vm.createContext({ window, console, document: { createElement: () => ({}) } });
+  const source = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  const start = source.indexOf('const STATUS_KEYS');
+  const end = source.indexOf('function renderMixedCardHtml');
+  vm.runInContext('const escapeHTML = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");\n' + source.slice(start, end), ctx);
+  ctx.applyRenderingRulesDetailed = async block => engine.run(block, [rule], 'chat_1', { role: 'assistant', depth: 0 }, 'display');
+  const viaHelper = await vm.runInContext(`tryRebuiltStatusRules(${JSON.stringify(fullwidth)}, 'chat_1', {})`, ctx);
+  assert.ok(viaHelper.html.includes('stb-wb-wrapper'));
+});

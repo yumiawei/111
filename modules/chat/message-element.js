@@ -84,9 +84,14 @@
   }
   window.__rebuildPlainStatusBlock = rebuildPlainStatusBlock;
   async function tryRebuiltStatusRules(text, chatId, ruleMeta) {
-    if (/<\/?STATUS>/i.test(String(text || ''))) return null; // 带标签的已在前面跑过规则
-    const rebuilt = rebuildPlainStatusBlock(text);
+    const raw = String(text || '');
+    // 带标签的新消息也要走这里：AI 常写全角冒号/小写标签/字段间多空格，
+    // 卡的 find 匹配不到时先剥标签、按解析出的键值重组成规范 <STATUS> 再跑一遍。
+    const inner = raw.replace(/<\/?STATUS>/gi, '\n');
+    const rebuilt = rebuildPlainStatusBlock(inner);
     if (!rebuilt) return null;
+    // 原文已经是规范块且前面刚跑过规则没产出，不重复跑（规则被筛掉时重组也救不回来）。
+    if (raw.trim() === rebuilt.block.trim()) return null;
     const ruled = await applyRenderingRulesDetailed(rebuilt.block, chatId, ruleMeta);
     if (!ruled?.isHtml || ruled.content === rebuilt.block) return null;
     return { prefix: rebuilt.prefix, html: ruled.content, excluded: ruled.excluded };
@@ -440,6 +445,7 @@
     const ruleMeta = {
       messageId: msg.id ?? msg.timestamp, timestamp: msg.timestamp,
       role: msg.role, type: msg.type, field: 'content', isGroup: !!chat.isGroup, depth: messageDepth,
+      chatName: chat.name || '', originalName: chat.originalName || chat.name || '',
       ...window.RuleViews?.meta(ruleConfig)
     };
 
@@ -474,8 +480,15 @@
           ? (rebuiltStatus.prefix ? richBase(rebuiltStatus.prefix) : '') + rebuiltStatus.html
           : renderPlainStatusCard(ruled.content, richBase) ?? richBase(ruled.content);
       } else {
-        contentHtml = (hasCardHtml(rawContent) ? renderMixedCardHtml(rawContent) : null)
-          ?? window.RenderingRuleRuntime?.sanitizeCardHtml(rawContent) ?? escapeHTML(rawContent);
+        // 规则没产出（全角冒号/小写标签等匹配不到）时先重组规范块再跑一遍卡规则，
+        // 还不行才落混合渲染的粉色兜底，别直接把卡自带样式盖掉。
+        const rebuiltStatus = !isUser
+          ? await tryRebuiltStatusRules(rawContent, chat.id, ruleMeta) : null;
+        if (rebuiltStatus?.excluded) wrapper.hidden = true;
+        contentHtml = rebuiltStatus
+          ? rebuiltStatus.html
+          : (hasCardHtml(rawContent) ? renderMixedCardHtml(rawContent) : null)
+            ?? window.RenderingRuleRuntime?.sanitizeCardHtml(rawContent) ?? escapeHTML(rawContent);
       }
       bubble.classList.add('is-raw-html', 'is-card-like');
     } else if (msg.type === 'offline_text' || msg.type === 'share_link' || msg.type === 'share_card' || msg.type === 'location_share' || msg.type === 'ai_image' || msg.type === 'user_photo' || msg.type === 'voice_message' || msg.type === 'user_file' || msg.type === 'transfer' || msg.type === 'waimai_request' || msg.type === 'waimai_order' || msg.type === 'red_packet' || msg.type === 'poll' || msg.type === 'gift' || msg.type === 'realimag' || msg.type === 'naiimag' || msg.type === 'googleimag' || msg.type === 'openaiimag' || msg.type === 'modelscopeimag' || msg.type === 'kinship_request' || msg.type === 'forwarded_email' || msg.type === 'reddit_share' || msg.type === 'playlist_share' || msg.type === 'couple_invite' || msg.type === 'couple_invite_response') {

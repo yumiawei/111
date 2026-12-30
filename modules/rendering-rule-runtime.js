@@ -17,6 +17,7 @@
   }
 
   let workerMode = location.protocol === 'file:' ? 'blob' : 'url';
+  let workerReady = false; // Worker 是否曾经回过消息；没回过说明还在加载/被拦，不是规则卡死。
   function createWorker() {
     if (workerMode === 'blob') {
       workerBlob = URL.createObjectURL(new Blob([engine.workerSource], { type: 'text/javascript' }));
@@ -42,6 +43,7 @@
       try {
         if (!worker) worker = createWorker();
         worker.onmessage = event => {
+          workerReady = true;
           if (event.data.id !== id) return;
           if (Number.isInteger(event.data.running)) { current = event.data.running; return; }
           clearTimeout(timer);
@@ -153,6 +155,18 @@
 
   async function run(input, rules, chatId, meta = {}, stage = 'display', preview = false) {
     if (window.areRenderingRulesPaused?.() && !preview) return { content: input, isHtml: false, trace: [], warnings: [], excluded: false };
+    // 酒馆规则绑导入时的聊天 ID，同一张卡的聊天副本 ID 不同；把绑定聊天的角色名
+    // 与当前聊天名一并带上，引擎按角色名认对应聊天（旧规则没有 sourceChatName 时靠这里补）。
+    if (typeof state !== 'undefined' && state.chats) {
+      const current = state.chats[meta.rrChatId || chatId] || state.chats[chatId];
+      if (current && !meta.chatName) meta = { ...meta, chatName: current.name || '', originalName: current.originalName || current.name || '' };
+      rules = rules.map(rule => {
+        if (rule.sourceKind !== 'tavern-card-regex' || rule.sourceChatName || rule.scopeChatName) return rule;
+        const scope = Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId];
+        const bound = scope.map(id => state.chats[id]).find(Boolean);
+        return bound ? { ...rule, scopeChatName: bound.originalName || bound.name || '' } : rule;
+      });
+    }
     // 普通聊天恢复直接返回；不把无关规则、空规则送进 Worker 队列。
     if (!preview) rules = rules.filter(rule => !engine.applicable(rule, chatId, meta, stage));
     if (!rules.length) return { content: input, isHtml: false, inlineOnly: false, trace: [], warnings: [], excluded: false };
@@ -163,7 +177,7 @@
       meta = { ...meta, appearanceVariables: window.getAppearanceVariables(chat || null) };
     }
     const volatile = rules.some(rule => rule.options?.randomMode === 'reroll');
-    const key = !preview && !volatile && input.length <= 50000 ? JSON.stringify([input, rules.map(rule => [engine.fingerprint(rule), rule.executionOrder, rule.isEnabled, rule.chatId, rule.doNotSend]), chatId, meta, stage]) : null;
+    const key = !preview && !volatile && input.length <= 50000 ? JSON.stringify([input, rules.map(rule => [engine.fingerprint(rule), rule.executionOrder, rule.isEnabled, rule.chatId, rule.doNotSend, rule.sourceChatName || rule.scopeChatName || '']), chatId, meta, stage]) : null;
     if (key && results.has(key)) return results.get(key).result;
     const execute = async () => {
       let active = rules;
@@ -180,6 +194,9 @@
           if (!('failed' in result)) break;
           if (result.failed < 0 && workerMode === 'url') { workerMode = 'blob'; stopWorker(); continue; }
           if (result.failed < 0) { result = directFallback(input, active, chatId, meta, stage, preview); break; }
+          // Worker 从没回过消息就超时是 Via 首开加载慢/被拦，不是这条规则卡死：
+          // 直接跑全部规则，别把状态栏规则误杀后只剩粉色兜底。
+          if (!workerReady) { result = directFallback(input, active, chatId, meta, stage, preview); break; }
           warnings.push(`${active[result.failed].name}：${result.message}`);
           active = active.filter((_, index) => index !== result.failed);
         }
@@ -199,7 +216,8 @@
         if (!reported.has(warning)) { reported.add(warning); console.warn('[渲染规则]', warning); }
         if (reported.size > 100) reported.delete(reported.values().next().value);
       }
-      if (key) {
+      // 带警告的结果（Worker 超时跳过规则等）不进缓存，重渲染时重试，别把粉色兜底钉死。
+      if (key && !result.warnings.length) {
         const bytes = 2 * (key.length + result.content.length);
         if (bytes <= maxResultBytes) {
           if (results.has(key)) resultBytes -= results.get(key).bytes;

@@ -12,7 +12,7 @@
   const ACTIONS = ['replace', 'delete', 'random', 'map', 'format', 'prefix', 'suffix', 'wrap', 'highlight', 'badge', 'note', 'fold', 'quote', 'card', 'table', 'mask', 'extract', 'html', 'exclude'];
 
   function fingerprint(rule) {
-    return JSON.stringify([rule.regex ?? rule.findRegex, rule.template ?? rule.replaceString, rule.options || null]);
+    return JSON.stringify([rule.regex ?? rule.findRegex, rule.template ?? rule.replaceString, rule.options || null, rule.sourceKind || '']);
   }
 
   function hash(text) {
@@ -184,6 +184,13 @@
       if (!options.startMarker || !options.endMarker) throw new Error('请填写起始标记和结束标记');
       source = `${escapeRegex(options.startMarker)}([\\s\\S]*?)${escapeRegex(options.endMarker)}`;
     } else if (mode === 'regex') {
+      if (rule.sourceKind === 'tavern-card-regex') {
+        // AI 输出常把状态栏写成全角冒号/小写标签，卡的 find 多是半角冒号大写 STATUS，
+        // 不容忍就整条匹配不到、只剩粉色兜底。只放宽中文键后的冒号与 STATUS 标签本身。
+        source = source
+          .replace(/<(\/?)STATUS>/g, '<$1[Ss][Tt][Aa][Tt][Uu][Ss]>')
+          .replace(/([\u3400-\u9fff])\s*[:：]/g, '$1\\s*[:：]');
+      }
       // 酒馆卡正则常带其它引擎的内联标志 (?s)/(?i:…)/(?P<name>…)，JS 不认会整条编译失败被跳过。
       source = source.replace(/\(\?P</g, '(?<');
       source = source.replace(/\(\?([ims]+)(?:-[ims]+)?([:)])/g, (whole, inline, tail) => {
@@ -319,20 +326,36 @@
     return options.format?.trim ? output.trim() : output;
   }
 
+  // 角色名归一：去掉「（影后线）」这类线别后缀与空白，同一张卡的多个聊天副本认作同一角色。
+  function baseCharacterName(name) {
+    return String(name || '').replace(/[（(][^）)]*[）)]\s*$/, '').replace(/\s+/g, '').trim();
+  }
+
   function applicable(rule, chatId, meta, stage) {
     if (!rule.isEnabled) return '规则已关闭';
-    const scope = Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId];
+    const scope = (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).map(id => String(id));
     const options = rule.options || {};
     const targets = options.targets;
     if (meta.rrOrigin === 'external') return '外部内容不处理';
     if (!targets && meta.rrAdditional) return '旧规则未选择此界面';
-    if (!scope.includes('global') && !scope.includes(chatId) &&
-        !(targets && meta.rrChatId && scope.includes(meta.rrChatId))) return '聊天范围不符';
+    const inScope = scope.includes('global') || scope.includes(String(chatId)) ||
+      (targets && meta.rrChatId && scope.includes(String(meta.rrChatId)));
+    if (!inScope) {
+      // 酒馆卡正则绑的是导入时的聊天 ID；同一张卡重导/复制出新聊天后 ID 变了，
+      // 按角色名认对应聊天放宽，否则状态栏在新聊天里永远匹配不到。
+      const ruleName = baseCharacterName(rule.sourceChatName || rule.scopeChatName);
+      const chatName = baseCharacterName(meta.originalName || meta.chatName);
+      const sameCharacter = rule.sourceKind === 'tavern-card-regex' && ruleName && chatName && ruleName === chatName;
+      if (!sameCharacter) return '聊天范围不符';
+    }
     if (stage === 'display' && meta.rrMode === 'off') return '此条内容已停用';
     if (targets) {
       if (!Array.isArray(targets.origins) || !targets.origins.length) return '请先选择内容来源';
-      if (!['ai', 'user'].includes(meta.rrOrigin)) return '内容来源尚未指定';
-      if (!targets.origins.includes(meta.rrOrigin)) return '内容来源不符';
+      // 旧消息/开场白没有 rrOrigin 标记时按发言角色推断，免得酒馆状态栏被来源筛选挡掉。
+      const origin = ['ai', 'user'].includes(meta.rrOrigin) ? meta.rrOrigin
+        : meta.role === 'assistant' ? 'ai' : meta.role === 'user' ? 'user' : '';
+      if (!origin) return '内容来源尚未指定';
+      if (!targets.origins.includes(origin)) return '内容来源不符';
       if (!Array.isArray(targets.views) || !targets.views.includes(meta.rrView)) return '生效界面不符';
       if (meta.rrEdited && targets.afterEdit === false && meta.rrMode !== 'on') return '手动修改后不处理';
     }
@@ -509,7 +532,7 @@
     return { content, isHtml, excluded, inlineOnly: isHtml && inlineOnly, trace, warnings: [...new Set(warnings)] };
   }
 
-  const api = { compileRule, parseTemplate, parseCandidates, parseMappings, fingerprint, substitute, executeRule, run, escapeHtml, applicable };
+  const api = { compileRule, parseTemplate, parseCandidates, parseMappings, fingerprint, substitute, executeRule, run, escapeHtml, applicable, baseCharacterName };
   // A self-contained trusted worker bootstrap also supports pages opened via file://.
   api.workerSource = `(${installRenderingRuleEngine.toString()})(self);self.onmessage = event => {
     const { id, input, rules, chatId, meta, stage, preview } = event.data;

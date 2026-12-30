@@ -112,7 +112,7 @@
     return [];
   }
 
-  function mapTavernRegexScripts(scripts, chatId) {
+  function mapTavernRegexScripts(scripts, chatId, chatName = '') {
     const seen = new Set();
     const rules = [];
     (Array.isArray(scripts) ? scripts : []).forEach((script, index) => {
@@ -148,6 +148,8 @@
         options,
         sourceScriptId: sourceId || null,
         sourceKind: 'tavern-card-regex',
+        // 记下卡的角色名：同一张卡的聊天副本 ID 不同，渲染时按名认对应聊天。
+        sourceChatName: chatName || '',
         trimStrings: Array.isArray(script.trimStrings) ? script.trimStrings : []
       });
     });
@@ -157,7 +159,8 @@
   // 把卡内正则绑到指定角色：新规则新增，同 sourceScriptId 的旧规则按卡内最新版更新
   // （旧卡补导入、卡更新后重导都走这里，不动聊天记录）。
   async function importTavernRegexScripts(cardData, chatId) {
-    const rules = mapTavernRegexScripts(findTavernRegexScripts(cardData), chatId);
+    const cardName = cardData.data?.name || cardData.name || '';
+    const rules = mapTavernRegexScripts(findTavernRegexScripts(cardData), chatId, cardName);
     if (!rules.length || !db.renderingRules) return 0;
     const existing = (await db.renderingRules.toArray())
       .filter(rule => (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).includes(chatId));
