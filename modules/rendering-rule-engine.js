@@ -221,6 +221,9 @@
     if (!source) throw new Error('查找内容不能为空');
     // 酒馆卡偶带 JS 不认的标志（如 x），剔掉而不是整条规则编译失败被跳过。
     flags = [...new Set(String(flags).split('').filter(flag => 'dgimsuvy'.includes(flag)))].join('');
+    // 参考实现（lingsha lephone）给酒馆正则默认加 s：find 里的 .* 要跨行
+    // 才能吃下整段状态/卡片内容，没有 s 时多行内容整条匹配不上。
+    if (isTavernRule(rule) && !flags.includes('s') && !flags.includes('m')) flags += 's';
     if (options.firstOnly) flags = flags.replace(/g/g, '');
     const regex = new RegExp(source, flags);
     const template = String(rule.template ?? rule.replaceString ?? '');

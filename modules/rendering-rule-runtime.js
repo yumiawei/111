@@ -284,7 +284,7 @@
   }
 
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all3';
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all4';
   if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick 已被净化剥掉；点赞/评论/转发计数用委托安全等价：点一下数字 +1，再点 -1。
   if (typeof document !== 'undefined' && !window.__rrCounterBound) {

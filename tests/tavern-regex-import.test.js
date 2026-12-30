@@ -430,3 +430,12 @@ test('通用酒馆规则：正式聊天显示阶段不被绑定/角色/深度/�
   const workbench = fs.readFileSync('modules/rendering-rule-workbench.js', 'utf8');
   assert.ok(workbench.includes("$('rr-test-output').hidden = !host.hidden"));
 });
+
+test('酒馆正则默认 dotAll：.* 跨行匹配整段内容', () => {
+  const rule = { name: '跨行卡', chatId: ['chat_1'], isEnabled: true, sourceKind: 'tavern-card-regex',
+    regex: '<CARD>(.*)</CARD>', template: '<div class="x-card">$1</div>',
+    options: { stages: ['display'], allowStyleHtml: true } };
+  const result = engine.run('<CARD>第一行\n第二行</CARD>', [rule], 'chat_1', { role: 'assistant' }, 'display');
+  assert.equal(result.isHtml, true, JSON.stringify(result));
+  assert.ok(result.content.includes('第二行'));
+});
