@@ -223,7 +223,11 @@
     const fragment = document.createDocumentFragment();
     let lastTimestamp = null;
 
-    for (const msg of messagesToRender) {
+    // 并行建元素（顺序不变）：逐条 await 时每条的规则/净化等待串成一条长队，
+    // 进聊天要等 50 条依次跑完才出画面。
+    const renderedEls = await Promise.all(messagesToRender.map(msg => createMessageElement(msg, chat, true)));
+    if (renderVersion !== chatRenderVersion || state.activeChatId !== chatId) return;
+    messagesToRender.forEach((msg, index) => {
       if (!msg.isHidden) {
         const storyStamp = window.StoryTime?.message(msg) ?? msg.timestamp;
         if (lastTimestamp !== null && Math.abs(storyStamp - lastTimestamp) > 600000) {
@@ -231,14 +235,12 @@
         }
         lastTimestamp = storyStamp;
       }
-      const messageEl = await createMessageElement(msg, chat, true);
-
-      if (renderVersion !== chatRenderVersion || state.activeChatId !== chatId) return;
+      const messageEl = renderedEls[index];
       if (messageEl) {
         chatMessageReferences.set(messageEl, msg);
         fragment.appendChild(messageEl);
       }
-    }
+    });
 
     if (renderVersion !== chatRenderVersion || state.activeChatId !== chatId) return;
     messagesContainer.appendChild(fragment);
@@ -445,7 +447,10 @@
     let lastTimestamp = null;
 
 
-    for (const msg of initialMessages) {
+    // 并行建元素（顺序不变），别让 50 条消息逐条 await 串成长队。
+    const renderedEls = await Promise.all(initialMessages.map(msg => createMessageElement(msg, chat, true)));
+    if (renderVersion !== chatRenderVersion || state.activeChatId !== chatId) return;
+    initialMessages.forEach((msg, index) => {
 
       if (!msg.isHidden) {
         const storyStamp = window.StoryTime?.message(msg) ?? msg.timestamp;
@@ -457,14 +462,12 @@
       }
 
 
-      const messageEl = await createMessageElement(msg, chat, true);
-      if (renderVersion !== chatRenderVersion || state.activeChatId !== chatId) return;
-
+      const messageEl = renderedEls[index];
       if (messageEl) {
         chatMessageReferences.set(messageEl, msg);
         fragment.appendChild(messageEl);
       }
-    }
+    });
 
 
     if (renderVersion !== chatRenderVersion || state.activeChatId !== chatId) return;
@@ -580,16 +583,14 @@
       return;
     }
 
-    const messageElements = [];
-    for (const msg of messagesToPrepend) {
-      const el = await createMessageElement(msg, chat);
-      if (renderVersion !== chatRenderVersion || state.activeChatId !== chatId) {
-        isLoadingMoreMessages = false;
-        return;
-      }
-      if (el) chatMessageReferences.set(el, msg);
-      messageElements.push(el);
+    const messageElements = await Promise.all(messagesToPrepend.map(msg => createMessageElement(msg, chat)));
+    if (renderVersion !== chatRenderVersion || state.activeChatId !== chatId) {
+      isLoadingMoreMessages = false;
+      return;
     }
+    messageElements.forEach((el, index) => {
+      if (el) chatMessageReferences.set(el, messagesToPrepend[index]);
+    });
 
 
 

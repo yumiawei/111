@@ -703,11 +703,31 @@
       return { content: rawContent, isHtml: false };
     }
 
+    // 照 lingsha：脚本只跑「全局 + 当前聊天」的，不把所有角色导入的渲染器
+    // 全拿来逐条试正则——角色一多，每条消息试几十条整页模板正则就是卡顿源。
+    // 绑的聊天 ID/角色名都对不上时（旧导入没记名）才退到全部，保住匹配。
+    const boundRules = (rules) => {
+      if (!window.RenderingRuleEngine) return rules;
+      const chat = typeof state !== 'undefined' ? state.chats?.[chatId] : null;
+      const chatName = window.RenderingRuleEngine.baseCharacterName(
+        chat?.originalName || chat?.name || metadata.originalName || metadata.chatName);
+      const bound = rules.filter(rule => {
+        const scope = (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).map(id => String(id));
+        if (scope.includes('global') || scope.includes(String(chatId))) return true;
+        const ruleName = window.RenderingRuleEngine.baseCharacterName(rule.sourceChatName || rule.scopeChatName);
+        return !!ruleName && !!chatName && ruleName === chatName;
+      });
+      // 本角色一条酒馆规则都没绑上（旧导入绑死聊天 ID 又没记名）时退回全部，
+      // 别为了快把状态栏匹配弄丢；绑上了就只跑本角色的。
+      const hasTavern = list => list.some(r => window.RenderingRuleEngine.isTavernRule(r));
+      return bound.length && (hasTavern(bound) || !hasTavern(rules)) ? bound : rules;
+    };
+
     // 参考 lingsha：脚本存每份聊天+全局，显示时现读现跑。EPhone 规则在独立表里
     // 靠缓存，缓存若在规则导入/启用前就填好（甚至填了空表），正式聊天永远匹配不上、
-    // 编辑器测试现读草稿却正常。状态栏兜底每次现读数据库，不吃缓存。
+    // 编辑器测试现读草稿却正常。状态栏兜底现读（5 秒短缓存），只跑本角色规则。
     if (metadata.rrStatusFallback && window.RenderingRuleRuntime) {
-      const fresh = await loadFreshEnabledRules();
+      const fresh = boundRules(await loadFreshEnabledRules());
       return window.RenderingRuleRuntime.run(rawContent, fresh, chatId, metadata);
     }
 
@@ -722,15 +742,7 @@
       if (window.areRenderingRulesPaused?.()) return { content: rawContent, isHtml: false };
       const fresh = (await loadFreshEnabledRules())
         .filter(r => window.RenderingRuleEngine.isTavernRule(r));
-      const chat = typeof state !== 'undefined' ? state.chats?.[chatId] : null;
-      const chatName = window.RenderingRuleEngine.baseCharacterName(chat?.originalName || chat?.name || metadata.originalName || metadata.chatName);
-      const bound = fresh.filter(rule => {
-        const scope = (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).map(id => String(id));
-        if (scope.includes('global') || scope.includes(String(chatId))) return true;
-        const ruleName = window.RenderingRuleEngine.baseCharacterName(rule.sourceChatName || rule.scopeChatName);
-        return !!ruleName && !!chatName && ruleName === chatName;
-      });
-      return window.RenderingRuleRuntime.run(rawContent, bound.length ? bound : fresh,
+      return window.RenderingRuleRuntime.run(rawContent, boundRules(fresh),
         chatId, { ...metadata, rrStatusFallback: true });
     }
 

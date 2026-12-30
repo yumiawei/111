@@ -547,9 +547,20 @@
       meta = { ...meta, appearanceVariables: window.getAppearanceVariables(chat || null) };
     }
     const volatile = rules.some(rule => rule.options?.randomMode === 'reroll');
+    // 照 lingsha 的 data-regex-processed：处理过的消息不重跑。EPhone 靠结果
+    // 缓存，但键里带 depth/timestamp/messageId 时，每来一条新消息全部旧
+    // 消息深度+1、缓存全失效重跑。规则没用深度/时间/随机种子时，
+    // 把这些易变字段剔出键，旧消息重渲染直接命中。
+    const usesVolatileMeta = rules.some(rule => {
+      const o = rule.options || {};
+      return Number.isFinite(o.minDepth) || Number.isFinite(o.maxDepth) || o.after
+        || o.randomMode || /\{\{\s*(?:random|pick)\b/.test(String(rule.template ?? rule.replaceString ?? ''));
+    });
+    const keyMeta = usesVolatileMeta ? meta
+      : { ...meta, depth: undefined, timestamp: undefined, messageId: undefined };
     const key = !preview && !volatile && input.length <= 50000
       ? hashText(input) + '|' + rules.map(ruleCacheKey).join(',') + '|' + chatId
-        + '|' + JSON.stringify(meta) + '|' + stage
+        + '|' + JSON.stringify(keyMeta) + '|' + stage
       : null;
     if (key && results.has(key)) return results.get(key).result;
     if (key && inflight.has(key)) return inflight.get(key);
@@ -818,7 +829,7 @@
   }
 
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all11';
+  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all12';
   if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick/script 已被净化剥掉，点击展开靠委托模拟：解析出的安全操作
   // （data-rr-actions）、checkbox hack、details、aria/data-toggle、锚点
