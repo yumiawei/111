@@ -691,7 +691,8 @@
       const cacheToPopulate = ruleCache;
       if (!cacheToPopulate.activeRulesPromise) {
         cacheToPopulate.activeRulesPromise = db.renderingRules.toArray().then(allRules => {
-          cacheToPopulate.activeRules = allRules.filter(r => r.isEnabled).map(rule => {
+          // 启用字段两种写法都认，没写字段的旧规则按开启算，别在缓存层滤掉状态栏规则。
+          cacheToPopulate.activeRules = allRules.filter(r => r.isEnabled !== false && r.enabled !== false).map(rule => {
             if (window.RenderingRuleRuntime) return rule;
             const regexString = rule.regex || rule.findRegex;
             let compiledRegex = null;

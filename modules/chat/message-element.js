@@ -90,11 +90,17 @@
     const inner = raw.replace(/<\/?STATUS>/gi, '\n');
     const rebuilt = rebuildPlainStatusBlock(inner);
     if (!rebuilt) return null;
-    // 原文已经是规范块且前面刚跑过规则没产出，不重复跑（规则被筛掉时重组也救不回来）。
-    if (raw.trim() === rebuilt.block.trim()) return null;
     const ruled = await applyRenderingRulesDetailed(rebuilt.block, chatId, ruleMeta);
-    if (!ruled?.isHtml || ruled.content === rebuilt.block) return null;
-    return { prefix: rebuilt.prefix, html: ruled.content, excluded: ruled.excluded };
+    if (ruled?.isHtml && ruled.content !== rebuilt.block) {
+      return { prefix: rebuilt.prefix, html: ruled.content, excluded: ruled.excluded };
+    }
+    // 正常筛选没命中（规则绑别的聊天/角色、targets 没勾普通聊天、来源缺标记等）时，
+    // 粉色兜底前再放宽试一遍所有启用的酒馆导入规则：状态格式够 specific，
+    // 哪条 find 能匹配且产出 HTML 就用哪条，普通规则不参与放宽。
+    const fallback = await applyRenderingRulesDetailed(rebuilt.block, chatId,
+      { ...(ruleMeta || {}), rrStatusFallback: true });
+    if (!fallback?.isHtml || fallback.content === rebuilt.block) return null;
+    return { prefix: rebuilt.prefix, html: fallback.content, excluded: fallback.excluded };
   }
 
   function renderMixedCardHtml(text) {

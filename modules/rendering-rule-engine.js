@@ -152,6 +152,14 @@
     return entries.sort((a, b) => b[0].length - a[0].length);
   }
 
+  // 酒馆导入规则识别：sourceKind 是新导入才有的标记，早期导入/编辑保存后可能丢掉；
+  // 查找里带 <STATUS> 状态标签、或导入时打的 allowStyleHtml，也认作酒馆卡规则。
+  function isTavernRule(rule) {
+    return rule.sourceKind === 'tavern-card-regex'
+      || !!rule.options?.allowStyleHtml
+      || /<\\?\/?STATUS>/i.test(String(rule.regex ?? rule.findRegex ?? ''));
+  }
+
   function compileRule(rule) {
     const key = fingerprint(rule);
     if (compiled.has(key)) return compiled.get(key).result;
@@ -184,7 +192,7 @@
       if (!options.startMarker || !options.endMarker) throw new Error('请填写起始标记和结束标记');
       source = `${escapeRegex(options.startMarker)}([\\s\\S]*?)${escapeRegex(options.endMarker)}`;
     } else if (mode === 'regex') {
-      if (rule.sourceKind === 'tavern-card-regex') {
+      if (isTavernRule(rule)) {
         // AI 输出常把状态栏写成全角冒号/小写标签，卡的 find 多是半角冒号大写 STATUS，
         // 不容忍就整条匹配不到、只剩粉色兜底。只放宽中文键后的冒号与 STATUS 标签本身。
         source = source
@@ -332,7 +340,15 @@
   }
 
   function applicable(rule, chatId, meta, stage) {
-    if (!rule.isEnabled) return '规则已关闭';
+    // 启用字段两种写法都认：isEnabled / enabled 任一明确为 false 才算关，
+    // 没写字段的旧规则按开启算，别在缓存层就被滤掉。
+    if (rule.isEnabled === false || rule.enabled === false) return '规则已关闭';
+    // 状态栏兜底尝试：粉色兜底前拿重组 <STATUS> 块试所有启用的酒馆规则，
+    // 不管绑定角色/聊天/来源/界面——状态格式本身够 specific，find 匹配上才产出，
+    // 普通规则不参与这条放宽。只在显示阶段，上下文阶段不放宽。
+    if (meta.rrStatusFallback && stage === 'display') {
+      return isTavernRule(rule) ? '' : '状态兜底只试酒馆规则';
+    }
     const scope = (Array.isArray(rule.chatId) ? rule.chatId : [rule.chatId]).map(id => String(id));
     const options = rule.options || {};
     const targets = options.targets;
@@ -345,18 +361,21 @@
       // 按角色名认对应聊天放宽，否则状态栏在新聊天里永远匹配不到。
       const ruleName = baseCharacterName(rule.sourceChatName || rule.scopeChatName);
       const chatName = baseCharacterName(meta.originalName || meta.chatName);
-      const sameCharacter = rule.sourceKind === 'tavern-card-regex' && ruleName && chatName && ruleName === chatName;
+      const sameCharacter = isTavernRule(rule) && ruleName && chatName && ruleName === chatName;
       if (!sameCharacter) return '聊天范围不符';
     }
     if (stage === 'display' && meta.rrMode === 'off') return '此条内容已停用';
     if (targets) {
-      if (!Array.isArray(targets.origins) || !targets.origins.length) return '请先选择内容来源';
+      // 酒馆卡规则在普通聊天界面默认放行：编辑页保存出的 targets 往往没勾普通聊天/
+      // 来源留空，状态栏本就该在普通聊天里渲染，别被界面筛选挡掉。
+      const tavernChat = isTavernRule(rule) && meta.rrView === 'ephone.chat' && stage === 'display';
+      if (!tavernChat && (!Array.isArray(targets.origins) || !targets.origins.length)) return '请先选择内容来源';
       // 旧消息/开场白没有 rrOrigin 标记时按发言角色推断，免得酒馆状态栏被来源筛选挡掉。
       const origin = ['ai', 'user'].includes(meta.rrOrigin) ? meta.rrOrigin
         : meta.role === 'assistant' ? 'ai' : meta.role === 'user' ? 'user' : '';
-      if (!origin) return '内容来源尚未指定';
-      if (!targets.origins.includes(origin)) return '内容来源不符';
-      if (!Array.isArray(targets.views) || !targets.views.includes(meta.rrView)) return '生效界面不符';
+      if (!tavernChat && !origin) return '内容来源尚未指定';
+      if (!tavernChat && Array.isArray(targets.origins) && targets.origins.length && !targets.origins.includes(origin)) return '内容来源不符';
+      if (!tavernChat && (!Array.isArray(targets.views) || !targets.views.includes(meta.rrView))) return '生效界面不符';
       if (meta.rrEdited && targets.afterEdit === false && meta.rrMode !== 'on') return '手动修改后不处理';
     }
     const stages = options.stages || ['display'];
@@ -532,7 +551,7 @@
     return { content, isHtml, excluded, inlineOnly: isHtml && inlineOnly, trace, warnings: [...new Set(warnings)] };
   }
 
-  const api = { compileRule, parseTemplate, parseCandidates, parseMappings, fingerprint, substitute, executeRule, run, escapeHtml, applicable, baseCharacterName };
+  const api = { compileRule, parseTemplate, parseCandidates, parseMappings, fingerprint, substitute, executeRule, run, escapeHtml, applicable, baseCharacterName, isTavernRule };
   // A self-contained trusted worker bootstrap also supports pages opened via file://.
   api.workerSource = `(${installRenderingRuleEngine.toString()})(self);self.onmessage = event => {
     const { id, input, rules, chatId, meta, stage, preview } = event.data;

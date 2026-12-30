@@ -206,3 +206,57 @@ test('全角冒号/小写标签/字段空格容忍，带标签文本重组后出
   const viaHelper = await vm.runInContext(`tryRebuiltStatusRules(${JSON.stringify(fullwidth)}, 'chat_1', {})`, ctx);
   assert.ok(viaHelper.html.includes('stb-wb-wrapper'));
 });
+
+test('状态兜底放宽：异名绑定/targets不含普通聊天/来源缺标记/启用字段变体仍出微博卡', async () => {
+  // 规则绑在异名角色京明远身上、targets 没勾普通聊天、来源留空、
+  // isEnabled 没写只写 enabled:true、sourceKind 也丢了（早期导入/编辑保存）。
+  const rule = {
+    name: '微博状态栏', chatId: ['chat_jingmingyuan'], enabled: true,
+    sourceChatName: '京明远',
+    regex: '<STATUS>\\s*关注:\\s*([^\\n]*?)\\s*粉丝:\\s*([^\\n]*?)\\s*好感:\\s*([^\\n]*?)\\s*时间:\\s*([^\\n]*?)\\s*天气:\\s*([^\\n]*?)\\s*地点:\\s*([^\\n]*?)\\s*心声:\\s*([\\s\\S]*?)\\s*</STATUS>',
+    template: '<div class="stb-wb-wrapper"><span>$1</span> 关注 <span>$2</span> 粉丝 专属好感 $3% $4 $5 发布于 $6 <div>$7</div></div>',
+    options: { stages: ['display'], roles: ['assistant'],
+      targets: { origins: [], views: ['ephone.thoughts'], afterEdit: true } }
+  };
+  const plain = '关注: 128 粉丝: 5200万 好感: 100 时间: 2026-12-30 14:09 天气: 冬日晴朗 地点: 湖畔顶层大平层客厅 心声: 想亲她。';
+  const meta = { role: 'assistant', depth: 0, rrView: 'ephone.chat', rrOrigin: '',
+    chatName: '林夏宜（影后线）', originalName: '林夏宜（影后线）' };
+  // 正常筛选：异名绑定被滤掉，出不了卡（这就是之前一直粉卡的关卡）。
+  const window = {};
+  const ctx = vm.createContext({ window, console, document: { createElement: () => ({}) } });
+  const source = fs.readFileSync('modules/chat/message-element.js', 'utf8');
+  const start = source.indexOf('const STATUS_KEYS');
+  const end = source.indexOf('function renderMixedCardHtml');
+  vm.runInContext('const escapeHTML = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");\n' + source.slice(start, end), ctx);
+  const rebuilt = window.__rebuildPlainStatusBlock(plain);
+  assert.equal(engine.run(rebuilt.block, [rule], 'chat_linxiayi', meta, 'display').isHtml, false);
+  // tryRebuiltStatusRules 全链路：正常没命中后放宽试酒馆规则，出微博卡不是粉卡。
+  ctx.applyRenderingRulesDetailed = async (block, chatId, ruleMeta) =>
+    engine.run(block, [rule], chatId, { ...meta, ...(ruleMeta || {}) }, 'display');
+  const viaHelper = await vm.runInContext(
+    `tryRebuiltStatusRules(${JSON.stringify(plain)}, 'chat_linxiayi', {})`, ctx);
+  assert.ok(viaHelper.html.includes('stb-wb-wrapper'), JSON.stringify(viaHelper));
+  assert.ok(viaHelper.html.includes('5200万'));
+  assert.ok(!viaHelper.html.includes('rr-status-card'));
+  // 规范 <STATUS> 块（新消息）同样走放宽，不再提前放弃。
+  const viaFresh = await vm.runInContext(
+    `tryRebuiltStatusRules(${JSON.stringify(rebuilt.block)}, 'chat_linxiayi', {})`, ctx);
+  assert.ok(viaFresh.html.includes('stb-wb-wrapper'));
+  // 普通规则不参与放宽：绑异名的普通规则匹配得上也不许产出。
+  const normal = { name: '普通规则', chatId: ['chat_jingmingyuan'], isEnabled: true,
+    regex: '关注: ([^\\n]*)', template: '<div class="normal-card">$1</div>',
+    options: { stages: ['display'] } };
+  ctx.applyRenderingRulesDetailed = async (block, chatId, ruleMeta) =>
+    engine.run(block, [normal], chatId, { ...meta, ...(ruleMeta || {}) }, 'display');
+  assert.equal(await vm.runInContext(
+    `tryRebuiltStatusRules(${JSON.stringify(plain)}, 'chat_linxiayi', {})`, ctx), null);
+  // 关掉的酒馆规则放宽也不许跑。
+  const disabled = { ...rule, isEnabled: false };
+  ctx.applyRenderingRulesDetailed = async (block, chatId, ruleMeta) =>
+    engine.run(block, [disabled], chatId, { ...meta, ...(ruleMeta || {}) }, 'display');
+  assert.equal(await vm.runInContext(
+    `tryRebuiltStatusRules(${JSON.stringify(plain)}, 'chat_linxiayi', {})`, ctx), null);
+  // 上下文阶段不放宽，免得状态卡 HTML 进提示词。
+  assert.equal(engine.run(rebuilt.block, [rule], 'chat_linxiayi',
+    { ...meta, rrStatusFallback: true }, 'context').isHtml, false);
+});

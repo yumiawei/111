@@ -204,7 +204,11 @@
       result.warnings.push(...warnings);
       const hasLegacyHtml = rules.some(rule => !rule.options && /<\/?[a-z][^>]*>/i.test(rule.template ?? rule.replaceString ?? ''));
       if (stage === 'display' && result.isHtml && !hasLegacyHtml) {
-        result.content = rules.some(rule => rule.options?.allowStyleHtml) ? sanitizeCardHtml(result.content) : sanitizeNewHtml(result.content);
+        // 状态栏兜底产出、或模板自带 <style> 的卡（编辑保存可能丢 allowStyleHtml），
+        // 走卡片净化保留样式/展开结构；其余仍走严格净化。
+        const cardHtml = meta.rrStatusFallback
+          || rules.some(rule => rule.options?.allowStyleHtml || /<style[\s>]/i.test(String(rule.template ?? rule.replaceString ?? '')));
+        result.content = cardHtml ? sanitizeCardHtml(result.content) : sanitizeNewHtml(result.content);
       }
       if (stage === 'copy' || stage === 'export') {
         const template = document.createElement('template');
