@@ -1,16 +1,32 @@
 
-           /* 名字在顶栏图案/图标上面，长名字省略号收尾不被图标挡；
+           /* 名字在顶栏正中间、图案/图标上面，长名字省略号收尾不被图标挡；
+              居中定位写死在这里，美化主题改了定位也不会把名字带偏；
               容器不挡点击，只有胶囊可点，图标照常能按 */
            #chat-interface-screen .header #chat-header-title-wrapper {
+               position: absolute !important;
+               left: 50% !important;
+               right: auto !important;
+               transform: translateX(-50%) !important;
+               margin: 0 !important;
                z-index: 3;
                width: min(62%, calc(100% - 150px));
                max-width: calc(100% - 150px);
+               align-items: center;
+               text-align: center;
                pointer-events: none;
+           }
+
+           #chat-interface-screen .header .chat-header-title-row {
+               width: 100%;
+               justify-content: center;
+               text-align: center;
            }
 
            #chat-interface-screen .header #chat-header-title {
                position: relative;
                z-index: 1;
+               margin: 0 auto;
+               text-align: center;
                max-width: 100%;
                min-width: 0;
                overflow: hidden;
