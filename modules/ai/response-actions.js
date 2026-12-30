@@ -309,6 +309,10 @@ ${linkedContents}
       if (typeof ThoughtChainManager !== 'undefined' && typeof ThoughtChainManager.ensureEndsWithUser === 'function') {
           messagesForApi = ThoughtChainManager.ensureEndsWithUser(messagesForApi);
       }
+      // 推进同样是线上生成时，末尾钉格式自检（HTML/引用等），不存历史。
+      if (!chat.settings.isOfflineMode && window.buildOnlineFormatReminder) {
+        messagesForApi.push({ role: 'user', content: window.buildOnlineFormatReminder(systemPrompt) });
+      }
 
       let isGemini = isGeminiNativeUrl(proxyUrl);
       const propelGuidance = window.GenerationAdjustments ? await window.GenerationAdjustments.prepare(chat, { manual: true }) : null;

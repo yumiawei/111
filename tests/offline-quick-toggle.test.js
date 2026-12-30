@@ -95,3 +95,27 @@ test('设置页线下字数默认统一 1500-2000，不再漏旧默认', () => {
   assert.match(load, /offlineMinInput\.value = chat\.settings\.offlineMinLength \|\| 1500;/);
   assert.match(load, /offlineMaxInput\.value = chat\.settings\.offlineMaxLength \|\| 2000;/);
 });
+
+test('线上每轮末尾格式自检抽出 HTML 个数与引用要求', () => {
+  const vm = require('node:vm');
+  const src = read('modules/chat/interface-core.js');
+  const start = src.indexOf('  function buildOnlineSwitchInstruction');
+  const end = src.indexOf('  function autoOfflineMessageText');
+  const sandbox = { window: {} };
+  vm.runInNewContext(src.slice(start, end), sandbox);
+  const reminder = sandbox.window.buildOnlineFormatReminder(
+    '每轮必须给出两个 HTML，并至少使用一次引用回复；状态栏必须保留。'
+  );
+  assert.match(reminder, /本轮线上格式自检/);
+  assert.match(reminder, /原设定明写 2 个 HTML/);
+  assert.match(reminder, /2 个彼此独立的 HTML 块/);
+  assert.match(reminder, /type 为 "quote_reply"/);
+  assert.match(reminder, /不要只发普通 text 气泡就结束/);
+  // 无明写个数时不硬编，只保留通用自检
+  assert.doesNotMatch(sandbox.window.buildOnlineFormatReminder('正常聊天'), /原设定明写/);
+  // 正常生成与推进两条路径都只在线上注入、且不存历史
+  assert.match(read('src/js-bundles/trigger-response/todo-diary-and-album-context.jsfrag'),
+    /if \(!chat\.settings\.isOfflineMode && window\.buildOnlineFormatReminder\) \{\s+messagesPayload\.push/);
+  assert.match(read('modules/ai/response-actions.js'),
+    /if \(!chat\.settings\.isOfflineMode && window\.buildOnlineFormatReminder\) \{\s+messagesForApi\.push/);
+});

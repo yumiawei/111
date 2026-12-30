@@ -344,6 +344,30 @@
   window.buildOnlineSwitchInstruction = buildOnlineSwitchInstruction;
   window.normalizeOnlineSwitchInstruction = normalizeOnlineSwitchInstruction;
 
+  // 线上每轮末尾格式自检：原设定在长系统提示前面，生成时容易被剧情盖掉，
+  // 只剩纯文字气泡（无 HTML、无引用）。组装请求时在消息最末尾再钉一遍，
+  // 并把系统提示里明写的 HTML 个数/引用要求抽出来写成具体清单。
+  function buildOnlineFormatReminder(systemPrompt) {
+    const source = String(systemPrompt || '');
+    const checks = [];
+    const htmlCounts = [...source.matchAll(/(?:必须|务必|严格|每次|每轮|至少|恰好|固定|要求|需要|给出|输出|包含|附带|带上)[^。；;\n]{0,24}?([0-9]+|一|两|二|三|四|五)\s*个\s*HTML/gi)]
+      .map(match => ({ '一': 1, '两': 2, '二': 2, '三': 3, '四': 4, '五': 5 }[match[1]] || Number(match[1])))
+      .filter(count => Number.isFinite(count) && count > 0);
+    if (htmlCounts.length) {
+      const count = Math.max(...htmlCounts);
+      checks.push(`原设定明写 ${count} 个 HTML：本轮必须按原设定位置给出 ${count} 个彼此独立的 HTML 块，少一个、合并成一个、或用纯文字/图片代替都不合格`);
+    }
+    if (/(?:必须|务必|严格|每次|每轮|至少|要求|需要)[^。；;\n]{0,32}?(?:引用回复|quote_reply)|(?:引用回复|quote_reply)[^。；;\n]{0,32}?(?:必须|务必|每次|每轮|至少)/i.test(source)) {
+      checks.push('原设定要求引用回复：本轮至少包含一条 type 为 "quote_reply" 的引用，target_timestamp/target_content 必须对应她最新相关消息，不得只用普通 text 代替');
+    }
+    if (/(?:必须|务必|严格|每次|每轮|至少|要求|需要)[^。；;\n]{0,24}?(?:状态栏|心声)/.test(source)) {
+      checks.push('原设定要求的状态栏/心声必须照常给出，不得省略');
+    }
+    const concrete = checks.length ? `具体清单：${checks.join('；')}。` : '';
+    return `[系统指令·本轮线上格式自检（最高优先级，输出前逐项核对）：当前是线上聊天。严格执行系统提示、人设、世界书和预设里原有的全部线上输出格式，不要只发普通 text 气泡就结束。${concrete}若原设定还规定了 HTML/引用/状态栏/心声的数量、顺序或位置，逐项照做；发现缺项先补齐再输出。不要在回复里提及这条自检。]`;
+  }
+  window.buildOnlineFormatReminder = buildOnlineFormatReminder;
+
   function autoOfflineMessageText(message) {
     if (!message) return '';
     const content = message.content;

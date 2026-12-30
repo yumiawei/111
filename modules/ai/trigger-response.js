@@ -2471,6 +2471,11 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       if (typeof ThoughtChainManager !== 'undefined' && typeof ThoughtChainManager.ensureEndsWithUser === 'function') {
           messagesPayload = ThoughtChainManager.ensureEndsWithUser(messagesPayload);
       }
+      // 线上每轮在消息最末尾钉格式自检（HTML 个数/引用/状态栏/心声），
+      // 只进本次请求不存历史；线下不加，避免干扰长篇叙事。
+      if (!chat.settings.isOfflineMode && window.buildOnlineFormatReminder) {
+        messagesPayload.push({ role: 'user', content: window.buildOnlineFormatReminder(systemPrompt) });
+      }
 
       if (window.GenerationAdjustments && !options.candidateContent && !options.wechatProfile) {
         generationGuidance = await window.GenerationAdjustments.prepare(chat, options);
