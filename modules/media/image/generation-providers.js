@@ -886,8 +886,10 @@
           n: 1,
           image_url: imageUrls,
           // 锁脸编辑模型容易自己加冷蓝紫高对比暗黑滤镜，负面词压住偏色；
-          // 也容易把女生生成男生，负面词只压变性换人，发型服装放开
-          negative_prompt: 'cold blue color cast, purple color cast, harsh contrast, oversaturated colors, dark moody filter, horror atmosphere, pale bluish skin, dramatic cinematic lighting, gender swap, opposite gender, different person'
+          // 也容易把女生生成男生，负面词只压变性换人，发型服装放开；
+          // 没明确要全身/远景时（closeFraming）再压远景全身，默认近景半身
+          negative_prompt: 'cold blue color cast, purple color cast, harsh contrast, oversaturated colors, dark moody filter, horror atmosphere, pale bluish skin, dramatic cinematic lighting, gender swap, opposite gender, different person' +
+            (options.closeFraming ? ', full body shot, long shot, wide shot, distant view, tiny person in frame, head to toe' : '')
         } : {
           model,
           prompt: finalPrompt,

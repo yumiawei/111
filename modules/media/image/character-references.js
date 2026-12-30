@@ -134,6 +134,12 @@
     });
   }
 
+  // 场景没明确写全身/远景时，编辑模型总把人缩成远景全身、脸小得看不清。
+  // 默认近景半身；只有场景明确要求全身、远景等才放开。
+  function wantsWideFraming(prompt) {
+    return /全身|远景|全景|长镜头|从头到脚|full[ -]?body|full[ -]?length|long shot|wide shot|head to toe/i.test(String(prompt || ''));
+  }
+
   function imagePrompt(prompt, references) {
     const people = references.map(({role}, i) => `Reference image ${i + 1} shows ${labels[role]}.`).join(' ');
     const cast = references.length === 2
@@ -150,7 +156,14 @@
     const identity = 'This is the exact same person as in the reference image: keep the same gender, age and face. ' +
       'A woman in the reference must stay a woman, and a man must stay a man — never change their gender, ' +
       'never swap in a different person. Hairstyle and clothing may change freely as the scene describes.';
-    return `${people} ${cast} ${identity} ${style} Follow this scene for the framing, expression and pose: ${prompt}`;
+    const framing = wantsWideFraming(prompt)
+      ? 'Use the wide or full-body framing the scene explicitly asks for.'
+      : 'Default framing: a medium close-up, half-body shot from about the waist up. ' +
+        'The subject fills most of the frame and the face is large and clearly visible. ' +
+        'Do not use a full-body shot, long shot or distant wide shot, and do not make the person small in the frame, ' +
+        'unless the scene explicitly asks for full body or a wide shot.';
+    const styleWords = '光影：soft layered lighting, brighten skin & hair texture, realistic light and shadow,画风质感：一种韩系半写实厚涂+二次元美型的男性/女性角色插画风格，笔触细腻，细节丰富，光影柔和，色彩偏冷调，自然融合油画/板绘质感，人物皮肤白皙通透但不夸张，比例偏美型，头身比、五官比例更精致，整体呈现出精致、魅惑、略带慵懒的氛围感，需严格规避真实人像质感，整体风格偏二次元插画！';
+    return `${people} ${cast} ${identity} ${style} ${framing} ${styleWords} Follow this scene for the expression and pose: ${prompt}`;
   }
 
   async function generateGeminiImage(prompt, references, apiTrace) {
@@ -220,6 +233,7 @@
         result = await generateModelScopeImageFromPrompt(fullPrompt, null, {
           imageUrls,
           model: modelScopeEditModel(),
+          closeFraming: !wantsWideFraming(prompt),
           apiTrace
         });
       } else {

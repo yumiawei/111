@@ -56,3 +56,23 @@ test('后台生图悬浮小条可拖动并记住位置，默认避开输入栏',
   assert.match(css, /#image-reference-pill \{[^}]*touch-action: none/);
   assert.match(css, /bottom: calc\(88px/);
 });
+
+test('锁脸默认近景半身，场景明确全身/远景才放开', () => {
+  const src = read('modules/media/image/character-references.js');
+  assert.match(src, /function wantsWideFraming/);
+  assert.match(src, /全身\|远景\|全景/);
+  assert.match(src, /full\[ -\]\?body/);
+  assert.match(src, /Default framing: a medium close-up, half-body shot/);
+  assert.match(src, /face is large and clearly visible/);
+  assert.match(src, /Do not use a full-body shot, long shot or distant wide shot/);
+  assert.match(src, /unless the scene explicitly asks for full body or a wide shot/);
+  assert.match(src, /closeFraming: !wantsWideFraming\(prompt\)/);
+  const providers = read('modules/media/image/generation-providers.js');
+  const editBranch = providers.slice(providers.indexOf('imageUrls.length ? {'), providers.indexOf('} : {', providers.indexOf('imageUrls.length ? {')));
+  assert.match(editBranch, /options\.closeFraming \? ', full body shot, long shot, wide shot, distant view, tiny person in frame/);
+});
+
+test('锁脸默认带风格词原段一字不改', () => {
+  const src = read('modules/media/image/character-references.js');
+  assert.ok(src.includes('光影：soft layered lighting, brighten skin & hair texture, realistic light and shadow,画风质感：一种韩系半写实厚涂+二次元美型的男性/女性角色插画风格，笔触细腻，细节丰富，光影柔和，色彩偏冷调，自然融合油画/板绘质感，人物皮肤白皙通透但不夸张，比例偏美型，头身比、五官比例更精致，整体呈现出精致、魅惑、略带慵懒的氛围感，需严格规避真实人像质感，整体风格偏二次元插画！'));
+});
