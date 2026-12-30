@@ -98,25 +98,26 @@
         throw new Error("不支持的文件格式。请选择 .json 或 .png 文件。");
       }
 
-      // 同名已存在：默认更新已有角色（开场白/世界书/正则都换新版），不重复建卡。
+      // 同名可能是 BL/BG 等不同分线，不强制合并：让她选更新还是新建。
       const cardName = (cardData.data?.name || cardData.name || '').trim();
       const existingChat = cardName ? window.findExistingCardChat?.(cardName) : null;
       if (existingChat && typeof showChoiceModal === 'function') {
-        const choice = await showChoiceModal(`已有角色「${cardName}」`, [
-          { text: '🎀 更新已有角色（开场白/世界书/正则换新版，聊天记录保留）', value: 'update' },
-          { text: '新建一个角色导入', value: 'create' },
+        const choice = await showChoiceModal(`已有同名角色「${cardName}」，这张卡怎么导入？`, [
+          { text: '🎀 新建一个独立角色（BL/BG 等分线分开保留）', value: 'create' },
+          { text: '更新已有角色（开场白/世界书/正则换新版，聊天记录保留）', value: 'update' },
           { text: '取消', value: 'cancel' }
         ]);
         if (choice === 'cancel' || !choice) return;
         if (choice === 'update') {
-          await createChatFromCardData(cardData, avatarBase64);
+          await createChatFromCardData(cardData, avatarBase64, { updateExisting: true, existingChat });
           return;
         }
         await createChatFromCardData(cardData, avatarBase64, { forceCreate: true });
         return;
       }
 
-      await createChatFromCardData(cardData, avatarBase64);
+      // 没有选择弹窗时也绝不自动合并同名卡。
+      await createChatFromCardData(cardData, avatarBase64, { forceCreate: true });
 
     } catch (error) {
       throw error;
@@ -236,6 +237,12 @@
       }
 
       const name = card.cardData.name || card.cardData.data?.name || '未命名角色';
+      const cardIndex = pendingImportCards.indexOf(card);
+      const hasExistingDuplicate = !card.isEPhoneFormat && !!window.findExistingCardChat?.(String(name).trim());
+      const hasEarlierDuplicate = !card.isEPhoneFormat && pendingImportCards.slice(0, cardIndex).some(other => other.parseSuccess && !other.isEPhoneFormat
+        && String(other.cardData?.data?.name || other.cardData?.name || '').trim() === String(name).trim());
+      const hasDuplicate = hasExistingDuplicate || hasEarlierDuplicate;
+      if (!['create', 'update', 'skip'].includes(card.duplicateAction)) card.duplicateAction = 'create';
       const description = card.cardData.description || card.cardData.data?.description || '';
       const previewDesc = description.substring(0, 100) + (description.length > 100 ? '...' : '');
       const avatarSrc = card.avatarBase64 || 'https://i.postimg.cc/y8xWzCqj/anime-boy.jpg';
@@ -259,11 +266,27 @@
                 ${card.isEPhoneFormat ? '<span style="background: #e8f5e9; color: #2e7d32; padding: 2px 8px; border-radius: 4px; margin-right: 5px;">小手机</span>' : ''}
                 ${escapeHtml(card.fileName)}
               </div>
+              ${hasDuplicate ? `
+              <label style="display: block; margin-top: 10px; font-size: 13px; color: #666;">
+                已有同名角色（可能是 BL/BG 分线），这张卡：
+                <select class="batch-import-duplicate-action" data-card-id="${card.id}" style="display: block; width: 100%; margin-top: 6px; padding: 8px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--card-bg, #fff); color: inherit;">
+                  <option value="create" ${card.duplicateAction === 'create' ? 'selected' : ''}>新建一个独立角色（分线分开保留）</option>
+                  <option value="update" ${card.duplicateAction === 'update' ? 'selected' : ''}>更新已有同名角色（开场白/世界书/正则换新版）</option>
+                  <option value="skip" ${card.duplicateAction === 'skip' ? 'selected' : ''}>跳过这张卡</option>
+                </select>
+              </label>` : ''}
             </div>
           </div>
         </div>
       `;
     }).join('');
+
+    document.querySelectorAll('.batch-import-duplicate-action').forEach(select => {
+      select.addEventListener('change', (e) => {
+        const card = pendingImportCards.find(c => c.id === e.target.dataset.cardId);
+        if (card) card.duplicateAction = e.target.value;
+      });
+    });
 
     // 绑定复选框事件
     document.querySelectorAll('.batch-import-card-checkbox').forEach(checkbox => {
@@ -324,6 +347,7 @@
     document.body.appendChild(progressDiv);
 
     let successCount = 0;
+    let skippedCount = 0;
     let failCount = 0;
     const failedCards = [];
 
@@ -355,11 +379,19 @@
           }
         }
 
-        // 小手机格式走专属导入逻辑
+        if (!card.isEPhoneFormat && card.duplicateAction === 'skip') {
+          skippedCount++;
+          continue;
+        }
+        // 小手机格式走专属导入逻辑（本来就新建独立角色，不合并同名）。
         if (card.isEPhoneFormat && card.ephoneExportData) {
           await importEPhoneCharacter(card.ephoneExportData, finalAvatar, true);
+        } else if (card.duplicateAction === 'update') {
+          // 只有预览里明确选了更新，才合并到已有同名角色。
+          await createChatFromCardData(card.cardData, finalAvatar, { quiet: true, updateExisting: true });
         } else {
-          await createChatFromCardData(card.cardData, finalAvatar, { quiet: true });
+          // 默认新建独立角色，BL/BG 等同名分线互不覆盖。
+          await createChatFromCardData(card.cardData, finalAvatar, { quiet: true, forceCreate: true });
         }
         successCount++;
       } catch (error) {
@@ -380,6 +412,7 @@
 
     // 显示结果
     let message = `✓ 成功导入 ${successCount} 个角色`;
+    if (skippedCount > 0) message += `\n↷ 跳过 ${skippedCount} 个同名角色卡`;
     if (failCount > 0) {
       message += `\n✗ 失败 ${failCount} 个`;
       if (failedCards.length <= 3) {

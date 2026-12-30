@@ -318,10 +318,11 @@
   async function createChatFromCardData(cardData, avatarBase64 = null, options = {}) {
     const { effective: effectiveCardData, persona, alternateGreetings, firstGreeting } = cardPersonaAndGreetings(cardData);
     if (!effectiveCardData.name) throw new Error("角色卡数据无效或缺少'name'字段。");
-    // 同名已存在默认更新已有角色（开场白/世界书/正则），不重复建卡；
-    // 单文件导入里她明确选「新建」时才 forceCreate。
-    if (!options.forceCreate) {
-      const existing = findExistingCardChat(effectiveCardData.name);
+    // 同名不等于同一条线（例如 BL/BG 分线），绝不默认合并。
+    // 只有导入界面里明确选了「更新已有角色」才 updateExisting；
+    // 没选、批量未指定或 forceCreate 时，都新建一个独立角色。
+    if (options.updateExisting === true && !options.forceCreate) {
+      const existing = options.existingChat || findExistingCardChat(effectiveCardData.name);
       if (existing) {
         const result = await updateChatFromCardData(cardData, avatarBase64, existing);
         if (!options.quiet) {

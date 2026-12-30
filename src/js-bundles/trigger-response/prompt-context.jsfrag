@@ -317,8 +317,8 @@
             timePerceptionContext: groupTimeContextText,
             historySliceStr: multiLayeredSummaryContext_group || '见后续对话消息。',
             formatRules: '# 输出格式\n只返回 JSON 数组。每个角色的叙事片段使用 {"type":"offline_text","name":"角色本名","content":"场景、动作和对话"}。',
-            minLength: chat.settings.offlineMinLength || 100,
-            maxLength: chat.settings.offlineMaxLength || 300
+            minLength: chat.settings.offlineMinLength || 1500,
+            maxLength: chat.settings.offlineMaxLength || 2000
           });
         }
 
@@ -545,8 +545,8 @@
           const imageGenEnabled = novelaiEnabled || googleImagenEnabled || openAIImageEnabled || modelScopeImageEnabled;
           const imageType = novelaiEnabled ? 'naiimag' : (googleImagenEnabled ? 'googleimag' : (openAIImageEnabled ? 'openaiimag' : 'modelscopeimag'));
           const imageTypeName = novelaiEnabled ? 'NovelAI' : (googleImagenEnabled ? 'Google Imagen' : (openAIImageEnabled ? 'GPT 生图' : '魔搭生图'));
-          const minLength = chat.settings.offlineMinLength || 100;
-          const maxLength = chat.settings.offlineMaxLength || 300;
+          const minLength = chat.settings.offlineMinLength || 1500;
+          const maxLength = chat.settings.offlineMaxLength || 2000;
           const myNickname = chat.settings.myNickname || '我';
 
           let formatRules;

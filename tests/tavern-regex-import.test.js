@@ -761,7 +761,7 @@ test('线下模式不默认开、字数默认1500-2000（模板带开也压掉�
   assert.equal(chat.settings.offlineMaxLength, 2000);
 });
 
-test('同名卡更新：开场白换新版、不重复建卡、世界书换新', async () => {
+test('同名卡明确选更新：开场白换新版、不重复建卡、世界书换新', async () => {
   const window = {};
   const existing = { id: 'chat_old', name: '甲', originalName: '甲', isGroup: false,
     settings: { aiPersona: '旧', alternateGreetings: ['旧开场'], linkedWorldBookIds: ['wb_old'] },
@@ -772,7 +772,7 @@ test('同名卡更新：开场白换新版、不重复建卡、世界书换新',
   vm.runInContext(fs.readFileSync('modules/character/import/parsers-and-create.js', 'utf8'), ctx);
   const card = { data: { name: '甲', description: '新人设', first_mes: '新开场', alternate_greetings: ['备选开场'],
     character_book: { entries: [{ keys: ['k'], comment: '条目', content: '新内容' }] } } };
-  const chat = await window.createChatFromCardData(card, null, { quiet: true });
+  const chat = await window.createChatFromCardData(card, null, { quiet: true, updateExisting: true });
   assert.equal(chat.id, 'chat_old');
   assert.equal(Object.keys(state.chats).length, 1);
   assert.equal(existing.history[0].content, '新开场');
@@ -781,4 +781,33 @@ test('同名卡更新：开场白换新版、不重复建卡、世界书换新',
   assert.ok(existing.settings.aiPersona.includes('新人设'));
   assert.equal(existing.settings.linkedWorldBookIds.length, 1);
   assert.notEqual(existing.settings.linkedWorldBookIds[0], 'wb_old');
+});
+
+test('同名卡未明确选更新：默认新建独立角色，不合并 BL/BG 分线', async () => {
+  const window = {};
+  const existing = { id: 'chat_bl', name: '甲', originalName: '甲', isGroup: false,
+    settings: { aiPersona: 'BL线', alternateGreetings: ['BL开场'], linkedWorldBookIds: [] },
+    history: [{ role: 'assistant', content: 'BL开场' }] };
+  const state = { chats: { chat_bl: existing }, worldBooks: [] };
+  const db = { chats: { put: async () => {} }, worldBooks: { add: async () => {} }, renderingRules: { toArray: async () => [], add: async () => {}, update: async () => {} } };
+  const ctx = vm.createContext({ window, console, state, db, defaultAvatar: 'x', renderChatList() {}, showCustomAlert: async () => {}, handleCardImport() {}, handleCharacterFileImport() {}, cancelBatchImport() {}, confirmBatchImport() {} });
+  vm.runInContext(fs.readFileSync('modules/character/import/parsers-and-create.js', 'utf8'), ctx);
+  const card = { data: { name: '甲', description: 'BG线', first_mes: 'BG开场' } };
+  const chat = await window.createChatFromCardData(card, null, { quiet: true });
+  assert.notEqual(chat.id, 'chat_bl');
+  assert.equal(Object.keys(state.chats).length, 2);
+  assert.equal(existing.settings.aiPersona, 'BL线');
+  assert.equal(existing.history[0].content, 'BL开场');
+  assert.equal(chat.history[0].content, 'BG开场');
+});
+
+test('批量同名卡：预览可选新建/更新/跳过，确认时不强制合并', () => {
+  const source = fs.readFileSync('modules/character/import/batch-import.js', 'utf8');
+  assert.match(source, /batch-import-duplicate-action/);
+  assert.match(source, /新建一个独立角色（分线分开保留）/);
+  assert.match(source, /更新已有同名角色/);
+  assert.match(source, /跳过这张卡/);
+  assert.match(source, /duplicateAction === 'update'[\s\S]*updateExisting: true/);
+  assert.match(source, /duplicateAction === 'skip'/);
+  assert.match(source, /forceCreate: true/);
 });
