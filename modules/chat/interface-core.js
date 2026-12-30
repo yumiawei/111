@@ -253,7 +253,7 @@
     }, 100);
   }
 
-  // 快速线上/线下切换：顶栏标题旁的小胶囊，点一下切换当前聊天模式并落库，
+  // 快速线上/线下切换：顶栏状态左边的小胶囊，点一下切换当前聊天模式并落库，
   // 不用进聊天设置翻开关。字数/预设沿用该聊天已存的线下设置。
   function updateOfflineQuickToggle(chat) {
     const btn = document.getElementById('offline-quick-toggle-btn');

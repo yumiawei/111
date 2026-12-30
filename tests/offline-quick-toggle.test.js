@@ -8,6 +8,12 @@ test('聊天顶栏有快速线上/线下切换胶囊', () => {
   const html = read('src/html/chat-interface.html');
   assert.match(html, /id="offline-quick-toggle-btn"/);
   assert.match(html, /快速切换线上\/线下模式/);
+  // 胶囊放在状态（● 在线）左边，不在标题行里，也不在可点编辑的状态容器内
+  const capsuleAt = html.indexOf('id="offline-quick-toggle-btn"');
+  const statusAt = html.indexOf('id="chat-header-status"');
+  assert.ok(capsuleAt > html.indexOf('class="chat-header-status-row"'));
+  assert.ok(capsuleAt < statusAt, '胶囊应在状态左边');
+  assert.doesNotMatch(html, /chat-header-title-row[^<]*<span id="chat-header-title">[^<]*<\/span>\s*<button[^>]*offline-quick-toggle-btn/);
   const css = read('css/chat/content-and-settings.css');
   assert.match(css, /#offline-quick-toggle-btn\.is-offline/);
 });

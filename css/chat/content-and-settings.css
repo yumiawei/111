@@ -8,6 +8,38 @@
                min-width: 0;
            }
 
+           .chat-header-status-row {
+               display: flex;
+               align-items: center;
+               justify-content: center;
+               gap: 6px;
+               max-width: 100%;
+               min-width: 0;
+           }
+
+           .chat-header-status-row #chat-header-status {
+               min-width: 0;
+               overflow: hidden;
+           }
+
+           /* 胶囊在最左边固定不收缩，状态再长也只省略状态文字，不挡胶囊 */
+           .chat-header-status-row #offline-quick-toggle-btn {
+               flex: 0 0 auto;
+               position: relative;
+               z-index: 1;
+           }
+
+           .chat-header-status-row .status-dot {
+               flex-shrink: 0;
+           }
+
+           .chat-header-status-row .status-text {
+               min-width: 0;
+               overflow: hidden;
+               text-overflow: ellipsis;
+               white-space: nowrap;
+           }
+
            #offline-quick-toggle-btn {
                flex-shrink: 0;
                border: 1px solid var(--border-color, #e7eaf0);
