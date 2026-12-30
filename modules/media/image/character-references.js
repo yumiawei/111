@@ -141,16 +141,15 @@
       : `Generate one image of ${labels[references[0].role]}. Keep their facial identity recognizable.`;
     // 只锁脸不锁画风时，编辑模型（尤其魔搭 Qwen-Image-Edit）会自己加冷蓝紫、
     // 高对比的暗黑滤镜，和原图暖粉柔光完全两个样。明确要求保原图风格色调。
-    const style = 'Preserve the reference image\'s original art style, color palette, lighting, skin tone and hair color. ' +
+    const style = 'Preserve the reference image\'s original art style, color palette, lighting and skin tone. ' +
       'Use soft, natural, gentle colors with even, flattering lighting. ' +
       'Avoid cold blue or purple color casts, harsh contrast, oversaturation, dark moody filters and horror-like tones, ' +
       'unless the scene explicitly asks for them.';
-    // 只说保脸时编辑模型会把女生生成男生、长发变短发、衣服也换掉。
-    // 明确锁住性别、发型、服装和体型，场景明确要求改的才改。
-    const identity = 'This is the exact same person as in the reference image: keep the same gender, age, face, ' +
-      'hairstyle and hair length, body type and outfit (same clothing style and colors). ' +
+    // 只说保脸时编辑模型会把女生生成男生。只锁性别和脸，
+    // 发型、服装可以按场景变，不锁。
+    const identity = 'This is the exact same person as in the reference image: keep the same gender, age and face. ' +
       'A woman in the reference must stay a woman, and a man must stay a man — never change their gender, ' +
-      'never swap in a different person. Only change hairstyle or clothing if the scene explicitly asks for it.';
+      'never swap in a different person. Hairstyle and clothing may change freely as the scene describes.';
     return `${people} ${cast} ${identity} ${style} Follow this scene for the framing, expression and pose: ${prompt}`;
   }
 
