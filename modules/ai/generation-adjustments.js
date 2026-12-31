@@ -400,10 +400,7 @@
         throw new Error('候选没有有效的线下正文。');
       }
     }
-    if (chat.settings?.isOfflineMode && window.OfflineReplyGuard
-      && !window.OfflineReplyGuard.analyze(actions, chat).ok) {
-      throw new Error('候选线下回复不齐全（缺 status/长文正文/图片），未采用。顺序须为 status 在前、正文居中、图片最后。');
-    }
+    // 候选线下缺段不拦截：不重生成浪费额度，缺什么显示什么。
     if (actions.some(action => action.type === 'narration' && !window.RemarkNames.generatedNarration(chat, action.content))) {
       throw new Error('候选没有有效的旁白内容。');
     }

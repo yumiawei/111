@@ -381,15 +381,14 @@
     }
     // 固定三段顺序：status 在最前面先落下，再写长文，生图最后。
     // 以前 status 写成“如需”又排正文之后，长文写完模型就漏掉它；
-    // 现在 status 是必填项，守卫也会验，缺了自动补写。
+    // 现在 status 是必填项，靠生成前提醒要求齐全；事后不拦截不补写。
     const imageEnabled = offlineImageGenerationEnabled();
     return `[系统指令·本轮线下格式自检（最高优先级，覆盖前面一切 JSON 数组格式要求）：当前是线下模式，直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 之类的字段名。本轮必须三段齐全、顺序固定：①最前面先输出 status 状态卡：优先照这张卡/世界书/卡内正则/上一轮已有的 status 格式原样输出（例如 <top_status>…</top_status>、<bottom_status>…</bottom_status> 这类标签名和字段名别改名、别合并，卡里有首尾两个 status 就两个都给、各自放回原位置），其次按状况栏预设/世界书注入格式，完全没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]；status 不可省略；若卡要求 <bottom_status> 尾部状态栏，必须在正文结束后完整输出且字段齐全、顺序固定：[Stage|阶段X|四字关系词]、[Sentence|诗句]、[Status|好感度|克制度|欲望值]、[Mind|心理活动]、[DesireMind|欲望想法]、[Journal|随笔|他人评语]、[Storytelling|传闻类型|话本正文]、[Audience|看客|发言] 三组，严禁省略任一字段、严禁改名合并，Journal/Storytelling 多段用真实换行不要写 \\n；②紧接着写 ${minLength}–${maxLength} 字完整长文正文（场景、动作、神态、心理与对白，第三人称，段落之间空一行），紧接上一轮剧情并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写一行 [生图: 画面描述]，图片不可省略、不可代替正文' : '本轮不要输出生图标记'}。HTML 附加卡只能排在正文之后、生图之前。【绝对禁止】只有 status+图片没有正文，【绝对禁止】只有正文没有前面的 status。不要在回复里提及这条自检。]`;
   }
   window.buildOfflineFormatReminder = buildOfflineFormatReminder;
 
-  // 线下正文守卫：提示词提醒挡不住模型把状态卡当第一条、再附一张图
-  // 就收工。解析后在这里验真：剥掉状态卡/HTML/标签行后剩下的叙事
-  // 不够长，就判定缺正文，由调用方自动补写重试，仍不合格则拦截不落库。
+  // 线下解析/归一：识别 status/正文/图片并排好顺序。缺段不拦截、
+  // 不补写重生成（省额度），有什么显示什么，照常落库。
   const offlineStatusLabels = '日期|时刻|时间|地点|天候|天气|场景|状态|状况|好感度|克制|亲密度|心情|服装|衣着|当前服装|当前想法|当前场景|当前情绪|想法|情绪|位置|阶段|回合|开局|返回主页';
   function offlineImageGenerationEnabled() {
     try {
@@ -650,8 +649,8 @@
     const missing = [];
     if (required.status && !hasStatus) missing.push('status');
     // bottom_status 完整性：卡正则模板/已输出字段表明这张卡用尾部状态栏规范时，
-    // Stage/Sentence/Status/Mind/DesireMind/Journal/Storytelling/Audience×3 缺一即补写，
-    // 不让只剩 Stage/Status/Mind 的半截尾栏落库渲染成残册。
+    // Stage/Sentence/Status/Mind/DesireMind/Journal/Storytelling/Audience×3 完整性仅供 analyze 参考，
+    // 缺字段也不拦截，半截尾栏照常落库显示。
     const allText = textRows.map(action => offlineActionText(action)).join('\n');
     const bottomMatch = /<bottom_status>([\s\S]*?)<\/bottom_status>/i.exec(allText);
     const ruleText = [...(offlineRegexRulesByChat.get(chat) || []),

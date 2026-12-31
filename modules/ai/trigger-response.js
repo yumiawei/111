@@ -2839,33 +2839,11 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         });
       }
 
-      // 线下正文守卫：状态卡+图片、或只有短状态没有长文时，不落库，
-      // 先自动补写一次；补写仍缺正文就拦截报错，免得她收到空气泡。
+      // 线下不拦截、不补写重生成（省额度）：缺 status/正文/图片也照常
+      // 落库显示，只加载卡正则供归一提取已有的 status。格式要求靠
+      // 生成前的线下自检提醒，不靠事后拦截。
       if (chat.settings.isOfflineMode && window.OfflineReplyGuard) {
         await window.OfflineReplyGuard.loadRules?.(chat);
-        const parseForGuard = content => {
-          const group = chat.isGroup && !options.candidateContent ? parseGroupChatReply(content, chat) : null;
-          return (group ? group.messages
-            : (chat.settings.isOfflineMode && window.OfflineReplyGuard?.parsePlain?.(content, chat)) || parseAiResponse(content))
-            .filter(message => message?.type !== 'character_todo');
-        };
-        let guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
-        if (!guard.ok && !options.candidateContent) {
-          console.warn('[线下守卫] 三段不齐全，自动补写一次:', guard);
-          const repaired = await sendToolAwareRequest({
-            messages: [...messagesPayload,
-              { role: 'assistant', content: aiResponseContent },
-              { role: 'user', content: window.OfflineReplyGuard.repairPrompt(chat, guard) }],
-            tools: [],
-            forceFinal: true,
-            signal: isPreview ? options.signal : currentApiController.signal
-          });
-          if (repaired?.text) aiResponseContent = repaired.text;
-          guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
-        }
-        if (!guard.ok) {
-          throw new Error(`线下回复不齐全（缺 status/长文正文/图片），已拦截没有写入聊天，请重新生成一次。`);
-        }
       }
 
       if (isPreview) return aiResponseContent;

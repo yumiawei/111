@@ -98,18 +98,20 @@ test('补写提示要求 status 在前、正文居中、图片最后', () => {
   assert.match(reminder, /只有正文没有前面的 status/);
 });
 
-test('主回复、推进、候选三条路径都接守卫，状况栏提醒排在线下自检之前', () => {
+test('主回复、推进、候选三条路径都不拦截不补写，缺段照常落库', () => {
   const frag = read('src/js-bundles/trigger-response/todo-diary-and-album-context.jsfrag');
-  assert.match(frag, /线下正文守卫[\s\S]*OfflineReplyGuard\.repairPrompt/);
-  assert.match(frag, /已拦截没有写入聊天/);
+  assert.match(frag, /线下不拦截、不补写重生成/);
+  assert.doesNotMatch(frag, /OfflineReplyGuard\.repairPrompt|已拦截没有写入聊天/);
   assert.match(frag, /OfflineReplyGuard\.normalize\(messagesArray, chat\)/);
   assert.ok(frag.indexOf('buildStatusBarReminder') < frag.indexOf('buildOfflineFormatReminder(chat)'));
   const propel = read('modules/ai/response-actions.js');
-  assert.match(propel, /推进线下同样守三段齐全/);
+  assert.match(propel, /推进线下同样不拦截、不补写重生成/);
+  assert.doesNotMatch(propel, /OfflineReplyGuard\.repairPrompt|已拦截没有写入聊天/);
   assert.match(propel, /OfflineReplyGuard\.normalize\(messagesArray, chat\)/);
   assert.ok(propel.indexOf('buildStatusBarReminder') < propel.indexOf('buildOfflineFormatReminder(chat)'));
-  assert.match(read('modules/ai/generation-adjustments.js'), /候选线下回复不齐全/);
-  assert.match(read('modules/settings/status-bar-presets.js'), /status 状况栏放在回复最前面/);
+  const candidate = read('modules/ai/generation-adjustments.js');
+  assert.match(candidate, /候选线下缺段不拦截/);
+  assert.doesNotMatch(candidate, /候选线下回复不齐全/);
 });
 
 test('LEPhone式纯文本线下回复整段作正文，末行生图标记拆成图片', () => {
