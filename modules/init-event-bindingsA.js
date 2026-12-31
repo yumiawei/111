@@ -727,15 +727,23 @@ window.initEventBindingsA = async function(state, db) {
         return;
       }
 
-      const newEntries = Object.values(tavernData.entries).map(entry => {
-
-        return {
-          keys: entry.key || [],
-          comment: entry.comment || '无备注',
-          content: entry.content || '',
-          enabled: !entry.disable
-        };
-      }).filter(entry => entry.content);
+      // 条目可能是数组或 {"0":{...}} 对象；字段别名都认，
+      // 关闭条目和只有备注的分隔条目也保留，只丢真空壳。
+      const rawEntries = Array.isArray(tavernData.entries) ? tavernData.entries
+        : tavernData.entries && typeof tavernData.entries === 'object' ? Object.values(tavernData.entries)
+        : Array.isArray(tavernData) ? tavernData : [];
+      const splitKeys = value => Array.isArray(value) ? value.flatMap(splitKeys)
+        : typeof value === 'string' ? value.split(/[,，、\n]/).map(k => k.trim()).filter(Boolean)
+        : value == null ? [] : [String(value)];
+      const newEntries = rawEntries.filter(entry => entry && typeof entry === 'object').map(entry => ({
+        keys: [...new Set([...splitKeys(entry.keys), ...splitKeys(entry.key), ...splitKeys(entry.secondary_keys), ...splitKeys(entry.keysecondary)])],
+        comment: entry.comment || entry.name || entry.title || '',
+        content: typeof entry.content === 'string' ? entry.content
+          : typeof entry.text === 'string' ? entry.text
+          : typeof entry.value === 'string' ? entry.value : '',
+        enabled: typeof entry.enabled === 'boolean' ? entry.enabled
+          : entry.disable !== true && entry.disabled !== true
+      })).filter(entry => entry.content || entry.comment || entry.keys.length);
 
       if (newEntries.length === 0) {
         alert("这个 Tavern AI 世界书中没有找到任何有效的条目。");
@@ -755,7 +763,7 @@ window.initEventBindingsA = async function(state, db) {
       state.worldBooks.push(newWorldBook);
       await renderWorldBookScreen();
 
-      await showCustomAlert('导入成功！', `已成功从 Tavern AI 文件导入设定集《${newBookName}》。`);
+      await showCustomAlert('导入成功！', `已成功从 Tavern AI 文件导入设定集《${newBookName}》，共 ${newEntries.length} 条。`);
     }
 
 
@@ -3113,11 +3121,14 @@ window.initEventBindingsA = async function(state, db) {
         const keysInput = block.querySelector('.entry-keys-input').value.trim();
         const content = block.querySelector('.entry-content-textarea').value.trim();
         const isEnabled = block.querySelector('.entry-enabled-switch').checked;
-        if (content) {
+        const comment = block.querySelector('.entry-comment-input').value.trim();
+        const keys = keysInput ? keysInput.split(',').map(k => k.trim()).filter(k => k) : [];
+        // 只写了备注/触发词、没正文的条目（卡里的分隔条目）保存时也保留，别把条数吃掉。
+        if (content || comment || keys.length) {
           newEntries.push({
             ...(window.CharacterNetwork ? { relationshipEntryId: block.dataset.relationshipEntryId || window.CharacterNetwork.newId() } : {}),
-            comment: block.querySelector('.entry-comment-input').value.trim(),
-            keys: keysInput ? keysInput.split(',').map(k => k.trim()).filter(k => k) : [],
+            comment,
+            keys,
             content: content,
             enabled: isEnabled
           });
@@ -3546,12 +3557,16 @@ window.initEventBindingsA = async function(state, db) {
     function syncWorldBookGroup(group) {
       const bookBox = group.querySelector('.wb-book-checkbox');
       const entryBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox:not(:disabled)'));
-      if (!bookBox || entryBoxes.length === 0) return;
+      const allBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox'));
+      if (!bookBox || allBoxes.length === 0) return;
       const checkedCount = entryBoxes.filter(cb => cb.checked).length;
       bookBox.checked = checkedCount > 0;
       bookBox.indeterminate = checkedCount > 0 && checkedCount < entryBoxes.length;
       const countEl = group.querySelector('.wb-book-count');
-      if (countEl) countEl.textContent = `（${checkedCount}/${entryBoxes.length}）`;
+      // 总数含原书关闭的条目：崔谨卡 68 条里 41 条原书关闭，
+      // 只算启用条目会显示 27/27，看着像只导入了三十来条。
+      const disabledCount = allBoxes.length - entryBoxes.length;
+      if (countEl) countEl.textContent = `（已选${checkedCount}/共${allBoxes.length}条${disabledCount ? `·原书关闭${disabledCount}` : ''}）`;
     }
 
     function renderWorldBookSelection(container, categories, books, chat) {
@@ -3720,9 +3735,11 @@ window.initEventBindingsA = async function(state, db) {
         group.querySelectorAll('.wb-entry-checkbox:not(:disabled)').forEach(cb => { cb.checked = e.target.checked; });
         e.target.indeterminate = false;
         const entryBoxes = group.querySelectorAll('.wb-entry-checkbox:not(:disabled)');
+        const allBoxes = group.querySelectorAll('.wb-entry-checkbox');
         const countEl = group.querySelector('.wb-book-count');
-        if (countEl && entryBoxes.length > 0) {
-          countEl.textContent = `（${e.target.checked ? entryBoxes.length : 0}/${entryBoxes.length}）`;
+        if (countEl && allBoxes.length > 0) {
+          const disabledCount = allBoxes.length - entryBoxes.length;
+          countEl.textContent = `（已选${e.target.checked ? entryBoxes.length : 0}/共${allBoxes.length}条${disabledCount ? `·原书关闭${disabledCount}` : ''}）`;
         }
         if (e.target.checked) {
           const entryList = group.querySelector('.wb-entry-list');

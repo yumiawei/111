@@ -1029,11 +1029,14 @@
         const keysInput = block.querySelector('.entry-keys-input').value.trim();
         const content = block.querySelector('.entry-content-textarea').value.trim();
         const isEnabled = block.querySelector('.entry-enabled-switch').checked;
-        if (content) {
+        const comment = block.querySelector('.entry-comment-input').value.trim();
+        const keys = keysInput ? keysInput.split(',').map(k => k.trim()).filter(k => k) : [];
+        // 只写了备注/触发词、没正文的条目（卡里的分隔条目）保存时也保留，别把条数吃掉。
+        if (content || comment || keys.length) {
           newEntries.push({
             ...(window.CharacterNetwork ? { relationshipEntryId: block.dataset.relationshipEntryId || window.CharacterNetwork.newId() } : {}),
-            comment: block.querySelector('.entry-comment-input').value.trim(),
-            keys: keysInput ? keysInput.split(',').map(k => k.trim()).filter(k => k) : [],
+            comment,
+            keys,
             content: content,
             enabled: isEnabled
           });

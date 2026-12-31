@@ -727,15 +727,23 @@ window.initEventBindingsA = async function(state, db) {
         return;
       }
 
-      const newEntries = Object.values(tavernData.entries).map(entry => {
-
-        return {
-          keys: entry.key || [],
-          comment: entry.comment || '无备注',
-          content: entry.content || '',
-          enabled: !entry.disable
-        };
-      }).filter(entry => entry.content);
+      // 条目可能是数组或 {"0":{...}} 对象；字段别名都认，
+      // 关闭条目和只有备注的分隔条目也保留，只丢真空壳。
+      const rawEntries = Array.isArray(tavernData.entries) ? tavernData.entries
+        : tavernData.entries && typeof tavernData.entries === 'object' ? Object.values(tavernData.entries)
+        : Array.isArray(tavernData) ? tavernData : [];
+      const splitKeys = value => Array.isArray(value) ? value.flatMap(splitKeys)
+        : typeof value === 'string' ? value.split(/[,，、\n]/).map(k => k.trim()).filter(Boolean)
+        : value == null ? [] : [String(value)];
+      const newEntries = rawEntries.filter(entry => entry && typeof entry === 'object').map(entry => ({
+        keys: [...new Set([...splitKeys(entry.keys), ...splitKeys(entry.key), ...splitKeys(entry.secondary_keys), ...splitKeys(entry.keysecondary)])],
+        comment: entry.comment || entry.name || entry.title || '',
+        content: typeof entry.content === 'string' ? entry.content
+          : typeof entry.text === 'string' ? entry.text
+          : typeof entry.value === 'string' ? entry.value : '',
+        enabled: typeof entry.enabled === 'boolean' ? entry.enabled
+          : entry.disable !== true && entry.disabled !== true
+      })).filter(entry => entry.content || entry.comment || entry.keys.length);
 
       if (newEntries.length === 0) {
         alert("这个 Tavern AI 世界书中没有找到任何有效的条目。");
@@ -755,7 +763,7 @@ window.initEventBindingsA = async function(state, db) {
       state.worldBooks.push(newWorldBook);
       await renderWorldBookScreen();
 
-      await showCustomAlert('导入成功！', `已成功从 Tavern AI 文件导入设定集《${newBookName}》。`);
+      await showCustomAlert('导入成功！', `已成功从 Tavern AI 文件导入设定集《${newBookName}》，共 ${newEntries.length} 条。`);
     }
 
 

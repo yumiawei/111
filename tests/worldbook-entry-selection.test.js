@@ -128,6 +128,8 @@ test('渲染出展开的集合与逐条勾选，关一条后收集结果正确',
   assert.equal(bookBox.checked, true);
   assert.equal(bookBox.indeterminate, true, '部分条目关掉时书名处半选');
   assert.match(groups[0].textContent, /顾言_世界书/);
+  // 总数含原书关闭条目：4 条里 1 条关闭，不能只显示启用条数
+  assert.match(groups[0].textContent, /已选2\/共4条·原书关闭1/);
   assert.match(groups[0].textContent, /爱是伸出又缩回的手/);
   const collected = sel.collectFromDom(container);
   assert.deepEqual([...collected.linkedWorldBookIds], ['book1']);
@@ -146,4 +148,13 @@ test('人物设置里是集合展开逐条勾选，保存写排除表', () => {
   // 主回复按排除表过滤
   const trigger = read('src/js-bundles/trigger-response/request-setup.jsfrag');
   assert.match(trigger, /WorldBookSelection\.activeEntries\(chat\.settings, worldBook\)/);
+});
+
+test('世界书条数不被吃掉：编辑保存与单独导入都保留关闭/分隔条目', () => {
+  const saveFrag = read('src/js-bundles/event-bindings-a/wallpaper-and-chat-input.jsfrag');
+  assert.match(saveFrag, /if \(content \|\| comment \|\| keys\.length\)/);
+  const importFrag = read('src/js-bundles/event-bindings-a/worldbook-and-character.jsfrag');
+  assert.match(importFrag, /entry\.disable !== true && entry\.disabled !== true/);
+  assert.match(importFrag, /filter\(entry => entry\.content \|\| entry\.comment \|\| entry\.keys\.length\)/);
+  assert.match(importFrag, /共 \$\{newEntries\.length\} 条/);
 });
