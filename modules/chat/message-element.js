@@ -822,7 +822,7 @@
           'https://i.postimg.cc/KYr2qRCK/1.jpg';
 
 
-        contentHtml = `<img src="${imageUrl}" class="ai-generated-image" alt="${altText}" data-description="${rawContent}">`;
+        contentHtml = `<img src="${imageUrl}" class="ai-generated-image" loading="lazy" decoding="async" alt="${altText}" data-description="${rawContent}">`;
       } else if (msg.type === 'user_file') {
         bubble.classList.add('is-user-file', 'is-card-like');
         const fileBytes = msg.fileSize || 0;
@@ -1390,7 +1390,7 @@
 
           contentHtml = `
       <div class="bubble-image-wrapper user-image-wrapper">
-          <img src="${imageUrl}" class="chat-image">
+          <img src="${imageUrl}" class="chat-image" loading="lazy" decoding="async">
           <div class="bubble-image-controls user-controls">
               <button class="user-upload-imgbb-btn" title="上传图床" style="display: none;">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1404,7 +1404,7 @@
     `;
         } else if (STICKER_REGEX.test(processedByRule)) {
           bubble.classList.add('is-sticker', 'is-card-like');
-          contentHtml = `<img src="${processedByRule}" alt="${msg.meaning || 'Sticker'}" class="sticker-image">`;
+          contentHtml = `<img src="${processedByRule}" alt="${msg.meaning || 'Sticker'}" class="sticker-image" loading="lazy" decoding="async">`;
         } else {
           let plainText = processMentions(processedByRule, chat);
           // 【主屏幕QQ undefined过滤】应用undefined过滤器（仅对非用户消息）

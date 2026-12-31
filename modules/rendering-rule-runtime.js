@@ -568,12 +568,73 @@
   // 原样跑，卡脚本够不到 EPhone 的 DOM/localStorage/钥匙；纯样式卡仍走
   // 上面的作用域净化，不为它多开一个 iframe。
   let cardFrameSeq = 0;
+  // 长聊天里每条线下消息都可能带 1–2 张整页状态卡。以前 50 条窗口的
+  // iframe 全部 eager 执行：脚本、字体、图片、动画、观察器一起跑，
+  // 打开和滚动都卡。现在先只留占位（源码存 data 属性、不建文档），
+  // 进到视口上下 1500px 才挂载；活着的上限 14 个，滚远的卸载回占位
+  // 并保留实测高度，滚回来再原样挂载。可见卡仍 eager，不靠 loading=lazy。
+  const cardFramesById = new Map();
+  const activeCardFrames = new Set();
+  const MAX_ACTIVE_CARD_FRAMES = 14;
+  function mountCardFrame(frame) {
+    if (!frame || !frame.isConnected || frame.hasAttribute('srcdoc')) return;
+    const source = frame.getAttribute('data-rr-srcdoc');
+    if (source === null) return;
+    frame.removeAttribute('data-rr-srcdoc');
+    frame.removeAttribute('data-rr-deferred');
+    frame.setAttribute('srcdoc', source);
+    activeCardFrames.add(frame);
+    pruneCardFrames(frame);
+  }
+  function unmountCardFrame(frame) {
+    if (!frame || !frame.hasAttribute('srcdoc')) return;
+    const height = parseInt(frame.style.height) || frame.getBoundingClientRect().height;
+    if (height > 0) frame.style.height = Math.round(height) + 'px';
+    frame.setAttribute('data-rr-srcdoc', frame.getAttribute('srcdoc') || '');
+    frame.removeAttribute('srcdoc');
+    frame.setAttribute('data-rr-deferred', '1');
+    activeCardFrames.delete(frame);
+  }
+  function pruneCardFrames(keep) {
+    for (const frame of [...activeCardFrames]) {
+      if (!frame.isConnected) activeCardFrames.delete(frame);
+    }
+    if (activeCardFrames.size <= MAX_ACTIVE_CARD_FRAMES) return;
+    const center = (window.innerHeight || 800) / 2;
+    const farthest = [...activeCardFrames]
+      .filter(frame => frame !== keep && frame.dataset.rrNear !== '1')
+      .map(frame => {
+        const rect = frame.getBoundingClientRect();
+        return { frame, distance: Math.abs(rect.top + rect.height / 2 - center) };
+      })
+      .filter(entry => entry.distance > 3000)
+      .sort((a, b) => b.distance - a.distance);
+    for (const entry of farthest) {
+      if (activeCardFrames.size <= MAX_ACTIVE_CARD_FRAMES) break;
+      unmountCardFrame(entry.frame);
+    }
+  }
+  let cardFrameObserver = null;
+  function watchCardFrame(frame) {
+    if (!frame || frame.dataset.rrWatched) return;
+    frame.dataset.rrWatched = '1';
+    if (frame.dataset.rrCardFrame) cardFramesById.set(frame.dataset.rrCardFrame, frame);
+    if (frame.hasAttribute('srcdoc')) activeCardFrames.add(frame);
+    if (cardFrameObserver) cardFrameObserver.observe(frame);
+    else mountCardFrame(frame); // 无 IntersectionObserver 的旧 WebView 退回全挂
+  }
+  function watchCardFramesIn(node) {
+    if (!node || node.nodeType !== 1) return;
+    if (node.matches?.('iframe[data-rr-card-frame]')) watchCardFrame(node);
+    node.querySelectorAll?.('iframe[data-rr-card-frame]').forEach(watchCardFrame);
+  }
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !window.__rrCardFrameListener) {
     window.__rrCardFrameListener = true;
     window.addEventListener('message', event => {
       const data = event.data;
       if (!data || data.type !== 'rr-card-height' || !data.id) return;
-      const frame = document.querySelector(`iframe[data-rr-card-frame="${data.id}"]`);
+      const frame = cardFramesById.get(data.id)
+        || document.querySelector(`iframe[data-rr-card-frame="${data.id}"]`);
       if (frame && event.source === frame.contentWindow) {
         const height = Math.max(40, Math.min(6000, Number(data.height) || 0));
         if (height && Math.abs(height - (parseInt(frame.style.height) || 0)) >= 2) {
@@ -581,6 +642,36 @@
         }
       }
     });
+    const startCardFrameObserver = () => {
+      if (typeof IntersectionObserver !== 'undefined') {
+        cardFrameObserver = new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            entry.target.dataset.rrNear = entry.isIntersecting ? '1' : '0';
+            if (entry.isIntersecting) mountCardFrame(entry.target);
+          }
+          pruneCardFrames(null);
+        }, { rootMargin: '1500px 0px' });
+      }
+      watchCardFramesIn(document.body);
+      new MutationObserver(mutations => {
+        for (const mutation of mutations) {
+          mutation.addedNodes.forEach(watchCardFramesIn);
+          mutation.removedNodes.forEach(node => {
+            if (!node || node.nodeType !== 1) return;
+            const gone = node.matches?.('iframe[data-rr-card-frame]') ? [node]
+              : [...(node.querySelectorAll?.('iframe[data-rr-card-frame]') || [])];
+            for (const frame of gone) {
+              activeCardFrames.delete(frame);
+              if (cardFramesById.get(frame.dataset.rrCardFrame) === frame) {
+                cardFramesById.delete(frame.dataset.rrCardFrame);
+              }
+            }
+          });
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    };
+    if (document.body) startCardFrameObserver();
+    else document.addEventListener('DOMContentLoaded', startCardFrameObserver, { once: true });
   }
   const EXECUTABLE_CARD_PATTERN = /<script[\s>]|<link[^>]+rel\s*=\s*["']?(?:stylesheet|preload|modulepreload)|<[^>]*\bon\w+\s*=|<form[\s>]|<canvas[\s>]|<iframe[\s>]|<object[\s>]|<embed[\s>]|<select[\s>]|<textarea[\s>]|<video[\s>]|<audio[\s>]|@import\s+(?:url\s*\(|["'])/i;
   const FULL_HTML_PATTERN = /<!DOCTYPE\s+html|<html[\s>]|<head[\s>][\s\S]*?<body[\s>]/i;
@@ -611,7 +702,7 @@
     // 给内存版 storage 与自引用 parent/top，酒馆常见 API 给空实现不报错。
     const shim = `<script>(function(){try{void window.localStorage}catch(e){var mem=function(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}};try{Object.defineProperty(window,'localStorage',{value:mem()})}catch(_){}try{Object.defineProperty(window,'sessionStorage',{value:mem()})}catch(_){}}var realParent=window.parent;window.__rrParent=realParent;var parentProxy=new Proxy({postMessage:function(){return realParent.postMessage.apply(realParent,arguments)},document:document,window:window,location:location},{get:function(t,k){return k in t?t[k]:window[k]},set:function(t,k,v){window[k]=v;return true}});try{Object.defineProperty(window,'parent',{get:function(){return parentProxy}})}catch(e){}try{Object.defineProperty(window,'top',{get:function(){return parentProxy}})}catch(e){}var noop=function(){};if(!window.toastr)window.toastr={info:noop,success:noop,warning:noop,error:noop};if(!window.eventSource)window.eventSource={on:noop,once:noop,emit:noop,removeListener:noop};if(!window.getVariables)window.getVariables=function(){return{}};if(!window.getAllVariables)window.getAllVariables=function(){return{}};if(!window.updateVariablesWith)window.updateVariablesWith=function(fn){return Promise.resolve(fn({})||{})};if(!window.getChatMessages)window.getChatMessages=function(){return Promise.resolve([])};if(!window.SillyTavern)window.SillyTavern={getContext:function(){return{chat:[],characters:[],name1:'',name2:'',eventSource:window.eventSource,eventTypes:{},extensionSettings:{},chatMetadata:{},variables:{global:{},local:{}}}}};})();<\/script>`;
     const base = `<style>*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;background:transparent;min-height:0}body{font-family:inherit;color:inherit;overflow-x:hidden}img,video,canvas,svg,table{max-width:100%}img,video{height:auto}</style>`;
-    const resize = `<script>(function(){var last=0,timer=0;var measure=function(){try{var body=document.body;if(!body)return;var w=window.innerWidth||document.documentElement.clientWidth||0;var sw=Math.max(body.scrollWidth||0,document.documentElement.scrollWidth||0);if(w&&sw>w+2){var z=Math.max(.5,w/sw);if(Math.abs((parseFloat(document.documentElement.style.zoom)||1)-z)>.01)document.documentElement.style.zoom=z;}var h=0;for(var i=0;i<body.children.length;i++){var c=body.children[i];if(/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/.test(c.tagName))continue;var cs=getComputedStyle(c);if(cs.display==='none'||cs.position==='fixed')continue;var r=c.getBoundingClientRect();h=Math.max(h,r.bottom+(parseFloat(cs.marginBottom)||0));}if(h<=0)h=Math.max(body.scrollHeight||0,document.documentElement.scrollHeight||0);h=Math.ceil(h);if(h&&Math.abs(h-last)>=2){last=h;(window.__rrParent||parent).postMessage({type:'rr-card-height',id:'${id}',height:h},'*');}}catch(e){}};var send=function(){clearTimeout(timer);timer=setTimeout(measure,30)};window.addEventListener('load',send);window.addEventListener('resize',send);document.addEventListener('click',send);document.addEventListener('input',send);document.addEventListener('transitionend',send);document.addEventListener('animationend',send);[0,100,300,800,1600,3000].forEach(function(t){setTimeout(measure,t)});try{if(window.ResizeObserver&&document.body)new ResizeObserver(send).observe(document.body)}catch(e){}try{if(window.MutationObserver&&document.body)new MutationObserver(send).observe(document.body,{childList:true,subtree:true,attributes:true,characterData:true})}catch(e){}})();<\/script>`;
+    const resize = `<script>(function(){var last=0,timer=0;var measure=function(){try{var body=document.body;if(!body)return;var w=window.innerWidth||document.documentElement.clientWidth||0;var sw=Math.max(body.scrollWidth||0,document.documentElement.scrollWidth||0);if(w&&sw>w+2){var z=Math.max(.5,w/sw);if(Math.abs((parseFloat(document.documentElement.style.zoom)||1)-z)>.01)document.documentElement.style.zoom=z;}var h=0;for(var i=0;i<body.children.length;i++){var c=body.children[i];if(/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/.test(c.tagName))continue;var cs=getComputedStyle(c);if(cs.display==='none'||cs.position==='fixed')continue;var r=c.getBoundingClientRect();h=Math.max(h,r.bottom+(parseFloat(cs.marginBottom)||0));}if(h<=0)h=Math.max(body.scrollHeight||0,document.documentElement.scrollHeight||0);h=Math.ceil(h);if(h&&Math.abs(h-last)>=2){last=h;(window.__rrParent||parent).postMessage({type:'rr-card-height',id:'${id}',height:h},'*');}}catch(e){}};var send=function(){clearTimeout(timer);timer=setTimeout(measure,80)};window.addEventListener('load',send);window.addEventListener('resize',send);document.addEventListener('click',send);document.addEventListener('input',send);document.addEventListener('transitionend',send);document.addEventListener('animationend',send);[0,300,1200].forEach(function(t){setTimeout(measure,t)});try{if(window.ResizeObserver&&document.body)new ResizeObserver(send).observe(document.body)}catch(e){}try{if(window.MutationObserver&&document.body)new MutationObserver(send).observe(document.body,{childList:true,subtree:true,characterData:true})}catch(e){}})();<\/script>`;
     let doc;
     if (FULL_HTML_PATTERN.test(text)) {
       doc = text;
@@ -628,7 +719,11 @@
         + shim + base + '</head><body>' + text + resize + '</body></html>';
     }
     const srcdoc = doc.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-    return `<iframe data-rr-card-frame="${id}" sandbox="allow-scripts" loading="eager" title="角色卡模板" style="display:block;width:100%;max-width:100%;height:240px;border:0;background:transparent;pointer-events:auto;touch-action:manipulation;position:relative;z-index:1" srcdoc="${srcdoc}"></iframe>`;
+    // 占位高度尽量贴近卡的 min-height，挂载/卸载时聊天不跳。
+    const minHeights = [...text.matchAll(/min-height\s*:\s*(\d+(?:\.\d+)?)px/gi)]
+      .map(match => Number(match[1])).filter(value => value >= 80 && value <= 2000);
+    const placeholderHeight = minHeights.length ? Math.round(Math.max(...minHeights)) : 240;
+    return `<iframe data-rr-card-frame="${id}" data-rr-deferred="1" sandbox="allow-scripts" loading="eager" title="角色卡模板" style="display:block;width:100%;max-width:100%;height:${placeholderHeight}px;border:0;background:transparent;pointer-events:auto;touch-action:manipulation;position:relative;z-index:1" data-rr-srcdoc="${srcdoc}"></iframe>`;
   }
   function extractExecutableSegments(content) {
     const text = String(content || '');
@@ -1194,7 +1289,7 @@
     });
   }
 
-  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fullHtmlDocumentsToFrames, needsExecutableFrame, fitCardScope, scheduleFitCardScopes, clear() { results.clear(); inflight.clear(); templateHashCache.clear(); resultBytes = 0; reported.clear(); } };
+  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fullHtmlDocumentsToFrames, needsExecutableFrame, fitCardScope, scheduleFitCardScopes, mountCardFrame, unmountCardFrame, activeCardFrameCount: () => activeCardFrames.size, clear() { results.clear(); inflight.clear(); templateHashCache.clear(); resultBytes = 0; reported.clear(); } };
   window.applyRenderingRulesForStage = async (content, chatId, meta = {}, stage = 'copy') => {
     const rules = await db.renderingRules.toArray();
     return run(content, rules, chatId, meta, stage);

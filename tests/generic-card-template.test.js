@@ -84,9 +84,15 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
   add(R.sanitizeCardHtml('<!DOCTYPE html><html><body><div id="raw" style="display:none">[Status|62|80|35]</div><div class="v">50</div><button id="pg">翻</button><div class="pane">一</div><div class="pane" style="display:none">二</div><script>const $=id=>document.getElementById(id);const $$=s=>document.querySelectorAll(s);const m=$("raw").textContent.match(/Status\\\\|(\\\\d+)/);const val=m[1];$$(".v")[0].textContent=val;$("pg").addEventListener("click",()=>{$$(".pane")[1].style.display="block";parent.postMessage({type:"tpl-ok",name:"dollar-click"},"*")});$("pg").click();parent.postMessage({type:"tpl-ok",name:"dollar:"+val+":"+$$(".v")[0].textContent},"*")<\\/script></body></html>'));
   // 9 二次严格净化保留已生成的隔离 iframe
   const again = add(R.sanitizeNewHtml(legacy.content));
-  await new Promise(r => setTimeout(r, 1800));
+  // 逐屏滚过，让近视口挂载把每张卡都挂一次（远处卡先占位不执行）
+  for (let y = 0; y <= document.body.scrollHeight; y += 500) {
+    window.scrollTo(0, y);
+    await new Promise(r => setTimeout(r, 120));
+  }
+  window.scrollTo(0, document.body.scrollHeight);
+  await new Promise(r => setTimeout(r, 2500));
   // 片段卡的按钮在 iframe 内，跨源点不到；改为检查 srcdoc 里 onclick 原样保留
-  const srcdocs = [...host.querySelectorAll('iframe')].map(f => f.getAttribute('srcdoc') || '');
+  const srcdocs = [...host.querySelectorAll('iframe')].map(f => f.getAttribute('srcdoc') || f.getAttribute('data-rr-srcdoc') || '');
   const checks = {
     full: ok.has('full'), nodoctype: ok.has('nodoctype'),
     fragment: ok.has('fragment:v'), fenced: ok.has('fenced'),
@@ -98,6 +104,21 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
     sandboxed: [...host.querySelectorAll('iframe')].every(f => f.getAttribute('sandbox') === 'allow-scripts'),
     heights: [...host.querySelectorAll('iframe')].some(f => parseInt(f.style.height) > 0 && parseInt(f.style.height) !== 240)
   };
+  // 10 长聊天：30 张整页卡只挂近视口的，活着的封顶、其余占位
+  const longBox = document.createElement('div');
+  longBox.style.cssText = 'height:600px;overflow:auto';
+  document.body.appendChild(longBox);
+  let longHtml = '';
+  for (let i = 0; i < 30; i++) {
+    longHtml += R.sanitizeCardHtml('<html><body><div style="min-height:500px">卡' + i + '</div><script>parent.postMessage({type:"tpl-ok",name:"long:' + i + '"},"*")<\\/script></body></html>');
+  }
+  longBox.innerHTML = longHtml;
+  longBox.scrollTop = longBox.scrollHeight;
+  await new Promise(r => setTimeout(r, 1500));
+  const longFrames = [...longBox.querySelectorAll('iframe')];
+  checks.longCapped = longFrames.filter(f => f.hasAttribute('srcdoc')).length <= 14;
+  checks.longDeferred = longFrames.filter(f => f.hasAttribute('data-rr-srcdoc')).length >= 16;
+  checks.longVisibleRan = [...ok].some(name => name.startsWith('long:'));
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   document.getElementById('result').textContent =
     (failed.length ? 'FAIL ' + failed.join(',') : 'PASS') + ' ' + JSON.stringify(checks) + ' ok=' + [...ok].join('|');
@@ -107,7 +128,7 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
   fs.writeFileSync(file, page);
   const run = spawnSync(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run',
     '--disable-background-networking', `--user-data-dir=${path.join(folder, 'profile')}`,
-    '--dump-dom', '--virtual-time-budget=6000', 'file://' + file],
+    '--dump-dom', '--virtual-time-budget=20000', 'file://' + file],
     { encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
   assert.match(run.stdout, /<pre id="result">PASS/, (run.stdout.match(/<pre id="result">[\s\S]*?<\/pre>/) || ['no-result'])[0]);
 });
