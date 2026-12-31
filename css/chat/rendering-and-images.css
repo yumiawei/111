@@ -626,3 +626,45 @@
   opacity: 0.55;
   cursor: default;
 }
+
+/* 聊天图片完整显示：图片气泡原本 flex:initial 按原图固有宽撑开，
+   大图右边被屏幕截掉。整链（wrapper→row→bubble→content→图片包裹→img）
+   全部允许收缩并封顶 100%，图片等比缩进气泡、不裁切。 */
+#chat-interface-screen .message-wrapper:has(.chat-image, .ai-generated-image, .nai-image-wrapper, .bubble-image-wrapper, .user-image-wrapper) {
+  max-width: 100% !important;
+  min-width: 0;
+  box-sizing: border-box;
+}
+#chat-interface-screen .message-content-row:has(.chat-image, .ai-generated-image, .nai-image-wrapper, .bubble-image-wrapper, .user-image-wrapper) {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+#chat-interface-screen .message-bubble.is-ai-image,
+#chat-interface-screen .message-bubble.has-image {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box;
+}
+#chat-interface-screen .message-bubble.is-ai-image .content,
+#chat-interface-screen .message-bubble.has-image .content {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+#chat-interface-screen .message-bubble :is(.nai-image-wrapper, .bubble-image-wrapper, .user-image-wrapper) {
+  display: block;
+  max-width: 100% !important;
+  min-width: 0;
+  box-sizing: border-box;
+}
+#chat-interface-screen .message-bubble :is(.chat-image, .ai-generated-image) {
+  max-width: min(100%, 360px) !important;
+  width: auto !important;
+  height: auto !important;
+  object-fit: contain !important;
+  box-sizing: border-box;
+}
