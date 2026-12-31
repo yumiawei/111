@@ -156,3 +156,124 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
     { encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
   assert.match(run.stdout, /<pre id="result">PASS/, (run.stdout.match(/<pre id="result">[\s\S]*?<\/pre>/) || ['no-result'])[0]);
 });
+
+test('顾言 gy_status_bar 真模板：320px 显示全、台历/翻面/秘密区点开', async () => {
+  const candidates = [process.env.CHROME_PATH, '/usr/bin/chromium', '/usr/bin/google-chrome'];
+  try {
+    const cache = path.join(os.homedir(), '.cache/ms-playwright');
+    for (const dir of fs.readdirSync(cache)) candidates.push(path.join(cache, dir, 'chrome-linux64/chrome'));
+  } catch (_) {}
+  const browser = candidates.find(file => file && fs.existsSync(file));
+  if (!browser) return;
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ephone-gy-card-'));
+  const page = `<!doctype html><meta charset="utf-8"><body><div id="host"></div><pre id="result">pending</pre>
+<script>${read('modules/rendering-rule-engine.js').replace(/<\/script/gi, '<\\/script')}</script>
+<script>${read('modules/rendering-rule-runtime.js').replace(/<\/script/gi, '<\\/script')}</script>
+<script>
+const ok = new Set();
+window.addEventListener('message', e => { if (e.data && e.data.type === 'tpl-ok') ok.add(e.data.name); });
+const host = document.getElementById('host');
+const add = html => { const d = document.createElement('div'); d.innerHTML = html; host.appendChild(d); return d; };
+const checks = {};
+(async () => {
+  const R = window.RenderingRuleRuntime;
+  // 顾言 gy_status_bar 真模板形态：details 台历 + onclick 翻面 +
+  // 两列信息格（每格 label/value flex）+ B 面 hover 模糊且容器
+  // onclick stopPropagation。320px 气泡里值不能竖排，点秘密区要揭示。
+  const gyTemplate = '<!DOCTYPE html><html lang="zh-CN"><head><style>'
+    + '.gy-details-wrapper{width:100%;max-width:550px;margin:10px auto}'
+    + '.gy-wrapper-pro{width:100%;height:520px;perspective:1500px;cursor:pointer;position:relative}'
+    + '.gy-flip-card{position:relative;width:100%;height:100%;transition:transform .8s;transform-style:preserve-3d}'
+    + '.gy-wrapper-pro.flipped .gy-flip-card{transform:rotateY(180deg)}'
+    + '.gy-front,.gy-back{position:absolute;width:100%;height:100%;backface-visibility:hidden;overflow:hidden;box-sizing:border-box}'
+    + '.gy-front{padding:20px;display:flex;flex-direction:column}'
+    + '.gy-info-box{background:rgba(255,255,255,.7);padding:10px;font-size:.9em;display:grid;grid-template-columns:1fr 1.2fr;gap:8px}'
+    + '.gy-info-line{display:flex;align-items:baseline}.gy-label{min-width:40px;margin-right:5px;font-size:.8em}.gy-val{font-weight:bold}'
+    + '.gy-back{transform:rotateY(180deg);padding:20px;display:flex;flex-direction:column}'
+    + '.gy-secret-container{position:relative;cursor:help}.gy-secret-content{filter:blur(4px)}'
+    + '.gy-secret-container:hover .gy-secret-content{filter:blur(0)}'
+    + '.gy-secret-hint{position:absolute;top:50%;left:50%}.gy-secret-container:hover .gy-secret-hint{opacity:0}'
+    + '</style><details class="gy-details-wrapper"><summary><div>YANKING POLICE $1 TAP TO VIEW</div></summary>'
+    + '<div class="gy-wrapper-pro" onclick="this.classList.toggle(\\'flipped\\')"><div class="gy-flip-card">'
+    + '<div class="gy-front"><div class="gy-info-box">'
+    + '<div class="gy-info-line"><span class="gy-label">DATE</span><span class="gy-val">$1</span></div>'
+    + '<div class="gy-info-line"><span class="gy-label">LOC</span><span class="gy-val">$3 ($4)</span></div>'
+    + '<div class="gy-info-line"><span class="gy-label">TIME</span><span class="gy-val">$2</span></div>'
+    + '<div class="gy-info-line"><span class="gy-label">WEAR</span><span class="gy-val">$5</span></div></div>'
+    + '<div>$7</div><div>State: $6</div></div>'
+    + '<div class="gy-back"><div class="gy-secret-container" onclick="event.stopPropagation()">'
+    + '<div class="gy-secret-hint">HOVER TO REVEAL</div><div class="gy-secret-content">$9</div></div>'
+    + '<div onclick="event.stopPropagation()">To: 乖乖 $8</div>'
+    + '<div>RELATIONSHIP: $11 TRUST LEVEL: $10%</div></div>'
+    + '</div></div></details>'
+    + '<script>setTimeout(()=>document.querySelector("summary").click(),100);'
+    + 'setTimeout(()=>{const vals=[...document.querySelectorAll(".gy-val")].map(el=>Math.round(el.getBoundingClientRect().width));'
+    + 'const opened=document.querySelector("details").open;'
+    + 'document.querySelector(".gy-wrapper-pro").click();'
+    + 'const flipped=document.querySelector(".gy-wrapper-pro").classList.contains("flipped");'
+    + 'document.querySelector(".gy-secret-content").click();'
+    + 'parent.postMessage({type:"tpl-ok",name:"gy:"+opened+":"+flipped+":"+getComputedStyle(document.querySelector(".gy-secret-content")).filter+":"+vals.join("/")},"*");'
+    + '},700)<\\/script></head></html>';
+  const gy = await R.run('<gy_status_bar>\\n[BasicInfo|2026年12月31日 周四|12:53|临江区赴宁安区途中·红旗行政车后座|晴，微冷]\\n[PublicFace|深灰色定制西装，配藏青色领带|温和持重]\\n[Schedule|市委例会；刑侦总队案件研讨会；晚上回家炒辣子鸡]\\n[PrivateSide|想把应酬推干净回家抱抱她|云看起来像一只奔跑的柯基]\\n[Relationship|68.5|暗度陈仓]\\n</gy_status_bar>', [{
+    id: 'gy', sourceKind: 'tavern-card-regex', chatId: ['global'],
+    regex: '<gy_status_bar>\\\\s*\\\\[BasicInfo\\\\|(.*?)\\\\|(.*?)\\\\|(.*?)\\\\|(.*?)\\\\]\\\\s*\\\\[PublicFace\\\\|(.*?)\\\\|(.*?)\\\\]\\\\s*\\\\[Schedule\\\\|(.*?)\\\\]\\\\s*\\\\[PrivateSide\\\\|(.*?)\\\\|(.*?)\\\\]\\\\s*\\\\[Relationship\\\\|(.*?)\\\\|(.*?)\\\\]\\\\s*<\\\\/gy_status_bar>',
+    regexFlags: 's', template: gyTemplate, options: { stages: ['display'] }
+  }], 'global', { role: 'assistant', rrStatusFallback: true });
+  const gyHost = add(gy.content);
+  gyHost.style.width = '320px'; gyHost.scrollIntoView();
+  const gyFrame = gyHost.querySelector('iframe'); if (gyFrame) R.mountCardFrame(gyFrame);
+  for (let i = 0; i < 60 && ![...ok].some(name => name.startsWith('gy:')); i++) { if (gyFrame) R.mountCardFrame(gyFrame); await new Promise(r => setTimeout(r, 200)); }
+  const gyReport = [...ok].find(name => name.startsWith('gy:')) || '';
+  const gyWidths = (gyReport.split(':')[4] || '').split('/').map(Number);
+  checks.gyDetailsOpen = gyReport.split(':')[1] === 'true';
+  checks.gyFlipped = gyReport.split(':')[2] === 'true';
+  checks.gySecretReveal = /blur\\(0px\\)|none/.test(gyReport.split(':')[3] || '');
+  checks.gyInfoWide = gyWidths.length === 4 && gyWidths[0] > 100 && gyWidths[1] > 150 && gyWidths[3] > 150;
+  checks.gyReport = gyReport || ('none:frame=' + !!gyFrame + ':srcdoc=' + !!(gyFrame && gyFrame.hasAttribute('srcdoc')) + ':len=' + gy.content.length + ':' + gy.content.slice(0, 120));
+  const failed = Object.entries(checks).filter(([, v]) => v !== true && !String(v).startsWith('gy:')).map(([k]) => k);
+  document.getElementById('result').textContent =
+    (failed.length ? 'FAIL ' + failed.join(',') : 'PASS') + ' ' + JSON.stringify(checks) + ' ok=' + [...ok].join('|');
+})().catch(e => { document.getElementById('result').textContent = 'FAIL ' + e.stack; });
+</script></body>`;
+  const file = path.join(folder, 'test.html');
+  fs.writeFileSync(file, page);
+  // 虚拟时间下 iframe 定时器只跑一拍就停（实测），改 CDP 真实时间轮询结果。
+  const { spawn } = require('node:child_process');
+  const chrome = spawn(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run',
+    '--disable-background-networking', `--user-data-dir=${path.join(folder, 'profile')}`,
+    '--remote-debugging-pipe', 'about:blank'],
+    { stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
+  try {
+    let seq = 0, buffer = '';
+    const pending = new Map();
+    chrome.stdio[4].setEncoding('utf8');
+    chrome.stdio[4].on('data', chunk => {
+      buffer += chunk;
+      let at;
+      while ((at = buffer.indexOf('\0')) >= 0) {
+        const raw = buffer.slice(0, at); buffer = buffer.slice(at + 1);
+        if (!raw) continue;
+        const msg = JSON.parse(raw);
+        if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+      }
+    });
+    const send = (method, params = {}, sessionId) => new Promise(resolve => {
+      const id = ++seq;
+      pending.set(id, resolve);
+      chrome.stdio[3].write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0');
+    });
+    const target = await send('Target.createTarget', { url: 'file://' + file });
+    const attached = await send('Target.attachToTarget', { targetId: target.result.targetId, flatten: true });
+    const sessionId = attached.result.sessionId;
+    let result = 'pending';
+    for (let i = 0; i < 100 && result === 'pending'; i++) {
+      await new Promise(r => setTimeout(r, 200));
+      const evaluated = await send('Runtime.evaluate',
+        { expression: 'document.getElementById("result")?.textContent || "pending"', returnByValue: true }, sessionId);
+      result = evaluated.result?.result?.value || 'pending';
+    }
+    assert.match(result, /^PASS/, result);
+  } finally {
+    chrome.kill();
+  }
+});
