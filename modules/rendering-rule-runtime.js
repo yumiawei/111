@@ -97,7 +97,17 @@
     return result;
   }
 
-  function sanitizeNewHtml(content) {
+  function sanitizeNewHtml(content, options = {}) {
+    // 任意卡模板只要带脚本/事件/外链样式/整页结构，就走通用隔离渲染，
+    // 不因调用方选了「严格净化」就把 script 剥掉落回粉卡。复制/导出取纯文本时除外。
+    if (!options.forText && needsExecutableFrame(content)) return sanitizeCardHtml(content);
+    if (typeof document.createElement !== 'function') return String(content || '');
+    const generated = extractGeneratedFrames(content);
+    if (generated.frames.length) {
+      let html = sanitizeNewHtml(generated.text, options);
+      generated.frames.forEach((frame, i) => { html = html.replace(generated.token(i), frame); });
+      return html;
+    }
     const template = document.createElement('template');
     template.innerHTML = content;
     const allowed = new Set(['DIV', 'SPAN', 'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'MARK', 'SMALL', 'BLOCKQUOTE', 'ASIDE', 'DETAILS', 'SUMMARY', 'DL', 'DT', 'DD', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TH', 'TD', 'UL', 'OL', 'LI', 'PRE', 'CODE', 'A', 'IMG', 'HR']);
@@ -420,9 +430,35 @@
     return /\+\+|\+=\s*1|parseInt|Number\s*\([^)]*textContent/.test(String(code || ''));
   }
 
+  // 通用卡模板入口：整页/围栏/带脚本片段先抽成隔离 iframe 占位，
+  // 其余文字与纯样式卡再走作用域净化，最后把 iframe 原样放回。
+  // 这样任意卡的初始化脚本、onclick、外链字体/样式都能跑，不逐卡适配。
+  function sanitizeCardHtml(content) {
+    if (typeof document.createElement !== 'function') {
+      const extracted = extractExecutableSegments(content);
+      if (!extracted.frames.length) return String(content || '');
+      let html = extracted.text;
+      extracted.frames.forEach((frame, i) => { html = html.replace(extracted.token(i), frame); });
+      return html;
+    }
+    const generated = extractGeneratedFrames(content);
+    if (generated.frames.length) {
+      let html = sanitizeCardHtml(generated.text);
+      generated.frames.forEach((frame, i) => { html = html.replace(generated.token(i), frame); });
+      return html;
+    }
+    const extracted = extractExecutableSegments(content);
+    if (!extracted.frames.length) return sanitizeCardHtmlFragment(content);
+    let html = extracted.text.trim()
+      ? sanitizeCardHtmlFragment(extracted.text)
+      : extracted.text;
+    extracted.frames.forEach((frame, i) => { html = html.replace(extracted.token(i), frame); });
+    return html;
+  }
+
   // 酒馆卡状态栏专用净化：保留 <style> 与 style 属性（卡片靠它排版），
   // 仍剥脚本/框架/表单、on* 事件属性与 javascript: 链接，卡内 JS 永不执行。
-  function sanitizeCardHtml(content) {
+  function sanitizeCardHtmlFragment(content) {
     const template = document.createElement('template');
     template.innerHTML = content;
     const allowed = new Set(['DIV', 'SPAN', 'P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'MARK', 'SMALL', 'BLOCKQUOTE', 'ASIDE', 'DETAILS', 'SUMMARY', 'DL', 'DT', 'DD', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TH', 'TD', 'UL', 'OL', 'LI', 'PRE', 'CODE', 'A', 'IMG', 'HR', 'STYLE', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'FIGURE', 'FIGCAPTION', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BUTTON', 'LABEL', 'PROGRESS', 'METER', 'INPUT',
@@ -521,36 +557,108 @@
   }
 
 
-  // 整页 HTML 卡（如崔谨私家册：```html <!DOCTYPE html>…<script>解析 $1 原始字段建册）：
-  // 靠卡内 JS 才能渲染，剥 script 就只剩隐藏原始数据、只能落粉卡。照 LEPhone 放进
-  // 隔离 iframe 原样跑：sandbox 只给 allow-scripts（不给 allow-same-origin），
-  // 卡脚本够不到 EPhone 的 DOM/localStorage/钥匙；高度靠 postMessage 回报自适应。
+  // 通用卡模板隔离渲染（照 LEPhone 的机制、但不照它的不净化）：
+  // LEPhone 把正则替换结果直接 innerHTML / document.write 进 iframe，
+  // 所以整页、片段、初始化脚本、onclick、外链样式都能跑。EPhone 以前
+  // 只认 <!DOCTYPE html>…</html> 一种形态，其余 script 全被净化剥掉，
+  // 每来一张新卡就要专门改。现在统一识别：
+  //   ```html 围栏 / 整页（有无 doctype）/ head+body / 带 script 的片段 /
+  //   link 外链样式 / style @import / on* 事件 / form/canvas 等交互元素，
+  // 全部放进 sandbox="allow-scripts"（不给 allow-same-origin）的 iframe
+  // 原样跑，卡脚本够不到 EPhone 的 DOM/localStorage/钥匙；纯样式卡仍走
+  // 上面的作用域净化，不为它多开一个 iframe。
   let cardFrameSeq = 0;
-  if (typeof window !== 'undefined' && !window.__rrCardFrameListener) {
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !window.__rrCardFrameListener) {
     window.__rrCardFrameListener = true;
     window.addEventListener('message', event => {
       const data = event.data;
       if (!data || data.type !== 'rr-card-height' || !data.id) return;
       const frame = document.querySelector(`iframe[data-rr-card-frame="${data.id}"]`);
       if (frame && event.source === frame.contentWindow) {
-        const height = Math.max(120, Math.min(4000, Number(data.height) || 0));
-        if (height) frame.style.height = height + 'px';
+        const height = Math.max(40, Math.min(6000, Number(data.height) || 0));
+        if (height && Math.abs(height - (parseInt(frame.style.height) || 0)) >= 2) {
+          frame.style.height = height + 'px';
+        }
       }
     });
   }
-  function fullHtmlDocumentsToFrames(content) {
+  const EXECUTABLE_CARD_PATTERN = /<script[\s>]|<link[^>]+rel\s*=\s*["']?(?:stylesheet|preload|modulepreload)|<[^>]*\bon\w+\s*=|<form[\s>]|<canvas[\s>]|<iframe[\s>]|<object[\s>]|<embed[\s>]|<select[\s>]|<textarea[\s>]|<video[\s>]|<audio[\s>]|@import\s+(?:url\s*\(|["'])/i;
+  const FULL_HTML_PATTERN = /<!DOCTYPE\s+html|<html[\s>]|<head[\s>][\s\S]*?<body[\s>]/i;
+  const HTML_FENCE_PATTERN = /```(?:html|htm)?[ \t]*\r?\n?([\s\S]*?)```/gi;
+  function needsExecutableFrame(content) {
     const text = String(content || '');
-    const pattern = /```html\s*(<!DOCTYPE html>[\s\S]*?<\/html>)\s*```|(<!DOCTYPE html>[\s\S]*?<\/html>)/gi;
-    if (!pattern.test(text)) return null;
-    pattern.lastIndex = 0;
-    return text.replace(pattern, (whole, fenced, bare) => {
-      let doc = fenced || bare;
-      const id = 'rrcf' + (++cardFrameSeq) + Math.random().toString(36).slice(2, 8);
-      const resize = `<script>(function(){var send=function(){try{parent.postMessage({type:'rr-card-height',id:'${id}',height:Math.ceil(Math.max(document.body?document.body.scrollHeight:0,document.documentElement.scrollHeight))},'*')}catch(e){}};window.addEventListener('load',send);setTimeout(send,300);setTimeout(send,1200);if(window.ResizeObserver&&document.body)new ResizeObserver(send).observe(document.body);document.addEventListener('click',function(){setTimeout(send,60);setTimeout(send,350)});})();<\/script>`;
+    if (EXECUTABLE_CARD_PATTERN.test(text) || FULL_HTML_PATTERN.test(text)) return true;
+    for (const match of text.matchAll(HTML_FENCE_PATTERN)) {
+      if (/^\s*</.test(match[1]) && /<\/?[a-z][^>]*>/i.test(match[1])) return true;
+    }
+    return false;
+  }
+  // 已生成的隔离 iframe 在二次净化（预览/视图层）时原样保留，
+  // 否则 sanitizeNewHtml 会把 iframe 整块剥掉，正式聊天与预览不一致。
+  function extractGeneratedFrames(content) {
+    const frames = [];
+    const token = i => `<!--rr-generated-frame-${i}-->`;
+    const text = String(content || '').replace(
+      /<iframe\b[^>]*\bdata-rr-card-frame="[^"]*"[^>]*\bsandbox="allow-scripts"[^>]*>[\s\S]*?<\/iframe>/gi,
+      whole => { frames.push(whole); return token(frames.length - 1); });
+    return { text, frames, token };
+  }
+  function cardFrameDocument(source) {
+    const text = String(source || '').trim();
+    const id = 'rrcf' + (++cardFrameSeq) + Math.random().toString(36).slice(2, 8);
+    // 注入顺序：兼容垫片必须在卡脚本之前，高度回报在最后。
+    // 沙箱 iframe 里 localStorage/parent 访问会抛错，卡脚本一碰就整段死；
+    // 给内存版 storage 与自引用 parent/top，酒馆常见 API 给空实现不报错。
+    const shim = `<script>(function(){try{void window.localStorage}catch(e){var mem=function(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}};try{Object.defineProperty(window,'localStorage',{value:mem()})}catch(_){}try{Object.defineProperty(window,'sessionStorage',{value:mem()})}catch(_){}}var realParent=window.parent;window.__rrParent=realParent;var parentProxy=new Proxy({postMessage:function(){return realParent.postMessage.apply(realParent,arguments)},document:document,window:window,location:location},{get:function(t,k){return k in t?t[k]:window[k]},set:function(t,k,v){window[k]=v;return true}});try{Object.defineProperty(window,'parent',{get:function(){return parentProxy}})}catch(e){}try{Object.defineProperty(window,'top',{get:function(){return parentProxy}})}catch(e){}var noop=function(){};if(!window.toastr)window.toastr={info:noop,success:noop,warning:noop,error:noop};if(!window.eventSource)window.eventSource={on:noop,once:noop,emit:noop,removeListener:noop};if(!window.getVariables)window.getVariables=function(){return{}};if(!window.getAllVariables)window.getAllVariables=function(){return{}};if(!window.updateVariablesWith)window.updateVariablesWith=function(fn){return Promise.resolve(fn({})||{})};if(!window.getChatMessages)window.getChatMessages=function(){return Promise.resolve([])};if(!window.SillyTavern)window.SillyTavern={getContext:function(){return{chat:[],characters:[],name1:'',name2:'',eventSource:window.eventSource,eventTypes:{},extensionSettings:{},chatMetadata:{},variables:{global:{},local:{}}}}};})();<\/script>`;
+    const base = `<style>*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;background:transparent;min-height:0}body{font-family:inherit;color:inherit;overflow-x:hidden}img,video,canvas,svg,table{max-width:100%}img,video{height:auto}</style>`;
+    const resize = `<script>(function(){var last=0,timer=0;var measure=function(){try{var body=document.body;if(!body)return;var w=window.innerWidth||document.documentElement.clientWidth||0;var sw=Math.max(body.scrollWidth||0,document.documentElement.scrollWidth||0);if(w&&sw>w+2){var z=Math.max(.5,w/sw);if(Math.abs((parseFloat(document.documentElement.style.zoom)||1)-z)>.01)document.documentElement.style.zoom=z;}var h=0;for(var i=0;i<body.children.length;i++){var c=body.children[i];if(/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/.test(c.tagName))continue;var cs=getComputedStyle(c);if(cs.display==='none'||cs.position==='fixed')continue;var r=c.getBoundingClientRect();h=Math.max(h,r.bottom+(parseFloat(cs.marginBottom)||0));}if(h<=0)h=Math.max(body.scrollHeight||0,document.documentElement.scrollHeight||0);h=Math.ceil(h);if(h&&Math.abs(h-last)>=2){last=h;(window.__rrParent||parent).postMessage({type:'rr-card-height',id:'${id}',height:h},'*');}}catch(e){}};var send=function(){clearTimeout(timer);timer=setTimeout(measure,30)};window.addEventListener('load',send);window.addEventListener('resize',send);document.addEventListener('click',send);document.addEventListener('input',send);document.addEventListener('transitionend',send);document.addEventListener('animationend',send);[0,100,300,800,1600,3000].forEach(function(t){setTimeout(measure,t)});try{if(window.ResizeObserver&&document.body)new ResizeObserver(send).observe(document.body)}catch(e){}try{if(window.MutationObserver&&document.body)new MutationObserver(send).observe(document.body,{childList:true,subtree:true,attributes:true,characterData:true})}catch(e){}})();<\/script>`;
+    let doc;
+    if (FULL_HTML_PATTERN.test(text)) {
+      doc = text;
+      if (!/^<!DOCTYPE/i.test(doc)) doc = '<!DOCTYPE html>\n' + doc;
+      // 垫片+基础样式插到 head 最前，赶在卡自己的 style/script 前面。
+      if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, m => m + shim + base);
+      else if (/<html[^>]*>/i.test(doc)) doc = doc.replace(/<html[^>]*>/i, m => m + '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + shim + base + '</head>');
+      else doc = doc.replace(/<!DOCTYPE[^>]*>/i, m => m + '<html><head><meta charset="utf-8">' + shim + base + '</head>');
       doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, resize + '</body>') : doc + resize;
-      const srcdoc = doc.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-      return `<iframe data-rr-card-frame="${id}" sandbox="allow-scripts" loading="lazy" title="角色卡状态册" style="display:block;width:100%;max-width:100%;height:520px;border:0;background:transparent" srcdoc="${srcdoc}"></iframe>`;
+    } else {
+      // 片段模板：原样进 body，style/script/link 浏览器自行归位执行。
+      doc = '<!DOCTYPE html><html><head><meta charset="utf-8">'
+        + '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        + shim + base + '</head><body>' + text + resize + '</body></html>';
+    }
+    const srcdoc = doc.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    return `<iframe data-rr-card-frame="${id}" sandbox="allow-scripts" loading="lazy" title="角色卡模板" style="display:block;width:100%;max-width:100%;height:240px;border:0;background:transparent" srcdoc="${srcdoc}"></iframe>`;
+  }
+  function extractExecutableSegments(content) {
+    const text = String(content || '');
+    const frames = [];
+    const token = i => `<!--rr-executable-frame-${i}-->`;
+    const push = source => { frames.push(cardFrameDocument(source)); return token(frames.length - 1); };
+    // 先看围栏/整页之外的部分有没有可执行内容：有就整条一起进一个
+    // iframe（脚本可能引用围栏外的 DOM），围栏只解开不单独成框。
+    const outside = text
+      .replace(HTML_FENCE_PATTERN, '')
+      .replace(/(?:<!DOCTYPE[^>]*>\s*)?<html[\s\S]*?(?:<\/html>|$)/gi, '')
+      .replace(/<head[\s\S]*?<\/body>/gi, '');
+    if (EXECUTABLE_CARD_PATTERN.test(outside)) {
+      const unwrapped = text.replace(HTML_FENCE_PATTERN,
+        (whole, inner) => /^\s*</.test(inner) ? inner : whole);
+      return { text: push(unwrapped), frames, token };
+    }
+    let out = text.replace(HTML_FENCE_PATTERN, (whole, inner) => {
+      const trimmed = inner.trim();
+      return /^\s*</.test(trimmed) && /<\/?[a-z][^>]*>/i.test(trimmed)
+        ? push(trimmed) : whole;
     });
+    out = out.replace(/(?:<!DOCTYPE[^>]*>\s*)?<html[\s\S]*?(?:<\/html>|$)/gi,
+      whole => push(whole));
+    out = out.replace(/<head[\s\S]*?<\/body>/gi, whole => push(whole));
+    return { text: out, frames, token };
+  }
+  function fullHtmlDocumentsToFrames(content) {
+    if (!needsExecutableFrame(content)) return null;
+    return sanitizeCardHtml(content);
   }
 
   async function run(input, rules, chatId, meta = {}, stage = 'display', preview = false) {
@@ -622,17 +730,18 @@
         }
       }
       result.warnings.push(...warnings);
-      const hasLegacyHtml = rules.some(rule => !rule.options && /<\/?[a-z][^>]*>/i.test(rule.template ?? rule.replaceString ?? ''));
-      if (stage === 'display' && result.isHtml && !hasLegacyHtml) {
-        // 状态栏兜底产出、或模板自带 <style> 的卡（编辑保存可能丢 allowStyleHtml），
-        // 走卡片净化保留样式/展开结构；其余仍走严格净化。
+      if (stage === 'display' && result.isHtml) {
+        // 按产出内容判断，不按规则长相：任意卡模板（整页/片段/脚本/外链样式/
+        // 事件/旧版规则）都走通用卡渲染，纯文字高亮类才走严格净化。
         const cardHtml = meta.rrStatusFallback
-          || rules.some(rule => rule.options?.allowStyleHtml || /<style[\s>]|<html[\s>]/i.test(String(rule.template ?? rule.replaceString ?? '')));
-        result.content = cardHtml ? (fullHtmlDocumentsToFrames(result.content) ?? sanitizeCardHtml(result.content)) : sanitizeNewHtml(result.content);
+          || needsExecutableFrame(result.content)
+          || /<style[\s>]|type=["']?(?:checkbox|radio)|<label[\s>]/i.test(result.content)
+          || rules.some(rule => rule.options?.allowStyleHtml || engine.isTavernRule(rule));
+        result.content = cardHtml ? sanitizeCardHtml(result.content) : sanitizeNewHtml(result.content);
       }
       if (stage === 'copy' || stage === 'export') {
         const template = document.createElement('template');
-        template.innerHTML = sanitizeNewHtml(result.content);
+        template.innerHTML = sanitizeNewHtml(result.content, { forText: true });
         if (result.isHtml) result.content = template.content.textContent || '';
         result.isHtml = false;
       }
@@ -806,7 +915,7 @@
       for (const scope of list) fitCardScope(scope, forced.has(scope));
     });
   }
-  if (typeof document !== 'undefined' && !window.__rrFitBound) {
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !window.__rrFitBound) {
     window.__rrFitBound = true;
     const collectScopes = node => {
       if (!node || node.nodeType !== 1) return [];
@@ -855,19 +964,19 @@
     });
     // resize 连续触发（旋转/键盘弹起）防抖后再量，同宽的卡会被宽度记忆跳过。
     let resizeTimer = null;
-    window.addEventListener('resize', () => {
+    window.addEventListener?.('resize', () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => scheduleFitCardScopes(), 150);
     });
   }
 
   // 版本标记：截图里能确认 Via 加载的是不是新版渲染代码。
-  window.__EPHONE_RENDER_VERSION = '2026-12-30-tavern-all12';
-  if (typeof document !== 'undefined') document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
+  window.__EPHONE_RENDER_VERSION = '2026-12-31-generic-card-template';
+  if (typeof document !== 'undefined' && document.documentElement) document.documentElement.dataset.ephoneRenderVersion = window.__EPHONE_RENDER_VERSION;
   // 卡内 onclick/script 已被净化剥掉，点击展开靠委托模拟：解析出的安全操作
   // （data-rr-actions）、checkbox hack、details、aria/data-toggle、锚点
   // :target、:hover 展开、计数，解析不出的靠「展开提示 + 隐藏区」启发式。
-  if (typeof document !== 'undefined' && !window.__rrCounterBound) {
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !window.__rrCounterBound) {
     window.__rrCounterBound = true;
     const resolveChain = (chain, trigger, scope) => {
       let els = [trigger];
@@ -1085,7 +1194,7 @@
     });
   }
 
-  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fullHtmlDocumentsToFrames, fitCardScope, scheduleFitCardScopes, clear() { results.clear(); inflight.clear(); templateHashCache.clear(); resultBytes = 0; reported.clear(); } };
+  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fullHtmlDocumentsToFrames, needsExecutableFrame, fitCardScope, scheduleFitCardScopes, clear() { results.clear(); inflight.clear(); templateHashCache.clear(); resultBytes = 0; reported.clear(); } };
   window.applyRenderingRulesForStage = async (content, chatId, meta = {}, stage = 'copy') => {
     const rules = await db.renderingRules.toArray();
     return run(content, rules, chatId, meta, stage);

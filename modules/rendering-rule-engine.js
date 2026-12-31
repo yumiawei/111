@@ -124,10 +124,20 @@
         return attribute ? escapeHtml(value).replace(/[\s=`]/g, char => `&#${char.codePointAt(0)};`) : escapeHtml(value);
       }
       const value = capture(token, key);
-      if (!escapeCaptures || key === '$') return value;
       const prefix = template.slice(0, offset);
+      const lowerPrefix = prefix.toLowerCase();
+      const inScript = lowerPrefix.lastIndexOf('<script') > lowerPrefix.lastIndexOf('</script');
+      const inStyle = lowerPrefix.lastIndexOf('<style') > lowerPrefix.lastIndexOf('</style');
+      if (!escapeCaptures || key === '$') return value;
+      // 酒馆卡模板的 $1 是原始数据（私家册靠它解析字段、别的卡靠它带 HTML），
+      // 转义成 &lt;br&gt; 模板就读不出。照酒馆原样代入，只防捕获提前闭合
+      // script/style；产出随后进隔离 iframe 或作用域净化，不进主页面 DOM。
+      if (match.rawCaptures) {
+        if (inScript) return value.replace(/<\/(script)/gi, '<\\/$1');
+        if (inStyle) return value.replace(/<\/(style)/gi, '<\\/$1');
+        return value;
+      }
       const inTag = prefix.lastIndexOf('<') > prefix.lastIndexOf('>');
-      const inStyle = prefix.toLowerCase().lastIndexOf('<style') > prefix.toLowerCase().lastIndexOf('</style');
       // 状态栏捕获多行文字：正文里换行成 <br>，属性/样式里保持转义原文。
       return inTag || inStyle ? escapeHtml(value) : escapeHtml(value).replace(/\r\n?|\n/g, '<br>');
     });
@@ -161,6 +171,9 @@
       || (Array.isArray(rule.trimStrings) && rule.trimStrings.length > 0)
       || /<style[\s>]/i.test(String(rule.template ?? rule.replaceString ?? ''))
       || /<html[\s>]/i.test(String(rule.template ?? rule.replaceString ?? ''))
+      // 任意卡模板形态都认：带脚本/外链样式/事件/围栏整页的替换模板，
+      // 不靠导入标记，编辑保存丢了 sourceKind 也照样走卡渲染与原样捕获。
+      || /<script[\s>]|<link[^>]+rel\s*=\s*["']?(?:stylesheet|preload)|<[^>]*\bon\w+\s*=|```(?:html|htm)\b/i.test(String(rule.template ?? rule.replaceString ?? ''))
       || /<\\?\/?STATUS>/i.test(String(rule.regex ?? rule.findRegex ?? ''))
       // 连续中文标签状态栏（<位置>…<服装>…）也是酒馆卡格式，别因没写
       // sourceKind/allowStyleHtml 就被当普通规则挡在通用放行之外。
@@ -451,7 +464,7 @@
       const replacement = stage === 'context' && rule.doNotSend ? '' : template;
       const content = hasVariables && replacement ? input.replace(spec.regex, (...args) => {
         const groups = typeof args[args.length - 1] === 'object' ? args.pop() : undefined;
-        return substitute(replacement, { whole: args[0], captures: args.slice(1, -2), index: args[args.length - 2], input, groups, trimStrings: rule.trimStrings, wholeRef: rule.sourceKind === 'tavern-card-regex' || Array.isArray(rule.trimStrings) }, meta.appearanceVariables, htmlPattern.test(template), false);
+        return substitute(replacement, { whole: args[0], captures: args.slice(1, -2), index: args[args.length - 2], input, groups, trimStrings: rule.trimStrings, wholeRef: rule.sourceKind === 'tavern-card-regex' || Array.isArray(rule.trimStrings), rawCaptures: isTavernRule(rule) }, meta.appearanceVariables, htmlPattern.test(template), false);
       }) : input.replace(spec.regex, replacement);
       return { content, matched, isHtml: stage === 'display' && content !== input && htmlPattern.test(String(rule.template ?? rule.replaceString ?? '')), warnings: [] };
     }
@@ -481,7 +494,7 @@
         if (!allowed.some(([start, stop]) => index >= start && end <= stop)) return whole;
         if (matched >= (options.maxMatches ? Math.min(MAX_MATCHES, Number(options.maxMatches)) : MAX_MATCHES)) return whole;
         if (++count > MAX_MATCHES) throw new Error('匹配次数超过限制');
-        const match = { whole, captures: args.slice(1, -2), index, input, groups, trimStrings: rule.trimStrings, wholeRef: rule.sourceKind === 'tavern-card-regex' || Array.isArray(rule.trimStrings) };
+        const match = { whole, captures: args.slice(1, -2), index, input, groups, trimStrings: rule.trimStrings, wholeRef: rule.sourceKind === 'tavern-card-regex' || Array.isArray(rule.trimStrings), rawCaptures: isTavernRule(rule) };
         context.matchNumber = matched++;
         context.authoredHtml = false;
         const nodes = conditionPassed ? spec.nodes : spec.alternative;

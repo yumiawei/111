@@ -1,0 +1,101 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const root = path.join(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const engine = require('../modules/rendering-rule-engine.js');
+
+test('酒馆卡捕获原样代入：HTML 与脚本内原始数据不被转义', () => {
+  const rule = {
+    id: 'raw', sourceKind: 'tavern-card-regex', chatId: ['global'],
+    regex: '<status>([\\s\\S]*?)</status>',
+    template: '<div id="raw" style="display:none">$1</div><script>window.__raw=document.getElementById("raw").textContent;</script>',
+    options: { stages: ['display'] }
+  };
+  const result = engine.run('<status>[Stage|阶段二|暗潮]\n<b>诗句</b></status>', [rule], 'global', { role: 'assistant' });
+  assert.match(result.content, /\[Stage\|阶段二\|暗潮\]\n<b>诗句<\/b>/);
+  assert.doesNotMatch(result.content, /&lt;b&gt;|&lt;br&gt;/);
+  // 普通规则仍转义捕获，不放开主页面注入
+  const plain = engine.run('<x><script>alert(1)</script></x>', [{
+    id: 'plain', chatId: ['global'], regex: '<x>([\\s\\S]*?)</x>', template: '<b>$1</b>',
+    options: { stages: ['display'] }
+  }], 'global', { role: 'assistant' });
+  assert.match(plain.content, /&lt;script&gt;/);
+});
+
+test('任意卡模板通用隔离渲染：多形态脚本都真跑', () => {
+  const candidates = [process.env.CHROME_PATH,
+    '/usr/bin/chromium', '/usr/bin/google-chrome',
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'];
+  try {
+    const cache = path.join(os.homedir(), '.cache/ms-playwright');
+    for (const dir of fs.readdirSync(cache)) {
+      candidates.push(path.join(cache, dir, 'chrome-linux64/chrome'));
+    }
+  } catch (_) {}
+  const browser = candidates.find(file => file && fs.existsSync(file));
+  if (!browser) return; // 无浏览器环境只跑上面的引擎断言
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ephone-card-template-'));
+  const page = `<!doctype html><meta charset="utf-8"><body><div id="host"></div><pre id="result">pending</pre>
+<script>${read('modules/rendering-rule-engine.js').replace(/<\/script/gi, '<\\/script')}</script>
+<script>${read('modules/rendering-rule-runtime.js').replace(/<\/script/gi, '<\\/script')}</script>
+<script>
+const ok = new Set();
+window.addEventListener('message', e => { if (e.data && e.data.type === 'tpl-ok') ok.add(e.data.name); });
+const host = document.getElementById('host');
+const add = html => { const d = document.createElement('div'); d.innerHTML = html; host.appendChild(d); return d; };
+(async () => {
+  const R = window.RenderingRuleRuntime;
+  // 1 整页 doctype + 初始化脚本解析隐藏原始数据
+  add(R.sanitizeCardHtml('<!DOCTYPE html><html><head><style>.a{color:red}</style></head><body><div id="raw" style="display:none">[Stage|阶段二]</div><div id="out"></div><script>document.getElementById("out").textContent=document.getElementById("raw").textContent;parent.postMessage({type:"tpl-ok",name:"full"},"*")<\\/script></body></html>'));
+  // 2 无 doctype 的 html 整页
+  add(R.sanitizeCardHtml('<html><body><p>无doctype</p><script>parent.postMessage({type:"tpl-ok",name:"nodoctype"},"*")<\\/script></body></html>'));
+  // 3 片段：style + 初始化脚本 + onclick 函数 + localStorage
+  add(R.sanitizeCardHtml('<style>.b{padding:8px}</style><div class="b" id="frag">片段</div><button onclick="flip()">翻</button><script>localStorage.setItem("k","v");function flip(){parent.postMessage({type:"tpl-ok",name:"onclick"},"*")}parent.postMessage({type:"tpl-ok",name:"fragment:"+localStorage.getItem("k")},"*")<\\/script>'));
+  // 4 html 围栏片段
+  add(R.sanitizeCardHtml('前文\\n\\n\\x60\\x60\\x60html\\n<div>围栏</div><script>parent.postMessage({type:"tpl-ok",name:"fenced"},"*")<\\/script>\\n\\x60\\x60\\x60\\n后文'));
+  // 5 外链样式 + 外链脚本（data URI）
+  add(R.sanitizeCardHtml('<link rel="stylesheet" href="data:text/css,.c{color:blue}"><div class="c">外链</div><script src="data:text/javascript,parent.postMessage({type:%27tpl-ok%27,name:%27external%27},%27*%27)"><\\/script>'));
+  // 6 正文与脚本片段混合
+  add(R.sanitizeCardHtml('叙事正文一段。\\n<div id="mix">混合</div><script>parent.postMessage({type:"tpl-ok",name:"mixed:"+document.getElementById("mix").textContent},"*")<\\/script>'));
+  // 7 纯样式卡走作用域净化，不开 iframe
+  const styleOnly = add(R.sanitizeCardHtml('<style>.d{color:green}</style><div class="d">纯样式</div>'));
+  // 8 旧版规则（无 options）模板带脚本，经 run() 产出
+  const legacy = await R.run('<status>甲</status>', [{
+    id: 'legacy', chatId: ['global'], regex: '<status>([\\\\s\\\\S]*?)</status>',
+    template: '<div>$1</div><script>parent.postMessage({type:"tpl-ok",name:"legacy"},"*")<\\/script>'
+  }], 'global', { role: 'assistant' });
+  add(legacy.content);
+  // 9 二次严格净化保留已生成的隔离 iframe
+  const again = add(R.sanitizeNewHtml(legacy.content));
+  await new Promise(r => setTimeout(r, 1800));
+  // 片段卡的按钮在 iframe 内，跨源点不到；改为检查 srcdoc 里 onclick 原样保留
+  const srcdocs = [...host.querySelectorAll('iframe')].map(f => f.getAttribute('srcdoc') || '');
+  const checks = {
+    full: ok.has('full'), nodoctype: ok.has('nodoctype'),
+    fragment: ok.has('fragment:v'), fenced: ok.has('fenced'),
+    external: ok.has('external'), mixed: ok.has('mixed:混合'),
+    legacy: ok.has('legacy'),
+    onclickKept: srcdocs.some(s => s.includes('onclick="flip()"')),
+    styleOnlyNoFrame: !styleOnly.querySelector('iframe') && !!styleOnly.querySelector('.rr-card-scope'),
+    againFrame: !!again.querySelector('iframe[data-rr-card-frame]'),
+    sandboxed: [...host.querySelectorAll('iframe')].every(f => f.getAttribute('sandbox') === 'allow-scripts'),
+    heights: [...host.querySelectorAll('iframe')].some(f => parseInt(f.style.height) > 0 && parseInt(f.style.height) !== 240)
+  };
+  const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+  document.getElementById('result').textContent =
+    (failed.length ? 'FAIL ' + failed.join(',') : 'PASS') + ' ' + JSON.stringify(checks) + ' ok=' + [...ok].join('|');
+})().catch(e => { document.getElementById('result').textContent = 'FAIL ' + e.stack; });
+</script></body>`;
+  const file = path.join(folder, 'test.html');
+  fs.writeFileSync(file, page);
+  const run = spawnSync(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run',
+    '--disable-background-networking', `--user-data-dir=${path.join(folder, 'profile')}`,
+    '--dump-dom', '--virtual-time-budget=6000', 'file://' + file],
+    { encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
+  assert.match(run.stdout, /<pre id="result">PASS/, run.stdout.slice(-2000) + run.stderr.slice(-500));
+});

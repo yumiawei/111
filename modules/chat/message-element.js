@@ -20,8 +20,10 @@
   // 正文仍走转义富文本；脚本/框架/on* 事件一律由 sanitizeCardHtml 剥掉。
   const CARD_BLOCK_TAGS = new Set(['DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'FIGURE', 'ASIDE', 'DETAILS', 'TABLE', 'UL', 'OL', 'BLOCKQUOTE', 'STYLE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'PRE']);
   function hasCardHtml(text) {
-    return /```html[\s\S]*?```/i.test(text)
-      || /<(style|div|section|article|details|table|aside|header|footer|main|figure|blockquote|ul|ol|h[1-6])[\s>]/i.test(text)
+    return window.RenderingRuleRuntime?.needsExecutableFrame?.(text)
+      || /```html[\s\S]*?```/i.test(text)
+      || /<(style|script|link|html|head|body|form|canvas|div|section|article|details|table|aside|header|footer|main|figure|blockquote|ul|ol|h[1-6])[\s>]/i.test(text)
+      || /<[^>]*\bon\w+\s*=/i.test(text)
       || /<([a-z][a-z0-9_-]*)>[\s\S]*?<\/\1>/i.test(text.replace(/<\/?(b|i|em|strong|u|s|span|br|p|a|code|mark|small)\b[^>]*>/gi, ''));
   }
 
@@ -255,6 +257,9 @@
   function renderMixedCardHtml(text) {
     const sanitize = window.RenderingRuleRuntime?.sanitizeCardHtml;
     if (!sanitize) return null;
+    // 带脚本/事件/整页结构的任意卡模板整段交通用隔离渲染，
+    // 不在这里拆节点——拆了 script 与它引用的 DOM 就分家了。
+    if (window.RenderingRuleRuntime?.needsExecutableFrame?.(text)) return sanitize(text);
     const richBase = value => typeof window.renderSafeRichText === 'function'
       ? window.renderSafeRichText(value)
       : escapeHTML(value).replace(/\n/g, '<br>');
@@ -685,6 +690,10 @@
           contentHtml = (rebuiltOfflineStatus.prefix ? richBase(rebuiltOfflineStatus.prefix) : '')
             + rebuiltOfflineStatus.html
             + (rebuiltOfflineStatus.suffix ? richBase(rebuiltOfflineStatus.suffix) : '');
+          bubble.classList.add('is-card-like');
+        } else if (!isUser && window.RenderingRuleRuntime?.needsExecutableFrame?.(combinedText)) {
+          // 线下正文里直接带任意卡模板（无正则命中）也通用隔离渲染，不转义成文字。
+          contentHtml = window.RenderingRuleRuntime.sanitizeCardHtml(combinedText);
           bubble.classList.add('is-card-like');
         } else if (!isUser && renderPlainStatusCard(combinedText, value => typeof window.renderSafeRichText === 'function'
             ? window.renderSafeRichText(value) : parseMarkdown(value).replace(/\n/g, '<br>'))) {
