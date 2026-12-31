@@ -105,7 +105,7 @@
     const generated = extractGeneratedFrames(content);
     if (generated.frames.length) {
       let html = sanitizeNewHtml(generated.text, options);
-      generated.frames.forEach((frame, i) => { html = html.replace(generated.token(i), frame); });
+      generated.frames.forEach((frame, i) => { html = html.replace(generated.token(i), () => frame); });
       return html;
     }
     const template = document.createElement('template');
@@ -438,13 +438,13 @@
       const extracted = extractExecutableSegments(content);
       if (!extracted.frames.length) return String(content || '');
       let html = extracted.text;
-      extracted.frames.forEach((frame, i) => { html = html.replace(extracted.token(i), frame); });
+      extracted.frames.forEach((frame, i) => { html = html.replace(extracted.token(i), () => frame); });
       return html;
     }
     const generated = extractGeneratedFrames(content);
     if (generated.frames.length) {
       let html = sanitizeCardHtml(generated.text);
-      generated.frames.forEach((frame, i) => { html = html.replace(generated.token(i), frame); });
+      generated.frames.forEach((frame, i) => { html = html.replace(generated.token(i), () => frame); });
       return html;
     }
     const extracted = extractExecutableSegments(content);
@@ -452,7 +452,7 @@
     let html = extracted.text.trim()
       ? sanitizeCardHtmlFragment(extracted.text)
       : extracted.text;
-    extracted.frames.forEach((frame, i) => { html = html.replace(extracted.token(i), frame); });
+    extracted.frames.forEach((frame, i) => { html = html.replace(extracted.token(i), () => frame); });
     return html;
   }
 
@@ -620,7 +620,7 @@
       if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, m => m + shim + base);
       else if (/<html[^>]*>/i.test(doc)) doc = doc.replace(/<html[^>]*>/i, m => m + '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + shim + base + '</head>');
       else doc = doc.replace(/<!DOCTYPE[^>]*>/i, m => m + '<html><head><meta charset="utf-8">' + shim + base + '</head>');
-      doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, resize + '</body>') : doc + resize;
+      doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, () => resize + '</body>') : doc + resize;
     } else {
       // 片段模板：原样进 body，style/script/link 浏览器自行归位执行。
       doc = '<!DOCTYPE html><html><head><meta charset="utf-8">'

@@ -18,6 +18,16 @@ test('酒馆卡捕获原样代入：HTML 与脚本内原始数据不被转义', 
   const result = engine.run('<status>[Stage|阶段二|暗潮]\n<b>诗句</b></status>', [rule], 'global', { role: 'assistant' });
   assert.match(result.content, /\[Stage\|阶段二\|暗潮\]\n<b>诗句<\/b>/);
   assert.doesNotMatch(result.content, /&lt;b&gt;|&lt;br&gt;/);
+  // 卡脚本里的 $$ 是字面代码（const $$ 选择器助手），不能照替换语义
+  // 吃成单个 $，否则整段脚本语法死、数值停默认值、点击全失效。
+  const dollar = engine.run('<status>[Status|62|80|35]</status>', [{
+    id: 'dollar', sourceKind: 'tavern-card-regex', chatId: ['global'],
+    regex: '<status>([\\s\\S]*?)</status>',
+    template: '<div id="raw" style="display:none">$1</div><script>const $=id=>document.getElementById(id);const $$=s=>document.querySelectorAll(s);$$(".x");</script>',
+    options: { stages: ['display'] }
+  }], 'global', { role: 'assistant' });
+  assert.match(dollar.content, /const \$\$=s=>/);
+  assert.match(dollar.content, /\[Status\|62\|80\|35\]/);
   // 普通规则仍转义捕获，不放开主页面注入
   const plain = engine.run('<x><script>alert(1)</script></x>', [{
     id: 'plain', chatId: ['global'], regex: '<x>([\\s\\S]*?)</x>', template: '<b>$1</b>',
@@ -70,6 +80,8 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
     template: '<div>$1</div><script>parent.postMessage({type:"tpl-ok",name:"legacy"},"*")<\\/script>'
   }], 'global', { role: 'assistant' });
   add(legacy.content);
+  // 8b $$ 助手 + 隐藏原始数据解析 + 点击绑定（私家册形态）
+  add(R.sanitizeCardHtml('<!DOCTYPE html><html><body><div id="raw" style="display:none">[Status|62|80|35]</div><div class="v">50</div><button id="pg">翻</button><div class="pane">一</div><div class="pane" style="display:none">二</div><script>const $=id=>document.getElementById(id);const $$=s=>document.querySelectorAll(s);const m=$("raw").textContent.match(/Status\\\\|(\\\\d+)/);const val=m[1];$$(".v")[0].textContent=val;$("pg").addEventListener("click",()=>{$$(".pane")[1].style.display="block";parent.postMessage({type:"tpl-ok",name:"dollar-click"},"*")});$("pg").click();parent.postMessage({type:"tpl-ok",name:"dollar:"+val+":"+$$(".v")[0].textContent},"*")<\\/script></body></html>'));
   // 9 二次严格净化保留已生成的隔离 iframe
   const again = add(R.sanitizeNewHtml(legacy.content));
   await new Promise(r => setTimeout(r, 1800));
@@ -79,7 +91,7 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
     full: ok.has('full'), nodoctype: ok.has('nodoctype'),
     fragment: ok.has('fragment:v'), fenced: ok.has('fenced'),
     external: ok.has('external'), mixed: ok.has('mixed:混合'),
-    legacy: ok.has('legacy'),
+    legacy: ok.has('legacy'), dollar: ok.has('dollar:62:62'), dollarClick: ok.has('dollar-click'),
     onclickKept: srcdocs.some(s => s.includes('onclick="flip()"')),
     styleOnlyNoFrame: !styleOnly.querySelector('iframe') && !!styleOnly.querySelector('.rr-card-scope'),
     againFrame: !!again.querySelector('iframe[data-rr-card-frame]'),
@@ -97,5 +109,5 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
     '--disable-background-networking', `--user-data-dir=${path.join(folder, 'profile')}`,
     '--dump-dom', '--virtual-time-budget=6000', 'file://' + file],
     { encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
-  assert.match(run.stdout, /<pre id="result">PASS/, run.stdout.slice(-2000) + run.stderr.slice(-500));
+  assert.match(run.stdout, /<pre id="result">PASS/, (run.stdout.match(/<pre id="result">[\s\S]*?<\/pre>/) || ['no-result'])[0]);
 });

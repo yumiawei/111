@@ -87,6 +87,12 @@
       return out;
     };
     const capture = (token, key) => {
+      // 酒馆卡模板是字面代码：脚本里的 $$（如 const $$ = 选择器助手）、
+      // $`、$' 必须原样保留，照 ECMAScript 替换语义吃成单个 $ 会让
+      // 整段脚本语法错误、数值停在默认值、点击全死（崔谨私家册实测）。
+      // 卡模板只代入真捕获引用 $0-$99/$&/$<name>。
+      if (match.rawCaptures && /<script[\s>]|<html[\s>]|```(?:html|htm)\b|<[^>]*\bon\w+\s*=/i.test(template)
+        && (key === '$' || key === '`' || key === "'")) return token;
       if (key === '$') return '$';
       if (key === '&') return trim(whole);
       if (key === '`') return input.slice(0, index);

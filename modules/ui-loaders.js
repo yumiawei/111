@@ -179,7 +179,7 @@
       .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>');
 
     codeTokens.forEach((html, index) => {
-      text = text.replace(`\u0000CODE${index}\u0000`, html);
+      text = text.replace(`\u0000CODE${index}\u0000`, () => html);
     });
     return text;
   }
