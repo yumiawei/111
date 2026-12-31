@@ -5,14 +5,35 @@
   const MAX_MATCHES = 10000;
   const compiled = new Map();
   let compiledBytes = 0;
-  const MAX_COMPILED_BYTES = 2 * 1024 * 1024;
+  const MAX_COMPILED_BYTES = 8 * 1024 * 1024;
   const escapeRegex = text => String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const htmlPattern = /<\/?[a-z][^>]*>/i;
   const ACTIONS = ['replace', 'delete', 'random', 'map', 'format', 'prefix', 'suffix', 'wrap', 'highlight', 'badge', 'note', 'fold', 'quote', 'card', 'table', 'mask', 'extract', 'html', 'exclude'];
 
+  // 指纹/酒馆判定以前每条消息对每条规则把整页模板（几十 KB）JSON 化+
+  // 多条正则全扫，几十条规则×50 条消息就是秒级卡顿。按规则对象缓存，
+  // 关键字段换了自动重算。
+  const fingerprintCache = new WeakMap();
   function fingerprint(rule) {
-    return JSON.stringify([rule.regex ?? rule.findRegex, rule.template ?? rule.replaceString, rule.options || null, rule.sourceKind || '']);
+    if (rule && typeof rule === 'object') {
+      const cached = fingerprintCache.get(rule);
+      if (cached && cached.regex === (rule.regex ?? rule.findRegex)
+        && cached.template === (rule.template ?? rule.replaceString)
+        && cached.options === (rule.options || null)
+        && cached.sourceKind === (rule.sourceKind || '')) return cached.value;
+    }
+    const value = JSON.stringify([rule.regex ?? rule.findRegex, rule.template ?? rule.replaceString, rule.options || null, rule.sourceKind || '']);
+    if (rule && typeof rule === 'object') {
+      fingerprintCache.set(rule, {
+        regex: rule.regex ?? rule.findRegex,
+        template: rule.template ?? rule.replaceString,
+        options: rule.options || null,
+        sourceKind: rule.sourceKind || '',
+        value
+      });
+    }
+    return value;
   }
 
   function hash(text) {
@@ -28,6 +49,11 @@
   // Parse only authored templates. Inserted captures never re-enter this parser.
   function parseTemplate(source, depth = 0, warnings = []) {
     if (depth > 12) throw new Error('随机表达式嵌套超过 12 层');
+    // 整页模板几十 KB 且多半没有随机表达式：逐字扫描拼 literal 是编译大头，
+    // 没有 {{ 就整段一个节点，结果一致。
+    if (depth === 0 && !source.includes('{{')) {
+      return source ? [{ text: source }] : [];
+    }
     const nodes = [];
     let literal = '';
     const flush = () => { if (literal) nodes.push({ text: literal }); literal = ''; };
@@ -170,7 +196,30 @@
 
   // 酒馆导入规则识别：sourceKind 是新导入才有的标记，早期导入/编辑保存后可能丢掉；
   // 查找里带 <STATUS> 状态标签、或导入时打的 allowStyleHtml，也认作酒馆卡规则。
+  const tavernRuleCache = new WeakMap();
   function isTavernRule(rule) {
+    if (rule && typeof rule === 'object') {
+      const cached = tavernRuleCache.get(rule);
+      if (cached && cached.template === (rule.template ?? rule.replaceString)
+        && cached.regex === (rule.regex ?? rule.findRegex)
+        && cached.sourceKind === rule.sourceKind
+        && cached.options === rule.options
+        && cached.trimStrings === rule.trimStrings
+        && cached.sourceScriptId === rule.sourceScriptId) return cached.value;
+    }
+    const value = computeIsTavernRule(rule);
+    if (rule && typeof rule === 'object') {
+      tavernRuleCache.set(rule, {
+        template: rule.template ?? rule.replaceString,
+        regex: rule.regex ?? rule.findRegex,
+        sourceKind: rule.sourceKind, options: rule.options,
+        trimStrings: rule.trimStrings, sourceScriptId: rule.sourceScriptId,
+        value
+      });
+    }
+    return value;
+  }
+  function computeIsTavernRule(rule) {
     return rule.sourceKind === 'tavern-card-regex'
       || !!rule.options?.allowStyleHtml
       || !!rule.sourceScriptId
@@ -187,7 +236,10 @@
   }
 
   function compileRule(rule) {
-    const key = fingerprint(rule);
+    // 缓存键用短哈希：以前键是整页模板 JSON，容量按双倍模板算，
+    // 几十条大模板规则互相把对方挤出缓存，每条消息全量重编译。
+    const print = fingerprint(rule);
+    const key = print.length + ':' + hash(print).toString(36);
     if (compiled.has(key)) return compiled.get(key).result;
     const options = rule.options || {};
     const mode = options.matchMode || 'regex';
@@ -261,7 +313,7 @@
     const usesRandom = !!candidates || /\{\{\s*(random|pick)\s*:/i.test(template + (options.elseTemplate || ''));
     const result = { regex, nodes, alternative, options, action, mapping, candidates, candidateNodes, usesRandom, warnings: [...new Set(warnings)], source };
     // 新编译缓存同时限制配置键与表达式/模板字符容量，避免大型规则仅按条数累积。
-    const bytes = 2 * (key.length + source.length + template.length + String(options.elseTemplate || '').length);
+    const bytes = 2 * (source.length + template.length + String(options.elseTemplate || '').length);
     if (bytes <= MAX_COMPILED_BYTES) {
       compiled.set(key, { result, bytes }); compiledBytes += bytes;
       while (compiled.size > 300 || compiledBytes > MAX_COMPILED_BYTES) {
@@ -441,6 +493,56 @@
     return '';
   }
 
+
+  // 规则必含字面：find 里顶层必出现的纯文字段（如 <bottom_status>、
+  // 【开场白】）。正文里没有这段就必然匹配不上，调用方可以整条跳过，
+  // 不用把几十条整页模板规则逐条试/序列化进 Worker。保守提取：
+  // 有顶层交替、模式不是正则、动作是 format/map 时返回 null 不预筛。
+  function requiredLiteral(rule) {
+    const options = rule.options || {};
+    if ((options.matchMode || 'regex') !== 'regex') return null;
+    if (['format', 'map'].includes(options.action)) return null;
+    let source = String(rule.regex ?? rule.findRegex ?? '');
+    if (!source || source.includes('{{')) return null;
+    let flags = String(options.flags ?? 'g');
+    if (source.startsWith('/') && source.lastIndexOf('/') > 0) {
+      const slash = source.lastIndexOf('/');
+      const tail = source.slice(slash + 1);
+      if (/^[dgimsuvy]*$/.test(tail)) { flags = tail; source = source.slice(1, slash); }
+    }
+    let depth = 0, inClass = false, run = '', best = '';
+    const flush = () => { if (run.length > best.length) best = run; run = ''; };
+    for (let i = 0; i < source.length; i++) {
+      const ch = source[i];
+      if (ch === '\\') {
+        const next = source[i + 1] || '';
+        if (/[dDwWsSbB]/.test(next) || /[1-9]/.test(next)) { flush(); i++; continue; }
+        if (next === 'n') { if (depth === 0 && !inClass) run += '\n'; i++; continue; }
+        if (next === 'r' || next === 't') { flush(); i++; continue; }
+        if (depth === 0 && !inClass && next) run += next;
+        i++; continue;
+      }
+      if (inClass) { if (ch === ']') inClass = false; continue; }
+      if (ch === '[') { flush(); inClass = true; continue; }
+      if (ch === '(') { flush(); depth++; continue; }
+      if (ch === ')') { flush(); depth = Math.max(0, depth - 1); continue; }
+      if (depth > 0) continue;
+      if (ch === '|') return null; // 顶层交替：任一分支的字面都不是必含
+      if ('.*+?^${}'.includes(ch)) {
+        // 量词作用在 run 最后一字上：?/*/{0,..} 时最后一字可有可无
+        if (ch === '?' || ch === '*') run = run.slice(0, -1);
+        if (ch === '{' && /^\{0[,}]/.test(source.slice(i))) run = run.slice(0, -1);
+        flush(); continue;
+      }
+      run += ch;
+    }
+    flush();
+    if (best.length < 3) return null;
+    // compileRule 会把 <STATUS> 放宽成大小写不敏感，正文小写也要认
+    const insensitive = flags.includes('i') || /status/i.test(best) || /\(\?[a-z]*i/.test(source);
+    return { text: best, insensitive };
+  }
+
   function colorStyle(options) {
     const color = /^#[\da-f]{3,8}$/i.test(options.color || '') ? options.color : 'var(--accent-color, #007aff)';
     const size = Math.max(10, Math.min(20, Number(options.fontSize) || 14));
@@ -484,7 +586,9 @@
       : protectedRanges(input, isTavernRule(rule) ? { ...options, protectHtml: false } : options);
     const allowed = allowedRanges(input, options.region);
     const seedOptions = { matchMode: options.matchMode || 'regex', flags: options.flags ?? 'g', action: options.action || 'replace', selection: options.selection || 'independent', randomMode: options.randomMode || 'stable', ...(spec.action === 'random' ? { candidates: options.candidates ?? rule.template } : {}), ...(options.matchMode === 'markers' ? { startMarker: options.startMarker, endMarker: options.endMarker } : {}) };
-    const seed = JSON.stringify([chatId, meta.messageId ?? meta.timestamp ?? input, meta.field || 'content', meta.fieldKey || '', input, rule.regex ?? rule.findRegex, rule.template ?? rule.replaceString, seedOptions, meta.previewNonce || 0]);
+    // seed 只需稳定区分，不用把正文+整页模板 JSON 化（每条规则每条消息
+    // 拼几十 KB 是卡顿大头）；用哈希代替，稳定性不变。
+    const seed = JSON.stringify([chatId, meta.messageId ?? meta.timestamp ?? hash(input), meta.field || 'content', meta.fieldKey || '', hash(input), hash(fingerprint(rule)), seedOptions, meta.previewNonce || 0]);
     const context = { seed, options, previous: new Map(), matchNumber: 0, choices: preview ? selections : null, variables: meta.appearanceVariables };
     let changedParts = 0;
     const pieces = [];
@@ -601,11 +705,19 @@
     return { content, isHtml, excluded, inlineOnly: isHtml && inlineOnly, trace, warnings: [...new Set(warnings)] };
   }
 
-  const api = { compileRule, parseTemplate, parseCandidates, parseMappings, fingerprint, substitute, executeRule, run, escapeHtml, applicable, baseCharacterName, isTavernRule };
+  const api = { compileRule, parseTemplate, parseCandidates, parseMappings, fingerprint, substitute, executeRule, run, escapeHtml, applicable, baseCharacterName, isTavernRule, requiredLiteral };
   // A self-contained trusted worker bootstrap also supports pages opened via file://.
-  api.workerSource = `(${installRenderingRuleEngine.toString()})(self);self.onmessage = event => {
-    const { id, input, rules, chatId, meta, stage, preview } = event.data;
+  api.workerSource = `(${installRenderingRuleEngine.toString()})(self);
+  const rulesCache = new Map();
+  self.onmessage = event => {
+    const { id, input, rulesKey, chatId, meta, stage, preview } = event.data;
+    let { rules } = event.data;
     try {
+      if (rules && rulesKey) {
+        rulesCache.set(rulesKey, rules);
+        while (rulesCache.size > 4) rulesCache.delete(rulesCache.keys().next().value);
+      } else if (!rules && rulesKey) rules = rulesCache.get(rulesKey);
+      if (!rules) throw new Error('规则缓存未命中');
       const result = self.RenderingRuleEngine.run(input, rules, chatId, meta, stage, preview, index => self.postMessage({ id, running: index }));
       self.postMessage({ id, result });
     } catch (error) { self.postMessage({ id, error: error.message }); }

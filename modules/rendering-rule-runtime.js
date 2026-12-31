@@ -17,6 +17,7 @@
     return text.length + ':' + (a >>> 0).toString(36) + ':' + (b >>> 0).toString(36);
   }
   const templateHashCache = new Map();
+  const literalCache = new WeakMap();
   function cachedHash(text) {
     let hashed = templateHashCache.get(text);
     if (hashed === undefined) {
@@ -47,10 +48,12 @@
 
   function stopWorker() {
     worker?.terminate(); worker = null;
+    workerSentRuleKeys.clear();
     if (workerBlob) { URL.revokeObjectURL(workerBlob); workerBlob = null; }
   }
 
   let workerMode = location.protocol === 'file:' ? 'blob' : 'url';
+  const workerSentRuleKeys = new Set();
   let workerReady = false; // Worker 是否曾经回过消息；没回过说明还在加载/被拦，不是规则卡死。
   function createWorker() {
     if (workerMode === 'blob') {
@@ -64,7 +67,7 @@
     return Object.fromEntries(Object.entries(rule).filter(([key]) => !key.startsWith('_')));
   }
 
-  function inWorker(input, rules, chatId, meta, stage, preview) {
+  function inWorker(input, rules, chatId, meta, stage, preview, rulesKey) {
     return new Promise(resolve => {
       let current = -1;
       const id = ++sequence;
@@ -84,7 +87,13 @@
           if (event.data.error) fail(event.data.error); else resolve(event.data.result);
         };
         worker.onerror = () => fail('隔离执行不可用');
-        worker.postMessage({ id, input, rules: rules.map(withoutCompiledFields), chatId, meta, stage, preview });
+        // 规则整包只发一次：Worker 按 rulesKey 缓存，之后只发正文，
+        // 不再每条消息序列化几十条整页模板。
+        const sendRules = !rulesKey || !workerSentRuleKeys.has(rulesKey);
+        if (rulesKey) workerSentRuleKeys.add(rulesKey);
+        worker.postMessage({ id, input, rulesKey,
+          ...(sendRules ? { rules: rules.map(withoutCompiledFields) } : {}),
+          chatId, meta, stage, preview });
       } catch (_) { fail('隔离执行不可用'); }
     });
   }
@@ -775,6 +784,23 @@
     }
     // 普通聊天恢复直接返回；不把无关规则、空规则送进 Worker 队列。
     if (!preview) rules = rules.filter(rule => !engine.applicable(rule, chatId, meta, stage));
+    // 必含字面预筛：所有酒馆规则显示时都放行逐条试，是长聊天卡的大头。
+    // find 里必出现的标记（如 <bottom_status>）正文里没有就必然不匹配，
+    // 整条跳过，不进 Worker 也不序列化模板。提取保守，拿不准的不筛。
+    if (!preview && engine.requiredLiteral) {
+      let lowerInput = null;
+      rules = rules.filter(rule => {
+        let literal = literalCache.get(rule);
+        if (literal === undefined) {
+          literal = engine.requiredLiteral(rule);
+          literalCache.set(rule, literal);
+        }
+        if (!literal) return true;
+        if (!literal.insensitive) return input.includes(literal.text);
+        if (lowerInput === null) lowerInput = input.toLowerCase();
+        return lowerInput.includes(literal.text.toLowerCase());
+      });
+    }
     if (!rules.length) return { content: input, isHtml: false, inlineOnly: false, trace: [], warnings: [], excluded: false };
     // 用内容所属聊天的快照，不读取当前打开的另一个角色；快照同时进入缓存键和 Worker。
     const usesAppearanceVariables = rules.some(rule => [rule.template ?? rule.replaceString, rule.options?.elseTemplate, rule.options?.candidates, rule.options?.suffix, rule.regex ?? rule.findRegex].some(source => typeof source === 'string' && /\{\{\s*(?:char|user|char_name|char_remark|user_name|user_nickname|char_avatar|user_avatar)\s*\}\}/.test(source)));
@@ -813,7 +839,8 @@
       else {
         // Only retry after an identified timeout, omitting that offending rule.
         for (let attempts = 0; attempts <= rules.length; attempts++) {
-          result = await inWorker(input, active, chatId, meta, stage, preview);
+          result = await inWorker(input, active, chatId, meta, stage, preview,
+            hashText(active.map(ruleCacheKey).join(',')));
           if (!('failed' in result)) break;
           if (result.failed < 0 && workerMode === 'url') { workerMode = 'blob'; stopWorker(); continue; }
           if (result.failed < 0) { result = directFallback(input, active, chatId, meta, stage, preview); break; }

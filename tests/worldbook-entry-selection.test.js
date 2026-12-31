@@ -175,3 +175,42 @@ test('世界书条数不被吃掉：编辑保存与单独导入都保留关闭/�
   assert.match(importFrag, /filter\(entry => entry\.content \|\| entry\.comment \|\| entry\.keys\.length\)/);
   assert.match(importFrag, /共 \$\{newEntries\.length\} 条/);
 });
+
+test('逐条选不拖慢：条目ID缓存、未展开的书不建条目DOM、收集照常', () => {
+  const sel = loadSelection();
+  // ID 算法不变（旧排除表照认），编辑内容后重算
+  const entry = { comment: '甲', content: '内容一', enabled: true };
+  const id1 = sel.entryId(entry, 0);
+  assert.equal(sel.entryId(entry, 0), id1);
+  assert.equal(sel.entryId({ ...entry }, 0), id1);
+  entry.content = '内容二';
+  assert.notEqual(sel.entryId(entry, 0), id1);
+  // 没逐条关/开时 activeEntries 不算 ID 也结果正确
+  assert.deepEqual([...sel.activeEntries({}, book).map(e => e.content)],
+    ['甲', '乙', '没有备注的条目内容']);
+
+  // 未关联的书打开设置时不建条目 DOM，计数照常显示，收集不丢
+  const frag = read('src/js-bundles/event-bindings-a/console-and-worldbook-editor.jsfrag');
+  assert.match(frag, /_wbLazy/);
+  assert.match(frag, /buildEntries/);
+  const utils = read('modules/utils.js');
+  assert.match(utils, /entryIdCache/);
+  assert.match(utils, /_wbLazy && !group\._wbLazy\.built/);
+  // token 只累长度不拼整串
+  assert.doesNotMatch(utils, /fullContextString \+= linkedContents/);
+});
+
+test('规则必含字面预筛：标记不在正文就跳过，拿不准不筛', () => {
+  const engine = require('../modules/rendering-rule-engine.js');
+  assert.equal(engine.requiredLiteral(
+    { findRegex: '/<bottom_status>([\\s\\S]*?)<\\/bottom_status>/i' }).text, '</bottom_status>');
+  assert.equal(engine.requiredLiteral({ regex: '【开场白】' }).text, '【开场白】');
+  assert.equal(engine.requiredLiteral({ regex: '<STATUS>([\\s\\S]*?)</STATUS>' }).insensitive, true);
+  assert.equal(engine.requiredLiteral({ regex: '<a>|<b>' }), null, '顶层交替不筛');
+  assert.equal(engine.requiredLiteral({ regex: '[\\s\\S]+' }), null);
+  assert.equal(engine.requiredLiteral(
+    { regex: 'abc', options: { matchMode: 'text' } }), null, '非正则模式不筛');
+  const runtime = read('modules/rendering-rule-runtime.js');
+  assert.match(runtime, /requiredLiteral/);
+  assert.match(runtime, /workerSentRuleKeys/, 'Worker 规则整包只发一次');
+});

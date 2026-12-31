@@ -63,19 +63,41 @@ function qqUndefinedFilter(content) {
 // 分别记“这条聊天里关掉的条目”和“原书默认关、但这条聊天里打开的条目”；
 // 没有这两个字段的旧聊天 = 全部条目照旧生效。
 (function () {
+  // 条目 ID 以前每次调用都把整条内容 JSON 化再逐字哈希：崔谨一本 68 条
+  // 共 10 万字，发消息/算 token/开设置反复算就是白烧。按条目对象缓存，
+  // comment/content 换了（编辑保存）自动重算，ID 算法不变旧排除表照认。
+  const entryIdCache = new WeakMap();
   function entryId(entry, index) {
     if (entry && entry.relationshipEntryId) return String(entry.relationshipEntryId);
-    const source = JSON.stringify([(entry && entry.comment) || '', (entry && entry.content) || '']);
+    const comment = (entry && entry.comment) || '';
+    const content = (entry && entry.content) || '';
+    if (entry && typeof entry === 'object') {
+      const cached = entryIdCache.get(entry);
+      if (cached && cached.index === index && cached.comment === comment
+        && cached.content === content) return cached.id;
+    }
+    const source = JSON.stringify([comment, content]);
     let hash = 2166136261;
     for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619);
-    return `entry_${index}_${(hash >>> 0).toString(36)}`;
+    const id = `entry_${index}_${(hash >>> 0).toString(36)}`;
+    if (entry && typeof entry === 'object') {
+      entryIdCache.set(entry, { index, comment, content, id });
+    }
+    return id;
   }
+  const entriesCache = new WeakMap();
   function entriesOf(book) {
     if (!book) return [];
     if (typeof book.content === 'string') {
       return book.content.trim() ? [{ content: book.content, comment: book.name || '', enabled: true }] : [];
     }
-    return Array.isArray(book.content) ? book.content.filter(e => e && typeof e.content === 'string') : [];
+    if (!Array.isArray(book.content)) return [];
+    const cached = entriesCache.get(book);
+    if (cached && cached.source === book.content
+      && cached.length === book.content.length) return cached.entries;
+    const entries = book.content.filter(e => e && typeof e.content === 'string');
+    entriesCache.set(book, { source: book.content, length: book.content.length, entries });
+    return entries;
   }
   function idsFrom(settings, field, bookId) {
     const map = settings && settings[field];
@@ -92,7 +114,12 @@ function qqUndefinedFilter(content) {
   function activeEntries(settings, book) {
     const excluded = excludedIds(settings, book && book.id);
     const included = includedIds(settings, book && book.id);
-    return entriesOf(book).filter((entry, index) => {
+    const entries = entriesOf(book);
+    // 没逐条关/开过就不用算 ID：绝大多数聊天走这条，只按原书启停过滤。
+    if (!excluded.size && !included.size) {
+      return entries.filter(entry => entry.enabled !== false);
+    }
+    return entries.filter((entry, index) => {
       const id = entryId(entry, index);
       return included.has(id) || (entry.enabled !== false && !excluded.has(id));
     });
@@ -100,7 +127,7 @@ function qqUndefinedFilter(content) {
   function entryTitle(entry, index) {
     const title = String((entry && (entry.comment || entry.name || entry.title)) || '').trim();
     if (title) return title;
-    const text = String((entry && entry.content) || '').replace(/\s+/g, ' ').trim();
+    const text = String((entry && entry.content) || '').slice(0, 200).replace(/\s+/g, ' ').trim();
     return text ? text.slice(0, 42) : `条目 ${index + 1}`;
   }
   // 从设置页勾选 DOM 收集关联书、关掉的条目与打开的原书默认关条目
@@ -111,6 +138,39 @@ function qqUndefinedFilter(content) {
     if (!container) return { linkedWorldBookIds, linkedWorldBookEntryExclusions, linkedWorldBookEntryInclusions };
     container.querySelectorAll('.wb-book-group').forEach(group => {
       const bookId = group._bookId !== undefined ? group._bookId : group.dataset.bookId;
+      // 条目还没建 DOM 的书（设置页懒建，未展开过）：按打开设置时的
+      // 勾选状态收集，别为了保存把所有书的条目全建出来。
+      if (group._wbLazy && !group._wbLazy.built) {
+        const lazy = group._wbLazy;
+        if (lazy.pendingChecked === false) {
+          if (group._isGlobal) {
+            linkedWorldBookIds.push(bookId);
+            const excluded = lazy.entries
+              .map((entry, index) => entry.enabled === false ? null : entryId(entry, index))
+              .filter(Boolean);
+            if (excluded.length > 0) linkedWorldBookEntryExclusions[String(bookId)] = excluded;
+          }
+          return;
+        }
+        if (lazy.pendingChecked === true) {
+          linkedWorldBookIds.push(bookId);
+          const included = lazy.entries
+            .map((entry, index) => entry.enabled === false ? entryId(entry, index) : null)
+            .filter(Boolean);
+          if (included.length > 0) linkedWorldBookEntryInclusions[String(bookId)] = included;
+          return;
+        }
+        if (lazy.checkedCount > 0 || group._isGlobal) {
+          linkedWorldBookIds.push(bookId);
+          if (lazy.excluded.size > 0) {
+            linkedWorldBookEntryExclusions[String(bookId)] = [...lazy.excluded];
+          }
+          if (lazy.included.size > 0) {
+            linkedWorldBookEntryInclusions[String(bookId)] = [...lazy.included];
+          }
+        }
+        return;
+      }
       const entryBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox'));
       const checkedCount = entryBoxes.filter(cb => cb.checked).length;
       const bookBox = group.querySelector('.wb-book-checkbox');
@@ -999,26 +1059,28 @@ async function calculateCurrentContextTokens() {
   const aiPersona = document.getElementById('ai-persona').value;
   const myPersona = document.getElementById('my-persona').value;
 
-  let fullContextString = '';
+  // 只估 token 数就只累长度：以前把世界书+记忆+200 条历史拼成一整串
+  // 再量长度，勾一次条目就拼一次几十万字，设置页明显卡。
+  let totalLength = 0;
+  const add = text => { totalLength += String(text || '').length; };
 
   const wbSelection = window.WorldBookSelection.collectFromDom(
     document.getElementById('world-book-checkboxes-container'));
   const globalBookIds = state.worldBooks.filter(wb => wb.isGlobal).map(wb => wb.id);
   const allBookIds = [...new Set([...wbSelection.linkedWorldBookIds, ...globalBookIds].map(String))];
+  const booksById = new Map(state.worldBooks.map(wb => [String(wb.id), wb]));
 
-  if (allBookIds.length > 0) {
-    const linkedContents = allBookIds.map(bookId => {
-      const worldBook = state.worldBooks.find(wb => String(wb.id) === bookId);
-      if (!worldBook) return '';
-      return window.WorldBookSelection.activeEntries(
-        { linkedWorldBookEntryExclusions: wbSelection.linkedWorldBookEntryExclusions,
-          linkedWorldBookEntryInclusions: wbSelection.linkedWorldBookEntryInclusions }, worldBook)
-        .map(e => e.content).join('\n');
-    }).filter(Boolean).join('\n');
-    fullContextString += linkedContents;
+  for (const bookId of allBookIds) {
+    const worldBook = booksById.get(bookId);
+    if (!worldBook) continue;
+    for (const entry of window.WorldBookSelection.activeEntries(
+      { linkedWorldBookEntryExclusions: wbSelection.linkedWorldBookEntryExclusions,
+        linkedWorldBookEntryInclusions: wbSelection.linkedWorldBookEntryInclusions }, worldBook)) {
+      totalLength += entry.content.length + 1;
+    }
   }
 
-  fullContextString += getMemoryContextForPrompt(chat);
+  add(getMemoryContextForPrompt(chat));
 
   const linkedMemoryToggle = document.getElementById('link-memory-toggle').checked;
   if (linkedMemoryToggle) {
@@ -1026,43 +1088,43 @@ async function calculateCurrentContextTokens() {
     for (const linkedId of linkedChatIds) {
       const linkedChat = state.chats[linkedId];
       if (linkedChat && (!window.GroupMemory || window.GroupMemory.canMount(chat, linkedChat)) && linkedChat.history.length > 0) {
-        fullContextString += linkedChat.history.slice(-linkedMemoryCount).map(msg => String(msg.content)).join('\n');
+        for (const msg of linkedChat.history.slice(-linkedMemoryCount)) {
+          totalLength += String(msg.content).length + 1;
+        }
       }
     }
   }
 
   if (chat.isGroup) {
-    chat.members.forEach(member => {
-      fullContextString += member.persona;
-    });
+    chat.members.forEach(member => add(member.persona));
   } else {
-    fullContextString += aiPersona;
+    add(aiPersona);
   }
-  fullContextString += myPersona;
-
-  fullContextString += getStickerContextForPrompt(chat);
-  if (chat.isGroup) {
-    fullContextString += getGroupStickerContextForPrompt(chat);
-  }
+  add(myPersona);
+  add(getStickerContextForPrompt(chat));
+  if (chat.isGroup) add(getGroupStickerContextForPrompt(chat));
 
   if (!chat.isGroup && isOfflineMode) {
     const offlinePresetId = document.getElementById('offline-preset-select').value;
     if (offlinePresetId) {
       const preset = state.presets.find(p => p.id === offlinePresetId);
       if (preset) {
-        fullContextString += preset.content.filter(e => e.enabled !== false).map(e => e.content).join('\n');
+        for (const entry of preset.content) {
+          if (entry.enabled !== false) totalLength += String(entry.content || '').length + 1;
+        }
       }
     }
   }
 
   const historySlice = chat.history.filter(msg => !msg.isExcluded && msg.type !== 'thought_chain_block').slice(-maxMemory);
-  fullContextString += historySlice.map(msg => {
-    if (typeof msg.content === 'string') return msg.content;
-    if (Array.isArray(msg.content)) return msg.content.map(p => p.text).join(' ');
-    return '';
-  }).join('\n');
+  for (const msg of historySlice) {
+    if (typeof msg.content === 'string') totalLength += msg.content.length + 1;
+    else if (Array.isArray(msg.content)) {
+      for (const part of msg.content) totalLength += String(part.text || '').length + 1;
+    }
+  }
 
-  return estimateTokens(fullContextString);
+  return Math.ceil(totalLength / 1.5);
 }
 
 function debounce(func, delay) {

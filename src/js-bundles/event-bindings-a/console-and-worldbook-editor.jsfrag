@@ -336,9 +336,23 @@
     // 世界书集合展开、条目逐个勾选（像参考截图那样）
     function syncWorldBookGroup(group) {
       const bookBox = group.querySelector('.wb-book-checkbox');
+      if (!bookBox) return;
+      // 条目还没建 DOM（未展开的书）用预先算好的计数，别逼它建。
+      if (group._wbLazy && !group._wbLazy.built) {
+        const lazy = group._wbLazy;
+        const checkedCount = lazy.pendingChecked === true ? lazy.entries.length
+          : lazy.pendingChecked === false ? 0 : lazy.checkedCount;
+        bookBox.checked = checkedCount > 0;
+        bookBox.indeterminate = checkedCount > 0 && checkedCount < lazy.entries.length;
+        const countEl = group.querySelector('.wb-book-count');
+        if (countEl && lazy.entries.length > 0) {
+          countEl.textContent = `（已选${checkedCount}/共${lazy.entries.length}条${lazy.disabledCount ? `·原书默认关${lazy.disabledCount}` : ''}）`;
+        }
+        return;
+      }
       const entryBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox'));
-      const allBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox'));
-      if (!bookBox || allBoxes.length === 0) return;
+      const allBoxes = entryBoxes;
+      if (allBoxes.length === 0) return;
       const checkedCount = entryBoxes.filter(cb => cb.checked).length;
       bookBox.checked = checkedCount > 0;
       bookBox.indeterminate = checkedCount > 0 && checkedCount < entryBoxes.length;
@@ -395,36 +409,65 @@
 
         const entryList = document.createElement('div');
         entryList.className = 'wb-entry-list';
+        // 条目 DOM 懒建：以前打开设置就把所有书所有条目全建出来
+        // （几十本书就是几千个节点常驻），开设置和之后操作都卡。
+        // 只有关联/全局的书默认展开才立刻建，其余展开时再建；
+        // 未建时靠 _wbLazy 记勾选状态，collectFromDom 照常收集。
+        const needsIds = excluded.size > 0 || included.size > 0;
+        let checkedCount = 0;
+        let disabledCount = 0;
         entries.forEach((entry, index) => {
-          const entryId = selection ? selection.entryId(entry, index) : `entry_${index}`;
-          const disabledInBook = entry.enabled === false;
-          const entryLabel = document.createElement('label');
-          entryLabel.style.cssText = 'display:flex;align-items:flex-start;gap:6px;cursor:pointer;padding:7px 8px 7px 30px;background:var(--hover-bg,rgba(0,122,255,0.06));border-radius:8px;margin:3px 4px;';
-          const entryBox = document.createElement('input');
-          entryBox.type = 'checkbox';
-          entryBox.className = 'wb-entry-checkbox';
-          entryBox.dataset.bookId = String(book.id);
-          entryBox.dataset.entryId = entryId;
-          entryBox.dataset.enabledInBook = String(!disabledInBook);
-          entryBox.checked = isLinked && (included.has(entryId)
-            || (!disabledInBook && !excluded.has(entryId)));
-          const textWrap = document.createElement('span');
-          textWrap.style.cssText = 'min-width:0;';
-          const titleEl = document.createElement('span');
-          titleEl.style.cssText = 'display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-          titleEl.textContent = (selection ? selection.entryTitle(entry, index) : `条目 ${index + 1}`)
-            + (disabledInBook ? '（原书默认关，可勾选打开）' : '');
-          textWrap.appendChild(titleEl);
-          const preview = String(entry.content || '').replace(/\s+/g, ' ').trim();
-          if (preview && preview !== titleEl.textContent) {
-            const previewEl = document.createElement('span');
-            previewEl.style.cssText = 'display:block;color:var(--text-secondary,#8a8a8a);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-            previewEl.textContent = preview.slice(0, 60);
-            textWrap.appendChild(previewEl);
+          if (entry.enabled === false) disabledCount++;
+          if (!isLinked) return;
+          if (!needsIds) {
+            if (entry.enabled !== false) checkedCount++;
+            return;
           }
-          entryLabel.append(entryBox, textWrap);
-          entryList.appendChild(entryLabel);
+          const entryId = selection ? selection.entryId(entry, index) : `entry_${index}`;
+          if (included.has(entryId)
+            || (entry.enabled !== false && !excluded.has(entryId))) checkedCount++;
         });
+        const lazy = {
+          entries, excluded, included, isLinked, checkedCount, disabledCount,
+          built: false, pendingChecked: null
+        };
+        group._wbLazy = lazy;
+        const buildEntries = () => {
+          if (lazy.built) return;
+          lazy.built = true;
+          entries.forEach((entry, index) => {
+            const entryId = selection ? selection.entryId(entry, index) : `entry_${index}`;
+            const disabledInBook = entry.enabled === false;
+            const entryLabel = document.createElement('label');
+            entryLabel.style.cssText = 'display:flex;align-items:flex-start;gap:6px;cursor:pointer;padding:7px 8px 7px 30px;background:var(--hover-bg,rgba(0,122,255,0.06));border-radius:8px;margin:3px 4px;';
+            const entryBox = document.createElement('input');
+            entryBox.type = 'checkbox';
+            entryBox.className = 'wb-entry-checkbox';
+            entryBox.dataset.bookId = String(book.id);
+            entryBox.dataset.entryId = entryId;
+            entryBox.dataset.enabledInBook = String(!disabledInBook);
+            entryBox.checked = lazy.pendingChecked !== null ? lazy.pendingChecked
+              : isLinked && (included.has(entryId)
+                || (!disabledInBook && !excluded.has(entryId)));
+            const textWrap = document.createElement('span');
+            textWrap.style.cssText = 'min-width:0;';
+            const titleEl = document.createElement('span');
+            titleEl.style.cssText = 'display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            titleEl.textContent = (selection ? selection.entryTitle(entry, index) : `条目 ${index + 1}`)
+              + (disabledInBook ? '（原书默认关，可勾选打开）' : '');
+            textWrap.appendChild(titleEl);
+            const preview = String(entry.content || '').slice(0, 200).replace(/\s+/g, ' ').trim();
+            if (preview && preview !== titleEl.textContent) {
+              const previewEl = document.createElement('span');
+              previewEl.style.cssText = 'display:block;color:var(--text-secondary,#8a8a8a);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+              previewEl.textContent = preview.slice(0, 60);
+              textWrap.appendChild(previewEl);
+            }
+            entryLabel.append(entryBox, textWrap);
+            entryList.appendChild(entryLabel);
+          });
+        };
+        group._wbBuildEntries = buildEntries;
 
         if (entries.length > 0) {
           const expandBtn = document.createElement('button');
@@ -432,6 +475,7 @@
           expandBtn.className = 'wb-book-expand';
           expandBtn.style.cssText = 'background:none;border:none;cursor:pointer;padding:6px 10px;color:var(--accent-color,#007aff);font-size:14px;flex-shrink:0;';
           const setExpanded = (expanded) => {
+            if (expanded) buildEntries();
             entryList.style.display = expanded ? 'block' : 'none';
             expandBtn.textContent = expanded ? '▼' : '▶';
             expandBtn.setAttribute('aria-expanded', String(expanded));
@@ -515,6 +559,9 @@
     document.getElementById('world-book-checkboxes-container').addEventListener('change', (e) => {
       const group = e.target.closest ? e.target.closest('.wb-book-group') : null;
       if (group && e.target.classList.contains('wb-book-checkbox')) {
+        if (group._wbLazy && !group._wbLazy.built) {
+          group._wbLazy.pendingChecked = e.target.checked;
+        }
         group.querySelectorAll('.wb-entry-checkbox').forEach(cb => { cb.checked = e.target.checked; });
         e.target.indeterminate = false;
         const entryBoxes = group.querySelectorAll('.wb-entry-checkbox');
@@ -530,6 +577,7 @@
           const expandBtn = group.querySelector('.wb-book-expand');
           if (entryList && entryList.style.display === 'none' && expandBtn) expandBtn.click();
         }
+        syncWorldBookGroup(group);
       } else if (group && e.target.classList.contains('wb-entry-checkbox')) {
         syncWorldBookGroup(group);
       }

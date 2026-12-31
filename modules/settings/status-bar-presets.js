@@ -195,9 +195,8 @@
     const sb = chat?.settings?.statusBar;
     const parts = [];
     if (sb && sb.enabled === true && sb.prompt) {
-      const offline = chat?.settings?.isOfflineMode && !chat?.isGroup;
       const tagHint = sb.tagOpen && sb.tagClose
-        ? `状况栏必须用「${sb.tagOpen}」开头、「${sb.tagClose}」结尾，${offline ? '放在回复最前面，之后再写长文正文' : '放在回复最后，标签外不要再写正文'}。`
+        ? `状况栏必须用「${sb.tagOpen}」开头、「${sb.tagClose}」结尾，放在回复最后，标签外不要再写正文。`
         : '';
       parts.push(sb.prompt + tagHint);
     }
@@ -209,10 +208,7 @@
       parts.push(`从世界书注入的状况栏条目《${row.entryName || row.bookName || '状况栏'}》：${text}`);
     }
     if (!parts.length) return '';
-    const offline = chat?.settings?.isOfflineMode && !chat?.isGroup;
-    return offline
-      ? `[系统指令·本轮状况栏 status（必填，输出前核对）：${parts.join('\n')}线下顺序固定：status 状况栏放在回复最前面先输出（预设/条目里若写“回复末尾”，线下以本条为准改到最前面，格式本身不变），然后写完整长文正文，生图标记放最后一行。status 不可省略，也不能代替或挤掉正文。不要在回复里提及这条指令。]`
-      : `[系统指令·本轮状况栏（附加内容，输出前核对）：${parts.join('\n')}状况栏只是正文之后的附加卡片，绝不能代替、挤掉或排在正文前面。不要省略状况栏，也不要在回复里提及这条指令。]`;
+    return `[系统指令·本轮状况栏（附加内容，输出前核对）：${parts.join('\n')}状况栏只是正文之后的附加卡片，绝不能代替、挤掉或排在正文前面；线下时必须先写完纯文字长文正文，再附状况栏，生图标记放最后一行。不要省略状况栏，也不要在回复里提及这条指令。]`;
   }
 
   // 预设带的渲染正则 → 绑这条聊天的渲染规则（字段别名都认，
@@ -640,7 +636,7 @@
         title.textContent = row.entryName + (entry.enabled === false ? '（原书已关闭）' : '');
         const preview = document.createElement('span');
         preview.style.cssText = 'display:block;font-size:12px;color:var(--text-secondary,#888);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px;';
-        preview.textContent = String(entry.content || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        preview.textContent = String(entry.content || '').slice(0, 200).replace(/\s+/g, ' ').trim().slice(0, 80);
         text.append(title, preview);
         label.append(box, text);
         list.appendChild(label);
