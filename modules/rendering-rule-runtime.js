@@ -628,7 +628,7 @@
         + shim + base + '</head><body>' + text + resize + '</body></html>';
     }
     const srcdoc = doc.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-    return `<iframe data-rr-card-frame="${id}" sandbox="allow-scripts" loading="lazy" title="角色卡模板" style="display:block;width:100%;max-width:100%;height:240px;border:0;background:transparent" srcdoc="${srcdoc}"></iframe>`;
+    return `<iframe data-rr-card-frame="${id}" sandbox="allow-scripts" loading="eager" title="角色卡模板" style="display:block;width:100%;max-width:100%;height:240px;border:0;background:transparent;pointer-events:auto;touch-action:manipulation;position:relative;z-index:1" srcdoc="${srcdoc}"></iframe>`;
   }
   function extractExecutableSegments(content) {
     const text = String(content || '');
