@@ -523,6 +523,7 @@
         document.getElementById('world-book-checkboxes-container'));
       chat.settings.linkedWorldBookIds = worldBookSelection.linkedWorldBookIds;
       chat.settings.linkedWorldBookEntryExclusions = worldBookSelection.linkedWorldBookEntryExclusions;
+      chat.settings.linkedWorldBookEntryInclusions = worldBookSelection.linkedWorldBookEntryInclusions || {};
 
       const linkMemoryToggleChecked = document.getElementById('link-memory-toggle').checked;
       if (linkMemoryToggleChecked) {

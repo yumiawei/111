@@ -622,12 +622,20 @@
           entries.append(element('summary', '选择条目'));
           for (const entry of N.entries(book)) {
             const enabled = entry.enabled !== false;
-            const line = check(`${entry.comment || entry.content.slice(0, 42)}${enabled ? '' : '（原书已关闭）'}`, enabled && !row.excludedEntries[id]?.includes(entry.id), checked => {
-              const values = (row.excludedEntries[id] || []).filter(value => value !== entry.id);
-              if (!checked) values.push(entry.id);
-              row.excludedEntries[id] = values;
+            const initiallyChecked = row.includedEntries?.[id]?.includes(entry.id)
+              || (enabled && !row.excludedEntries[id]?.includes(entry.id));
+            const line = check(`${entry.comment || entry.content.slice(0, 42)}${enabled ? '' : '（原书默认关，可勾选打开）'}`, initiallyChecked, checked => {
+              if (enabled) {
+                const values = (row.excludedEntries[id] || []).filter(value => value !== entry.id);
+                if (!checked) values.push(entry.id);
+                row.excludedEntries[id] = values;
+              } else {
+                row.includedEntries ||= {};
+                const values = (row.includedEntries[id] || []).filter(value => value !== entry.id);
+                if (checked) values.push(entry.id);
+                row.includedEntries[id] = values;
+              }
             });
-            line.firstElementChild.disabled = !enabled;
             entries.append(line);
           }
           item.append(entries);
@@ -689,14 +697,16 @@
     const information = element('div', '', 'cn-stack');
     const worldBookSelection = () => window.WorldBookSelection
       ? window.WorldBookSelection.collectFromDom(document.getElementById('world-book-checkboxes-container'))
-      : { linkedWorldBookIds: [], linkedWorldBookEntryExclusions: {} };
+      : { linkedWorldBookIds: [], linkedWorldBookEntryExclusions: {}, linkedWorldBookEntryInclusions: {} };
     const inputsExist = !!document.querySelector('#world-book-checkboxes-container .wb-book-group');
     let renderNumber = 0;
     async function render() {
       const number = ++renderNumber;
       const selection = worldBookSelection();
       const config = { memberId: chat.isGroup ? options.value : undefined,
-        ...(inputsExist ? { ownBooks: selection.linkedWorldBookIds, ownExclusions: selection.linkedWorldBookEntryExclusions } : {}) };
+        ...(inputsExist ? { ownBooks: selection.linkedWorldBookIds,
+          ownExclusions: selection.linkedWorldBookEntryExclusions,
+          ownInclusions: selection.linkedWorldBookEntryInclusions } : {}) };
       const result = N.plan(chat, config);
       const texts = await N.renderBooks([...result.effectiveBooks.values()]);
       if (number !== renderNumber) return;

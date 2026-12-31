@@ -443,11 +443,12 @@
         oldId => worldBookIdMap.get(String(oldId)) || oldId
       );
     }
-    if (chatData.settings.linkedWorldBookEntryExclusions
-        && typeof chatData.settings.linkedWorldBookEntryExclusions === 'object') {
-      chatData.settings.linkedWorldBookEntryExclusions = Object.fromEntries(
-        Object.entries(chatData.settings.linkedWorldBookEntryExclusions)
-          .map(([oldId, entryIds]) => [String(worldBookIdMap.get(String(oldId)) || oldId), entryIds]));
+    for (const field of ['linkedWorldBookEntryExclusions', 'linkedWorldBookEntryInclusions']) {
+      if (chatData.settings[field] && typeof chatData.settings[field] === 'object') {
+        chatData.settings[field] = Object.fromEntries(
+          Object.entries(chatData.settings[field])
+            .map(([oldId, entryIds]) => [String(worldBookIdMap.get(String(oldId)) || oldId), entryIds]));
+      }
     }
 
     // 如果PNG导入带了头像，用PNG的头像覆盖（因为PNG本身就是头像图片）

@@ -51,20 +51,30 @@ test('条目 ID 与人脉系统一致，编辑保存后不失效', () => {
   assert.equal(sel.entryId(book.content[0], 0), sel.entryId({ ...book.content[0] }, 0));
 });
 
+test('原书默认关的条目可在这条聊天打开，其它聊天不受影响', () => {
+  const sel = loadSelection();
+  const id = sel.entryId(book.content[2], 2);
+  const settings = { linkedWorldBookEntryInclusions: { book1: [id] } };
+  assert.deepEqual([...sel.activeEntries(settings, book).map(e => e.content)],
+    ['甲', '乙', '丙', '没有备注的条目内容']);
+  assert.deepEqual([...sel.activeEntries({}, book).map(e => e.content)],
+    ['甲', '乙', '没有备注的条目内容']);
+});
+
 test('collectFromDom 收集关联书与关掉的条目，全关的全局书也记排除', () => {
   const sel = loadSelection();
   const entry = (checked, entryId, disabled = false) => ({
-    checked, disabled, dataset: { entryId },
+    checked, disabled: false, dataset: { entryId, enabledInBook: String(!disabled) },
     classList: { contains: c => c === 'wb-entry-checkbox' }
   });
   const group = (bookId, isGlobal, entries, bookChecked) => ({
     _bookId: bookId, _isGlobal: isGlobal, dataset: { bookId: String(bookId) },
     querySelector: () => ({ checked: bookChecked }),
-    querySelectorAll: sel2 => entries.filter(e => sel2.includes(':disabled') ? !e.disabled : true)
+    querySelectorAll: () => entries
   });
   const container = {
     querySelectorAll: () => [
-      group('b1', false, [entry(true, 'e1'), entry(false, 'e2'), entry(false, 'e3', true)], true),
+      group('b1', false, [entry(true, 'e1'), entry(false, 'e2'), entry(true, 'e3', true)], true),
       group('b2', false, [entry(false, 'e4')], false),
       group('b3', true, [entry(false, 'e5'), entry(false, 'e6')], false)
     ]
@@ -72,6 +82,7 @@ test('collectFromDom 收集关联书与关掉的条目，全关的全局书也�
   const result = sel.collectFromDom(container);
   assert.deepEqual([...result.linkedWorldBookIds], ['b1', 'b3']);
   assert.deepEqual(JSON.parse(JSON.stringify(result.linkedWorldBookEntryExclusions)), { b1: ['e2'], b3: ['e5', 'e6'] });
+  assert.deepEqual(JSON.parse(JSON.stringify(result.linkedWorldBookEntryInclusions)), { b1: ['e3'] });
 });
 
 test('渲染出展开的集合与逐条勾选，关一条后收集结果正确', () => {
@@ -92,7 +103,7 @@ test('渲染出展开的集合与逐条勾选，关一条后收集结果正确',
     addEventListener() {}
     querySelectorAll(selector) {
       const classes = selector.split(',').map(s => s.trim().replace(/^\./, '').replace(':not(:disabled)', ''));
-      const wantEnabled = selector.includes(':not(:disabled)');
+      const wantEnabled = false;
       const found = [];
       const walk = el => el.children.forEach(kid => {
         if (classes.some(c => kid.className.split(' ').includes(c)) && (!wantEnabled || !kid.disabled)) found.push(kid);
@@ -123,18 +134,22 @@ test('渲染出展开的集合与逐条勾选，关一条后收集结果正确',
   const entryBoxes = groups[0].querySelectorAll('.wb-entry-checkbox');
   assert.equal(entryBoxes.length, 4);
   assert.deepEqual(entryBoxes.map(cb => cb.checked), [true, false, false, true]);
-  assert.equal(entryBoxes[2].disabled, true, '原书关闭的条目不可勾');
+  assert.equal(entryBoxes[2].disabled, false, '原书默认关的条目也可勾选打开');
+  assert.equal(entryBoxes[2].dataset.enabledInBook, 'false');
+  entryBoxes[2].checked = true;
   const bookBox = groups[0].querySelector('.wb-book-checkbox');
   assert.equal(bookBox.checked, true);
   assert.equal(bookBox.indeterminate, true, '部分条目关掉时书名处半选');
   assert.match(groups[0].textContent, /顾言_世界书/);
   // 总数含原书关闭条目：4 条里 1 条关闭，不能只显示启用条数
-  assert.match(groups[0].textContent, /已选2\/共4条·原书关闭1/);
+  assert.match(groups[0].textContent, /已选2\/共4条·原书默认关1/);
   assert.match(groups[0].textContent, /爱是伸出又缩回的手/);
   const collected = sel.collectFromDom(container);
   assert.deepEqual([...collected.linkedWorldBookIds], ['book1']);
   assert.deepEqual(JSON.parse(JSON.stringify(collected.linkedWorldBookEntryExclusions)),
     { book1: [sel.entryId(book.content[1], 1)] });
+  assert.deepEqual(JSON.parse(JSON.stringify(collected.linkedWorldBookEntryInclusions)),
+    { book1: [sel.entryId(book.content[2], 2)] });
 });
 
 test('人物设置里是集合展开逐条勾选，保存写排除表', () => {
@@ -145,6 +160,8 @@ test('人物设置里是集合展开逐条勾选，保存写排除表', () => {
   assert.match(consoleFrag, /syncWorldBookGroup/);
   const chatFrag = read('src/js-bundles/event-bindings-a/chat-settings-and-members.jsfrag');
   assert.match(chatFrag, /linkedWorldBookEntryExclusions = worldBookSelection\.linkedWorldBookEntryExclusions/);
+  assert.match(chatFrag, /linkedWorldBookEntryInclusions = worldBookSelection\.linkedWorldBookEntryInclusions/);
+  assert.doesNotMatch(consoleFrag, /entryBox\.disabled = disabledInBook/);
   // 主回复按排除表过滤
   const trigger = read('src/js-bundles/trigger-response/request-setup.jsfrag');
   assert.match(trigger, /WorldBookSelection\.activeEntries\(chat\.settings, worldBook\)/);

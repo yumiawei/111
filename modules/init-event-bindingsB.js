@@ -300,6 +300,7 @@ window.initEventBindingsB = function(state, db) {
       const allBooks = db.worldBooks ? await db.worldBooks.toArray() : (state.worldBooks || []);
       let linkedWorldBookIds = [...(chat.settings.linkedWorldBookIds || [])];
       let linkedWorldBookEntryExclusions = clone(chat.settings.linkedWorldBookEntryExclusions || {});
+      let linkedWorldBookEntryInclusions = clone(chat.settings.linkedWorldBookEntryInclusions || {});
       const settingsOpen = document.getElementById('chat-settings-screen')?.classList.contains('active')
         || document.getElementById('chat-settings-modal')?.classList.contains('visible');
       const bookGroups = document.querySelectorAll('#world-book-checkboxes-container .wb-book-group');
@@ -308,6 +309,7 @@ window.initEventBindingsB = function(state, db) {
           document.getElementById('world-book-checkboxes-container'));
         linkedWorldBookIds = selection.linkedWorldBookIds;
         linkedWorldBookEntryExclusions = selection.linkedWorldBookEntryExclusions;
+        linkedWorldBookEntryInclusions = selection.linkedWorldBookEntryInclusions || {};
       }
       const worldBooks = linkedWorldBookIds
         .map(id => allBooks.find(book => String(book.id) === String(id)))
@@ -326,7 +328,8 @@ window.initEventBindingsB = function(state, db) {
           || (db.presets ? await db.presets.get(offlineSettings.offlinePresetId) : null)
           || null);
       }
-      return { linkedWorldBookIds, linkedWorldBookEntryExclusions, worldBooks, renderingRules, offlinePreset };
+      return { linkedWorldBookIds, linkedWorldBookEntryExclusions, linkedWorldBookEntryInclusions,
+        worldBooks, renderingRules, offlinePreset };
     }
 
     // 读档换回整包。世界书/预设同 ID 内容没变就直接用原物；
@@ -420,16 +423,22 @@ window.initEventBindingsB = function(state, db) {
         window.invalidateRenderingRuleCache?.();
       }
 
-      const linkedWorldBookEntryExclusions = {};
-      for (const [bookId, entryIds] of Object.entries(bundle.linkedWorldBookEntryExclusions || {})) {
-        const resolvedId = resolvedIdBySnapshotId.get(String(bookId)) ?? bookId;
-        if (resolvedBookIds.some(id => String(id) === String(resolvedId)) && Array.isArray(entryIds) && entryIds.length) {
-          linkedWorldBookEntryExclusions[String(resolvedId)] = [...entryIds];
+      const remapEntryMap = source => {
+        const result = {};
+        for (const [bookId, entryIds] of Object.entries(source || {})) {
+          const resolvedId = resolvedIdBySnapshotId.get(String(bookId)) ?? bookId;
+          if (resolvedBookIds.some(id => String(id) === String(resolvedId)) && Array.isArray(entryIds) && entryIds.length) {
+            result[String(resolvedId)] = [...entryIds];
+          }
         }
-      }
+        return result;
+      };
+      const linkedWorldBookEntryExclusions = remapEntryMap(bundle.linkedWorldBookEntryExclusions);
+      const linkedWorldBookEntryInclusions = remapEntryMap(bundle.linkedWorldBookEntryInclusions);
       return {
         linkedWorldBookIds: resolvedBookIds,
         linkedWorldBookEntryExclusions,
+        linkedWorldBookEntryInclusions,
         offlinePresetId: resolvedPresetId,
         resolvedIdBySnapshotId: Object.fromEntries(resolvedIdBySnapshotId)
       };
@@ -553,6 +562,7 @@ window.initEventBindingsB = function(state, db) {
               // 预设
               linkedWorldBookIds: [...lineBundle.linkedWorldBookIds],
               linkedWorldBookEntryExclusions: JSON.parse(JSON.stringify(lineBundle.linkedWorldBookEntryExclusions || {})),
+              linkedWorldBookEntryInclusions: JSON.parse(JSON.stringify(lineBundle.linkedWorldBookEntryInclusions || {})),
               offlinePresetId: offlineSettings.offlinePresetId,
               statusBar: statusBarBundle?.statusBar
                 ? JSON.parse(JSON.stringify(statusBarBundle.statusBar)) : null,
@@ -982,6 +992,9 @@ window.initEventBindingsB = function(state, db) {
         chat.settings.linkedWorldBookEntryExclusions = lineRestore
           ? JSON.parse(JSON.stringify(lineRestore.linkedWorldBookEntryExclusions || {}))
           : JSON.parse(JSON.stringify(savedSettings.linkedWorldBookEntryExclusions || {}));
+        chat.settings.linkedWorldBookEntryInclusions = lineRestore
+          ? JSON.parse(JSON.stringify(lineRestore.linkedWorldBookEntryInclusions || {}))
+          : JSON.parse(JSON.stringify(savedSettings.linkedWorldBookEntryInclusions || {}));
         // 状况栏整包换回：快照+预设本体按这条线存的来，绑的世界书
         // 按整包恢复的 ID 重映射对上。旧存档没存状况栏时不动当前选择。
         if (Object.prototype.hasOwnProperty.call(archive.data, 'statusBarBundle')

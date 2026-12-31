@@ -59,7 +59,9 @@ function qqUndefinedFilter(content) {
 // ========== 世界书逐条选择（每个聊天单独记排除项，旧数据默认全选） ==========
 // chat.settings.linkedWorldBookIds 仍是关联的书；
 // chat.settings.linkedWorldBookEntryExclusions = { [bookId]: [entryId, ...] }
-// 只记“这条聊天里关掉的条目”，没有这个字段的旧聊天 = 全部条目照旧生效。
+// chat.settings.linkedWorldBookEntryInclusions = { [bookId]: [entryId, ...] }
+// 分别记“这条聊天里关掉的条目”和“原书默认关、但这条聊天里打开的条目”；
+// 没有这两个字段的旧聊天 = 全部条目照旧生效。
 (function () {
   function entryId(entry, index) {
     if (entry && entry.relationshipEntryId) return String(entry.relationshipEntryId);
@@ -75,16 +77,25 @@ function qqUndefinedFilter(content) {
     }
     return Array.isArray(book.content) ? book.content.filter(e => e && typeof e.content === 'string') : [];
   }
-  function excludedIds(settings, bookId) {
-    const map = settings && settings.linkedWorldBookEntryExclusions;
+  function idsFrom(settings, field, bookId) {
+    const map = settings && settings[field];
     const list = map && typeof map === 'object' ? map[String(bookId)] : null;
     return new Set(Array.isArray(list) ? list.map(String) : []);
   }
-  // 这条聊天里真正生效的条目：原书启用 且 没被这条聊天关掉
+  function excludedIds(settings, bookId) {
+    return idsFrom(settings, 'linkedWorldBookEntryExclusions', bookId);
+  }
+  function includedIds(settings, bookId) {
+    return idsFrom(settings, 'linkedWorldBookEntryInclusions', bookId);
+  }
+  // 这条聊天里真正生效的条目：原书启用且没被关掉，或原书默认关但被这条聊天打开
   function activeEntries(settings, book) {
     const excluded = excludedIds(settings, book && book.id);
-    return entriesOf(book).filter((entry, index) =>
-      entry.enabled !== false && !excluded.has(entryId(entry, index)));
+    const included = includedIds(settings, book && book.id);
+    return entriesOf(book).filter((entry, index) => {
+      const id = entryId(entry, index);
+      return included.has(id) || (entry.enabled !== false && !excluded.has(id));
+    });
   }
   function entryTitle(entry, index) {
     const title = String((entry && (entry.comment || entry.name || entry.title)) || '').trim();
@@ -92,26 +103,32 @@ function qqUndefinedFilter(content) {
     const text = String((entry && entry.content) || '').replace(/\s+/g, ' ').trim();
     return text ? text.slice(0, 42) : `条目 ${index + 1}`;
   }
-  // 从设置页勾选 DOM 收集 { linkedWorldBookIds, linkedWorldBookEntryExclusions }
+  // 从设置页勾选 DOM 收集关联书、关掉的条目与打开的原书默认关条目
   function collectFromDom(container) {
     const linkedWorldBookIds = [];
     const linkedWorldBookEntryExclusions = {};
-    if (!container) return { linkedWorldBookIds, linkedWorldBookEntryExclusions };
+    const linkedWorldBookEntryInclusions = {};
+    if (!container) return { linkedWorldBookIds, linkedWorldBookEntryExclusions, linkedWorldBookEntryInclusions };
     container.querySelectorAll('.wb-book-group').forEach(group => {
       const bookId = group._bookId !== undefined ? group._bookId : group.dataset.bookId;
-      const entryBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox:not(:disabled)'));
+      const entryBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox'));
       const checkedCount = entryBoxes.filter(cb => cb.checked).length;
       const bookBox = group.querySelector('.wb-book-checkbox');
       const linked = entryBoxes.length > 0 ? checkedCount > 0 : !!(bookBox && bookBox.checked);
       if (linked || group._isGlobal) {
         linkedWorldBookIds.push(bookId);
-        const excluded = entryBoxes.filter(cb => !cb.checked).map(cb => cb.dataset.entryId);
+        const originallyDisabled = cb => cb.dataset.enabledInBook === 'false' || cb.disabled === true;
+        const excluded = entryBoxes.filter(cb => !cb.checked && !originallyDisabled(cb))
+          .map(cb => cb.dataset.entryId);
+        const included = entryBoxes.filter(cb => cb.checked && originallyDisabled(cb))
+          .map(cb => cb.dataset.entryId);
         if (excluded.length > 0) linkedWorldBookEntryExclusions[String(bookId)] = excluded;
+        if (included.length > 0) linkedWorldBookEntryInclusions[String(bookId)] = included;
       }
     });
-    return { linkedWorldBookIds, linkedWorldBookEntryExclusions };
+    return { linkedWorldBookIds, linkedWorldBookEntryExclusions, linkedWorldBookEntryInclusions };
   }
-  window.WorldBookSelection = { entryId, entriesOf, excludedIds, activeEntries, entryTitle, collectFromDom };
+  window.WorldBookSelection = { entryId, entriesOf, excludedIds, includedIds, activeEntries, entryTitle, collectFromDom };
 })();
 // ========== 世界书逐条选择结束 ==========
 
@@ -994,7 +1011,8 @@ async function calculateCurrentContextTokens() {
       const worldBook = state.worldBooks.find(wb => String(wb.id) === bookId);
       if (!worldBook) return '';
       return window.WorldBookSelection.activeEntries(
-        { linkedWorldBookEntryExclusions: wbSelection.linkedWorldBookEntryExclusions }, worldBook)
+        { linkedWorldBookEntryExclusions: wbSelection.linkedWorldBookEntryExclusions,
+          linkedWorldBookEntryInclusions: wbSelection.linkedWorldBookEntryInclusions }, worldBook)
         .map(e => e.content).join('\n');
     }).filter(Boolean).join('\n');
     fullContextString += linkedContents;

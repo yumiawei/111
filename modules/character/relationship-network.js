@@ -79,8 +79,10 @@
   }
 
   function normalize(row) {
-    const excludedEntries = Object.fromEntries(Object.entries(row.excludedEntries || {})
+    const entryMap = source => Object.fromEntries(Object.entries(source || {})
       .map(([id, values]) => [id, unique(values)]).filter(([, values]) => values.length));
+    const excludedEntries = entryMap(row.excludedEntries);
+    const includedEntries = entryMap(row.includedEntries);
     return {
       id: key(row.id) || newId(),
       targetId: key(row.targetId),
@@ -99,7 +101,8 @@
       selected: unique(row.selected),
       ignored: unique(row.ignored),
       extra: unique(row.extra),
-      excludedEntries
+      excludedEntries,
+      includedEntries
     };
   }
 
@@ -146,7 +149,8 @@
     return people().filter(person => key(person.id) !== key(owner.id) && person.groupId === owner.groupId && !explicit.has(key(person.id)));
   }
 
-  function plan(chat, { memberId, members, ownBooks, ownExclusions, baseEmitted = true, includeBaseDetails = true } = {}) {
+  function plan(chat, { memberId, members, ownBooks, ownExclusions, ownInclusions,
+      baseEmitted = true, includeBaseDetails = true } = {}) {
     const books = new Map(catalog().map(book => [key(book.id), book]));
     const base = new Map();
     for (const id of unique(ownBooks ?? chat.settings?.linkedWorldBookIds)) {
@@ -184,7 +188,9 @@
             continue;
           }
           const excluded = new Set(unique(row.excludedEntries?.[id]));
-          const allowed = entries(book).filter(entry => entry.enabled !== false && !excluded.has(entry.id));
+          const included = new Set(unique(row.includedEntries?.[id]));
+          const allowed = entries(book).filter(entry =>
+            included.has(entry.id) || (entry.enabled !== false && !excluded.has(entry.id)));
           if (!allowed.length) {
             skipped.push({ title: book.name, reason: '没有可发送的条目' });
             continue;
@@ -205,7 +211,9 @@
       for (const [id, labels] of base) {
         const book = books.get(id);
         const ownExcluded = new Set(unique((ownExclusions ?? chat.settings?.linkedWorldBookEntryExclusions)?.[id]));
-        const active = entries(book).filter(entry => entry.enabled !== false && !ownExcluded.has(entry.id));
+        const ownIncluded = new Set(unique((ownInclusions ?? chat.settings?.linkedWorldBookEntryInclusions)?.[id]));
+        const active = entries(book).filter(entry =>
+          ownIncluded.has(entry.id) || (entry.enabled !== false && !ownExcluded.has(entry.id)));
         if (active.length) effectiveBooks.set(id, { book, sources: labels, entries: active });
       }
     }
@@ -274,7 +282,8 @@
       const target = profile(record.targetId);
       const row = normalize({ ...record, truth: '', targetName: target ? label(target) : record.targetName });
       if (!eligible(target) || !selected.has(key(target.id))) {
-        return { ...row, targetId: '', personaSharing: normalizePersonaSharing(), selected: [], ignored: [], extra: [], excludedEntries: {} };
+        return { ...row, targetId: '', personaSharing: normalizePersonaSharing(), selected: [], ignored: [], extra: [],
+          excludedEntries: {}, includedEntries: {} };
       }
       if (row.personaSharing.mode === 'selected') {
         const exportedIds = new Map(personaParagraphs(target).map(({ id }, index) => [id, originalParagraphId(index)]));
@@ -288,8 +297,9 @@
         if (!book || books.has(id)) continue;
         if (!contentsByBook.has(id)) contentsByBook.set(id, { book, content: new Map() });
         const exclusions = new Set(row.excludedEntries[id] || []);
+        const inclusions = new Set(row.includedEntries[id] || []);
         for (const entry of entries(book)) {
-          if (entry.enabled === false || exclusions.has(entry.id)) continue;
+          if (!inclusions.has(entry.id) && (entry.enabled === false || exclusions.has(entry.id))) continue;
           const { id: entryKey, position, ...data } = entry;
           contentsByBook.get(id).content.set(entryKey, { ...data, relationshipEntryId: entryKey });
         }
@@ -314,6 +324,8 @@
     settings.characterNetwork = rows(settings).map(row => normalize({
       ...row, targetId: chatIds.get(key(row.targetId)) || '', selected: map(row.selected), ignored: map(row.ignored), extra: map(row.extra),
       excludedEntries: Object.fromEntries(Object.entries(row.excludedEntries || {}).filter(([id]) => bookIds.has(id))
+        .map(([id, entryIds]) => [bookIds.get(id), entryIds])),
+      includedEntries: Object.fromEntries(Object.entries(row.includedEntries || {}).filter(([id]) => bookIds.has(id))
         .map(([id, entryIds]) => [bookIds.get(id), entryIds]))
     }));
   }

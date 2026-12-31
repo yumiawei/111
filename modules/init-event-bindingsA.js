@@ -3556,7 +3556,7 @@ window.initEventBindingsA = async function(state, db) {
     // 世界书集合展开、条目逐个勾选（像参考截图那样）
     function syncWorldBookGroup(group) {
       const bookBox = group.querySelector('.wb-book-checkbox');
-      const entryBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox:not(:disabled)'));
+      const entryBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox'));
       const allBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox'));
       if (!bookBox || allBoxes.length === 0) return;
       const checkedCount = entryBoxes.filter(cb => cb.checked).length;
@@ -3565,8 +3565,8 @@ window.initEventBindingsA = async function(state, db) {
       const countEl = group.querySelector('.wb-book-count');
       // 总数含原书关闭的条目：崔谨卡 68 条里 41 条原书关闭，
       // 只算启用条目会显示 27/27，看着像只导入了三十来条。
-      const disabledCount = allBoxes.length - entryBoxes.length;
-      if (countEl) countEl.textContent = `（已选${checkedCount}/共${allBoxes.length}条${disabledCount ? `·原书关闭${disabledCount}` : ''}）`;
+      const disabledCount = allBoxes.filter(cb => cb.dataset.enabledInBook === 'false').length;
+      if (countEl) countEl.textContent = `（已选${checkedCount}/共${allBoxes.length}条${disabledCount ? `·原书默认关${disabledCount}` : ''}）`;
     }
 
     function renderWorldBookSelection(container, categories, books, chat) {
@@ -3578,6 +3578,8 @@ window.initEventBindingsA = async function(state, db) {
       const renderBook = (book) => {
         const entries = selection ? selection.entriesOf(book) : (Array.isArray(book.content) ? book.content : []);
         const excluded = selection ? selection.excludedIds(chat.settings, book.id) : new Set();
+        const included = selection && selection.includedIds
+          ? selection.includedIds(chat.settings, book.id) : new Set();
         const isLinked = linkedIds.has(String(book.id)) || book.isGlobal === true;
 
         const group = document.createElement('div');
@@ -3623,14 +3625,15 @@ window.initEventBindingsA = async function(state, db) {
           entryBox.className = 'wb-entry-checkbox';
           entryBox.dataset.bookId = String(book.id);
           entryBox.dataset.entryId = entryId;
-          entryBox.disabled = disabledInBook;
-          entryBox.checked = isLinked && !disabledInBook && !excluded.has(entryId);
+          entryBox.dataset.enabledInBook = String(!disabledInBook);
+          entryBox.checked = isLinked && (included.has(entryId)
+            || (!disabledInBook && !excluded.has(entryId)));
           const textWrap = document.createElement('span');
           textWrap.style.cssText = 'min-width:0;';
           const titleEl = document.createElement('span');
           titleEl.style.cssText = 'display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
           titleEl.textContent = (selection ? selection.entryTitle(entry, index) : `条目 ${index + 1}`)
-            + (disabledInBook ? '（原书已关闭）' : '');
+            + (disabledInBook ? '（原书默认关，可勾选打开）' : '');
           textWrap.appendChild(titleEl);
           const preview = String(entry.content || '').replace(/\s+/g, ' ').trim();
           if (preview && preview !== titleEl.textContent) {
@@ -3732,14 +3735,15 @@ window.initEventBindingsA = async function(state, db) {
     document.getElementById('world-book-checkboxes-container').addEventListener('change', (e) => {
       const group = e.target.closest ? e.target.closest('.wb-book-group') : null;
       if (group && e.target.classList.contains('wb-book-checkbox')) {
-        group.querySelectorAll('.wb-entry-checkbox:not(:disabled)').forEach(cb => { cb.checked = e.target.checked; });
+        group.querySelectorAll('.wb-entry-checkbox').forEach(cb => { cb.checked = e.target.checked; });
         e.target.indeterminate = false;
-        const entryBoxes = group.querySelectorAll('.wb-entry-checkbox:not(:disabled)');
+        const entryBoxes = group.querySelectorAll('.wb-entry-checkbox');
         const allBoxes = group.querySelectorAll('.wb-entry-checkbox');
         const countEl = group.querySelector('.wb-book-count');
         if (countEl && allBoxes.length > 0) {
-          const disabledCount = allBoxes.length - entryBoxes.length;
-          countEl.textContent = `（已选${e.target.checked ? entryBoxes.length : 0}/共${allBoxes.length}条${disabledCount ? `·原书关闭${disabledCount}` : ''}）`;
+          const disabledCount = Array.from(allBoxes)
+            .filter(cb => cb.dataset.enabledInBook === 'false').length;
+          countEl.textContent = `（已选${e.target.checked ? entryBoxes.length : 0}/共${allBoxes.length}条${disabledCount ? `·原书默认关${disabledCount}` : ''}）`;
         }
         if (e.target.checked) {
           const entryList = group.querySelector('.wb-entry-list');
@@ -4914,6 +4918,7 @@ window.initEventBindingsA = async function(state, db) {
         document.getElementById('world-book-checkboxes-container'));
       chat.settings.linkedWorldBookIds = worldBookSelection.linkedWorldBookIds;
       chat.settings.linkedWorldBookEntryExclusions = worldBookSelection.linkedWorldBookEntryExclusions;
+      chat.settings.linkedWorldBookEntryInclusions = worldBookSelection.linkedWorldBookEntryInclusions || {};
 
       const linkMemoryToggleChecked = document.getElementById('link-memory-toggle').checked;
       if (linkMemoryToggleChecked) {

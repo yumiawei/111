@@ -32,7 +32,8 @@ window.openTokenBreakdown = async function() {
       const wb = state.worldBooks.find(w => String(w.id) === bookId);
       if (!wb) return '';
       return window.WorldBookSelection.activeEntries(
-        { linkedWorldBookEntryExclusions: wbSelection.linkedWorldBookEntryExclusions }, wb)
+        { linkedWorldBookEntryExclusions: wbSelection.linkedWorldBookEntryExclusions,
+          linkedWorldBookEntryInclusions: wbSelection.linkedWorldBookEntryInclusions }, wb)
         .map(e => e.content).join('\n');
     }).filter(Boolean).join('\n');
   }
