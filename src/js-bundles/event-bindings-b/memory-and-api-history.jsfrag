@@ -1873,7 +1873,7 @@ window.initEventBindingsB = function(state, db) {
       if (chatSettingsModal) chatSettingsModal.classList.remove('visible');
     });
 
-    document.getElementById('clear-chat-images-btn')?.addEventListener('click', async () => {
+    document.getElementById('clear-current-chat-images-btn')?.addEventListener('click', async () => {
       if (!state.activeChatId) return;
       const chat = state.chats[state.activeChatId];
       if (!chat) return;

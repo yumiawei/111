@@ -62,11 +62,16 @@ test('只删图片不删文字：条数不变，文字原样，纯图留占位',
 
 test('入口与两次确认文案齐全', () => {
   const html = read('src/html/chat-settings-extra.html');
-  assert.ok(html.includes('id="clear-chat-images-btn"'));
+  assert.ok(html.includes('id="clear-current-chat-images-btn"'));
   assert.ok(html.includes('一键删除聊天图片'));
   const frag = read('src/js-bundles/event-bindings-b/memory-and-api-history.jsfrag');
-  assert.ok(frag.includes("getElementById('clear-chat-images-btn')"));
+  assert.ok(frag.includes("getElementById('clear-current-chat-images-btn')"));
   assert.ok(frag.includes('删除后不可恢复'));
   assert.ok(frag.includes('再确认一次'));
   assert.ok(frag.includes('只删图片，文字聊天记录全部保留'));
+  // 回归：不得与全局设置旧按钮「清空聊天的本地图片」重名 ID，否则 getElementById 绑错、入口点不动
+  const allHtml = fs.readdirSync(path.join(__dirname, '..', 'src/html')).filter(f => f.endsWith('.html'))
+    .map(f => read('src/html/' + f)).join('\n');
+  assert.equal((allHtml.match(/id="clear-current-chat-images-btn"/g) || []).length, 1);
+  assert.equal((allHtml.match(/id="clear-chat-images-btn"/g) || []).length, 1);
 });
