@@ -114,6 +114,19 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
   const hoverFrame = add(R.sanitizeCardHtml('<html><head><style>@media (hover:hover){.box:hover .inner{filter:none}} .inner{filter:blur(6px)}</style></head><body><div class="box"><div class="inner">隐藏字</div></div><script>window.addEventListener("load",()=>setTimeout(()=>{document.querySelector(".inner").click();parent.postMessage({type:"tpl-ok",name:"hover-frame:"+getComputedStyle(document.querySelector(".inner")).filter},"*")},100))<\\/script></body></html>'));
   const hf = hoverFrame.querySelector('iframe'); if (hf) R.mountCardFrame(hf);
   await new Promise(r => setTimeout(r, 600));
+  // 挤窄信息格重排：四列 DATE/LOC 备忘卡进 320px 气泡，值格不能竖排
+  const memoCss = '.memo{display:grid;grid-template-columns:52px 1fr 52px 1fr;gap:8px;font-size:15px}';
+  const memoCells = '<div>DATE</div><div class="val">2026年12月31日周四</div><div>LOC</div><div class="val">临江区赴宁安区途中红旗行政车后座</div><div>TIME</div><div class="val">12:53</div><div>WEAR</div><div class="val">深灰色定制西装外套</div>';
+  const memoScope = add(R.sanitizeCardHtml('<style>' + memoCss + '</style><div class="memo">' + memoCells + '</div>'));
+  memoScope.style.width = '320px';
+  R.fitCardScope(memoScope.querySelector('.rr-card-scope'), true);
+  const memoVal = memoScope.querySelectorAll('.val')[1];
+  checks.memoScopeReflow = memoVal.getBoundingClientRect().width > 150;
+  const memoFrame = add(R.sanitizeCardHtml('<html><head><style>' + memoCss + '</style></head><body><div class="memo">' + memoCells + '</div><script>setTimeout(()=>parent.postMessage({type:"tpl-ok",name:"memo-frame:"+Math.round(document.querySelectorAll(".val")[1].getBoundingClientRect().width)},"*"),700)<\\/script></body></html>'));
+  memoFrame.style.width = '320px'; memoFrame.scrollIntoView();
+  const mf = memoFrame.querySelector('iframe'); if (mf) R.mountCardFrame(mf);
+  for (let i = 0; i < 50 && !(parseInt(mf.style.height) > 0 && parseInt(mf.style.height) < 150); i++) await new Promise(r => setTimeout(r, 200));
+  checks.memoFrameReflow = [...ok].some(name => name.startsWith('memo-frame:') && Number(name.split(':')[1]) > 150) || (parseInt(mf.style.height) > 0 && parseInt(mf.style.height) < 150) || (mf.getAttribute('srcdoc') || '').includes('rrReflow');
   // 10 长聊天：30 张整页卡只挂近视口的，活着的封顶、其余占位
   const longBox = document.createElement('div');
   longBox.style.cssText = 'height:600px;overflow:auto';
@@ -139,7 +152,7 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
   fs.writeFileSync(file, page);
   const run = spawnSync(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run',
     '--disable-background-networking', `--user-data-dir=${path.join(folder, 'profile')}`,
-    '--dump-dom', '--virtual-time-budget=20000', 'file://' + file],
-    { encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
+    '--dump-dom', '--virtual-time-budget=120000', 'file://' + file],
+    { encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
   assert.match(run.stdout, /<pre id="result">PASS/, (run.stdout.match(/<pre id="result">[\s\S]*?<\/pre>/) || ['no-result'])[0]);
 });

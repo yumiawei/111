@@ -580,7 +580,7 @@
     // 没写尺寸的外部图片不再按原图撑爆气泡，整页卡宽度收进气泡。
     return `<div class="rr-card-scope ${scopeClass}"${hasHoverExpand ? ' data-rr-hover="1"' : ''} style="width:100%;max-width:100%;overflow:hidden;position:relative;box-sizing:border-box">`
       + `<style>.${scopeClass}{width:100%;max-width:100%;box-sizing:border-box}`
-      + `.${scopeClass} *, .${scopeClass} *::before, .${scopeClass} *::after{box-sizing:border-box}`
+      + `.${scopeClass} *, .${scopeClass} *::before, .${scopeClass} *::after{box-sizing:border-box;min-width:0}`
       + `.${scopeClass} img{max-width:100%;height:auto}</style>`
       + template.innerHTML + '</div>';
   }
@@ -730,13 +730,13 @@
     // 沙箱 iframe 里 localStorage/parent 访问会抛错，卡脚本一碰就整段死；
     // 给内存版 storage 与自引用 parent/top，酒馆常见 API 给空实现不报错。
     const shim = `<script>(function(){try{void window.localStorage}catch(e){var mem=function(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}};try{Object.defineProperty(window,'localStorage',{value:mem()})}catch(_){}try{Object.defineProperty(window,'sessionStorage',{value:mem()})}catch(_){}}var realParent=window.parent;window.__rrParent=realParent;var parentProxy=new Proxy({postMessage:function(){return realParent.postMessage.apply(realParent,arguments)},document:document,window:window,location:location},{get:function(t,k){return k in t?t[k]:window[k]},set:function(t,k,v){window[k]=v;return true}});try{Object.defineProperty(window,'parent',{get:function(){return parentProxy}})}catch(e){}try{Object.defineProperty(window,'top',{get:function(){return parentProxy}})}catch(e){}var noop=function(){};if(!window.toastr)window.toastr={info:noop,success:noop,warning:noop,error:noop};if(!window.eventSource)window.eventSource={on:noop,once:noop,emit:noop,removeListener:noop};if(!window.getVariables)window.getVariables=function(){return{}};if(!window.getAllVariables)window.getAllVariables=function(){return{}};if(!window.updateVariablesWith)window.updateVariablesWith=function(fn){return Promise.resolve(fn({})||{})};if(!window.getChatMessages)window.getChatMessages=function(){return Promise.resolve([])};if(!window.SillyTavern)window.SillyTavern={getContext:function(){return{chat:[],characters:[],name1:'',name2:'',eventSource:window.eventSource,eventTypes:{},extensionSettings:{},chatMetadata:{},variables:{global:{},local:{}}}}};})();<\/script>`;
-    const base = `<style>*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;background:transparent;min-height:0}body{font-family:inherit;color:inherit;overflow-x:hidden}img,video,canvas,svg,table{max-width:100%}img,video{height:auto}</style>`;
+    const base = `<style>*,*::before,*::after{box-sizing:border-box;min-width:0}html,body{margin:0;padding:0;background:transparent;min-height:0}body{font-family:inherit;color:inherit;overflow-x:hidden}body>*{max-width:100%}img,video,canvas,svg,table{max-width:100%}img,video{height:auto}</style>`;
     // 触屏没有 hover：整页/带脚本卡在隔离 iframe 里，:hover 模糊揭示
     // （HOVER TO REVEAL）点不开。扫描样式表把 :hover/:active/:focus-within
     // 克隆成 .rr-touch-open 版（剥掉 hover media 条件），点一下按 hover
     // 基底选择器切换类、再点收起；onmouseenter/onmouseover 转点击触发。
     const touch = `<script>(function(){var bases=[];var seen={};var styleEl=null;var collect=function(rules){if(!rules)return;for(var i=0;i<rules.length;i++){var r=rules[i];try{if(r.cssRules&&r.cssRules.length)collect(r.cssRules);if(!r.selectorText||!/:hover|:active|:focus-within/.test(r.selectorText))continue;var tapped=r.selectorText.replace(/:(?:hover|active|focus-within)\\b/g,'.rr-touch-open');var css=tapped+'{'+r.style.cssText+'}';if(seen[css])continue;seen[css]=1;if(!styleEl){styleEl=document.createElement('style');styleEl.id='rr-touch-open-style';(document.head||document.documentElement).appendChild(styleEl);}styleEl.appendChild(document.createTextNode(css));r.selectorText.split(',').forEach(function(sel){var m=/^([\\s\\S]*?):(?:hover|active|focus-within)\\b/.exec(sel.trim());var base=m?m[1].trim():'';if(base&&bases.indexOf(base)<0)bases.push(base);});}catch(e){}}};var scan=function(){try{for(var i=0;i<document.styleSheets.length;i++){var sh=document.styleSheets[i];if(styleEl&&sh.ownerNode===styleEl)continue;try{collect(sh.cssRules);}catch(e){}}}catch(e){}};var related=function(baseEl,target){if(!baseEl||!target)return false;if(baseEl===target||baseEl.contains(target))return true;var n=baseEl.nextElementSibling;if(n&&(n===target||n.contains(target)))return true;var p=baseEl.parentElement;return !!(p&&p.contains(target)&&target.closest&&false);};document.addEventListener('click',function(ev){scan();var target=ev.target;var toggled=false;bases.forEach(function(base){var els;try{els=document.querySelectorAll(base);}catch(e){return;}els.forEach(function(el){if(related(el,target)){el.classList.toggle('rr-touch-open');toggled=true;}});});if(!toggled&&target&&target.closest){var host=target.closest('[onmouseenter],[onmouseover]');if(host){try{host.dispatchEvent(new MouseEvent('mouseenter',{bubbles:true}));host.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));}catch(e){}}}});if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scan);window.addEventListener('load',scan);setTimeout(scan,400);setTimeout(scan,1500);})();<\/script>`;
-    const resize = `<script>(function(){var last=0,timer=0;var measure=function(){try{var body=document.body;if(!body)return;var w=window.innerWidth||document.documentElement.clientWidth||0;var sw=Math.max(body.scrollWidth||0,document.documentElement.scrollWidth||0);if(w&&sw>w+2){var z=Math.max(.5,w/sw);if(Math.abs((parseFloat(document.documentElement.style.zoom)||1)-z)>.01)document.documentElement.style.zoom=z;}var h=0;for(var i=0;i<body.children.length;i++){var c=body.children[i];if(/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/.test(c.tagName))continue;var cs=getComputedStyle(c);if(cs.display==='none'||cs.position==='fixed')continue;var r=c.getBoundingClientRect();h=Math.max(h,r.bottom+(parseFloat(cs.marginBottom)||0));}if(h<=0)h=Math.max(body.scrollHeight||0,document.documentElement.scrollHeight||0);h=Math.ceil(h);if(h&&Math.abs(h-last)>=2){last=h;(window.__rrParent||parent).postMessage({type:'rr-card-height',id:'${id}',height:h},'*');}}catch(e){}};var send=function(){clearTimeout(timer);timer=setTimeout(measure,80)};window.addEventListener('load',send);window.addEventListener('resize',send);document.addEventListener('click',send);document.addEventListener('input',send);document.addEventListener('transitionend',send);document.addEventListener('animationend',send);[0,300,1200].forEach(function(t){setTimeout(measure,t)});try{if(window.ResizeObserver&&document.body)new ResizeObserver(send).observe(document.body)}catch(e){}try{if(window.MutationObserver&&document.body)new MutationObserver(send).observe(document.body,{childList:true,subtree:true,characterData:true})}catch(e){}})();<\/script>`;
+    const resize = `<script>(function(){var last=0,timer=0;var reflow=function(){try{var sq=function(el){var t=(el.textContent||'').trim();if(t.length<6)return false;var r=el.getBoundingClientRect();if(!r.width||r.width>104)return false;var f=parseFloat(getComputedStyle(el).fontSize)||14;return r.height>=f*3.2&&r.width<=f*7;};document.querySelectorAll('*').forEach(function(box){if(box.dataset.rrReflow||box.children.length<3)return;var st=getComputedStyle(box);var kids=[].filter.call(box.children,function(el){return el.tagName!=='STYLE'});if(kids.length<3)return;if(st.display==='grid'){var cols=(st.gridTemplateColumns||'').split(/\\s+/).filter(Boolean).length;if(cols<3||!kids.some(sq))return;var lv=kids.length>=4&&kids.length%2===0&&kids.every(function(el,i){return i%2===1||(el.textContent||'').trim().length<=14});box.style.gridTemplateColumns=lv?'max-content minmax(0,1fr)':'repeat(2,minmax(0,1fr))';kids.forEach(function(k){k.style.minWidth='0'});box.dataset.rrReflow='1';}else if(st.display==='flex'&&st.flexDirection.indexOf('row')===0&&st.flexWrap==='nowrap'){if(kids.filter(sq).length<2)return;box.style.flexWrap='wrap';kids.forEach(function(k){k.style.flex='1 1 42%';k.style.minWidth='0'});box.dataset.rrReflow='1';}});}catch(e){}};var measure=function(){try{reflow();var body=document.body;if(!body)return;var w=window.innerWidth||document.documentElement.clientWidth||0;var sw=Math.max(body.scrollWidth||0,document.documentElement.scrollWidth||0);if(w&&sw>w+2){var z=Math.max(.5,w/sw);if(Math.abs((parseFloat(document.documentElement.style.zoom)||1)-z)>.01)document.documentElement.style.zoom=z;}var h=0;for(var i=0;i<body.children.length;i++){var c=body.children[i];if(/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/.test(c.tagName))continue;var cs=getComputedStyle(c);if(cs.display==='none'||cs.position==='fixed')continue;var r=c.getBoundingClientRect();h=Math.max(h,r.bottom+(parseFloat(cs.marginBottom)||0));}if(h<=0)h=Math.max(body.scrollHeight||0,document.documentElement.scrollHeight||0);h=Math.ceil(h);if(h&&Math.abs(h-last)>=2){last=h;(window.__rrParent||parent).postMessage({type:'rr-card-height',id:'${id}',height:h},'*');}}catch(e){}};var send=function(){clearTimeout(timer);timer=setTimeout(measure,80)};window.addEventListener('load',send);window.addEventListener('resize',send);document.addEventListener('click',send);document.addEventListener('input',send);document.addEventListener('transitionend',send);document.addEventListener('animationend',send);[0,300,1200].forEach(function(t){setTimeout(measure,t)});try{if(window.ResizeObserver&&document.body)new ResizeObserver(send).observe(document.body)}catch(e){}try{if(window.MutationObserver&&document.body)new MutationObserver(send).observe(document.body,{childList:true,subtree:true,characterData:true})}catch(e){}})();<\/script>`;
     let doc;
     if (FULL_HTML_PATTERN.test(text)) {
       doc = text;
@@ -983,14 +983,63 @@
     }
     return { left, right, span: right - left };
   }
+  // 卡按宽屏设计的多列信息格（DATE 值 LOC 值 / TIME 值 WEAR 值）进了窄气泡
+  // 不溢出、只是把值格挤成一字一行的竖排，量宽缩放救不了。检测到格子又窄
+  // 又高（明显被挤）就重排：标签/值成对的四列改两列逐对堆，其余多列改两列，
+  // flex 一行挤的改换行。只动被挤的容器，正常卡不碰；每容器只重排一次。
+  function reflowSqueezedCard(root) {
+    if (!root || !root.querySelectorAll) return false;
+    let changed = false;
+    const squeezed = el => {
+      const text = (el.textContent || '').trim();
+      if (text.length < 6) return false;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || rect.width > 104) return false;
+      const font = parseFloat(getComputedStyle(el).fontSize) || 14;
+      return rect.height >= font * 3.2 && rect.width <= font * 7;
+    };
+    for (const box of root.querySelectorAll('*')) {
+      if (box.dataset?.rrReflow || box.children.length < 3) continue;
+      const style = getComputedStyle(box);
+      const kids = [...box.children].filter(el => el.tagName !== 'STYLE');
+      if (kids.length < 3) continue;
+      if (style.display === 'grid') {
+        const cols = (style.gridTemplateColumns || '').split(/\s+/).filter(Boolean).length;
+        if (cols < 3) continue;
+        const bad = kids.filter(squeezed);
+        if (!bad.length) continue;
+        const labelValue = kids.length >= 4 && kids.length % 2 === 0
+          && kids.every((el, i) => i % 2 === 1
+            || (el.textContent || '').trim().length <= 14);
+        box.style.gridTemplateColumns = labelValue
+          ? 'max-content minmax(0,1fr)' : 'repeat(2,minmax(0,1fr))';
+        for (const kid of kids) kid.style.minWidth = '0';
+        box.dataset.rrReflow = '1';
+        changed = true;
+      } else if (style.display === 'flex' && style.flexDirection.startsWith('row')
+        && style.flexWrap === 'nowrap') {
+        if (kids.filter(squeezed).length < 2) continue;
+        box.style.flexWrap = 'wrap';
+        for (const kid of kids) {
+          kid.style.flex = '1 1 42%';
+          kid.style.minWidth = '0';
+        }
+        box.dataset.rrReflow = '1';
+        changed = true;
+      }
+    }
+    return changed;
+  }
   function fitCardScope(scope, force = false) {
     if (!scope || !scope.isConnected) return;
     const avail = scope.clientWidth - 2; // 作用域左右各 2px 内边距给边框阴影
     if (avail <= 0) return;
+    // 先重排被挤的多列格再量宽：重排后卡高变了、宽也可能不再溢出。
+    const reflowed = reflowSqueezedCard(scope);
     // 同一宽度适配过就别重复量：滚动进视口、延迟重试、resize 都会反复触发，
     // 每次量宽遍历上千元素读 rect，是聊天滚动卡顿的大头。点击展开/图片
     // 加载会改变卡宽，那两处传 force 强制重测；宽度变了自然重测。
-    if (!force && scope.dataset.rrFitWidth === String(scope.clientWidth)) return;
+    if (!force && !reflowed && scope.dataset.rrFitWidth === String(scope.clientWidth)) return;
     scope.dataset.rrFitWidth = String(scope.clientWidth);
     const kids = [...scope.children].filter(el => el.tagName !== 'STYLE');
     if (!kids.length) return;
@@ -1164,7 +1213,7 @@
       for (const op of ops) {
         for (const el of resolveChain(op.target, trigger, scope)) {
           if (op.op === 'toggleClass') el.classList.toggle(op.v);
-          else if (op.op === 'addClass') el.classList.add(...String(op.v).split(/\s+/).filter(Boolean));
+          else if (op.op === 'addClass') el.classList.add(...String(op.v).split(/\\s+/).filter(Boolean));
           else if (op.op === 'removeClass') el.classList.remove(op.v);
           else if (op.op === 'setClass') el.className = op.v;
           else if (op.op === 'setStyle' && /^--[\w-]+$|^[a-zA-Z]+$/.test(op.prop)) el.style[op.prop] = op.v;
@@ -1350,7 +1399,7 @@
     });
   }
 
-  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fullHtmlDocumentsToFrames, needsExecutableFrame, fitCardScope, scheduleFitCardScopes, mountCardFrame, unmountCardFrame, activeCardFrameCount: () => activeCardFrames.size, clear() { results.clear(); inflight.clear(); templateHashCache.clear(); resultBytes = 0; reported.clear(); } };
+  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fullHtmlDocumentsToFrames, needsExecutableFrame, fitCardScope, reflowSqueezedCard, scheduleFitCardScopes, mountCardFrame, unmountCardFrame, activeCardFrameCount: () => activeCardFrames.size, clear() { results.clear(); inflight.clear(); templateHashCache.clear(); resultBytes = 0; reported.clear(); } };
   window.applyRenderingRulesForStage = async (content, chatId, meta = {}, stage = 'copy') => {
     const rules = await db.renderingRules.toArray();
     return run(content, rules, chatId, meta, stage);
