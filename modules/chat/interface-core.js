@@ -854,24 +854,16 @@
 
   const AUTO_OFFLINE_PATTERNS = [
     /(?:切(?:到|成)?|转|进入|开启)线下|线下模式|面对面(?:聊|说|讲)?/,
-    /(?:我|我们|他|她)?(?:已经)?(?:到|来)了?(?:你|他|她)?(?:家|楼下|门口|面前|身边|这儿|这里|店里|餐厅|咖啡馆|包间|房间)/,
-    /(?:^|[，。！？\s（(])(?:我)?(?:已经)?(?:到了|到啦|来啦|来了)(?:[，。！？\s）)]|$)/,
-    /(?:在|到)(?:你|他|她)(?:家|楼下|门口|面前|身边|对面)/,
-    /(?:在|到)(?:楼下|门口|店门口|小区门口|校门口)/,
-    /开门(?:啦|了)?|敲(?:了)?门|推门(?:进来|而入)|走进(?:来|屋|房间|客厅|包间)|进来啦|进来了/,
+    // 只认明确指向对方的真见面：泛地点/开门/拿外卖不算（2026-12-31 误判收紧）。
+    /(?:我|我们|他|她)?(?:已经)?(?:到|来)了?(?:你|他|她)(?:家|楼下|门口|面前|身边|对面)/,
+    /(?:在|到)(?:你|他|她)(?:面前|身边|对面)/,
     /见到你了|看见你了|看到你了|你来啦|你来了|你到了|抬头(?:就)?(?:看见|看到)你/,
     /(?:我们|终于)?见面(?:啦|了)|见着(?:你|他|她)了/,
-    /坐在(?:你|他|她)?(?:对面|旁边|身边)|站在(?:你|他|她)?(?:面前|身边|身后)|走到(?:你|他|她)?(?:面前|身边)|就在(?:你|他|她)?(?:面前|身边|对面)/,
+    /坐在(?:你|他|她)(?:对面|旁边|身边)|站在(?:你|他|她)(?:面前|身边|身后)|走到(?:你|他|她)(?:面前|身边)|就在(?:你|他|她)(?:面前|身边|对面)/,
     /(?:抱住|抱着|牵着|握住|搂住|靠在|扑进|吻住|亲了|摸了摸|揉了揉)[^，。！？\n]{0,10}(?:你|他|她|怀里|手|肩|腰|头)/,
-    /(?:我)?(?:来找你了|来找你啦|过来了|过来啦)/,
-    // 长条/动作描写里常见的同处一地：躺/坐/靠在身边、拉手挽手、凑近看着
-    /(?:躺|坐|靠|趴|窝)(?:在|到)?(?:你|他|她)?(?:身边|怀里|床边|床上|沙发上|腿上|肩上)/,
-    /(?:躺|坐在|站在|走到|来到)(?:床上|床边|沙发上|客厅|卧室|房间里|包间里)/,
-    /(?:拉着|牵着|挽着|握着|抱着|搂着|贴着|靠着|蹭着)[^，。！？\n]{0,8}(?:你|他|她|手|胳膊|肩|腰)/,
-    /(?:凑近|靠近|贴近|俯身|低头|抬头)[^，。！？\n]{0,8}(?:你|他|她|看着|望着|盯着)/,
-    /(?:看着|望着|盯着)(?:你|他|她)(?:的)?(?:眼睛|脸)?/,
-    // 括号动作：（顾予安躺床上）（她拉住他的手）这类长条写法
-    /[（(][^）)\n]{0,30}(?:躺|坐|站|走|抱|靠|拉|牵|挽|搂|亲|吻|摸|蹭|扑|贴|凑|抬头|低头|看着|望着|笑|哭)[^）)\n]{0,30}[）)]/
+    /(?:我)?(?:来找你了|来找你啦)/,
+    /(?:躺|坐|靠|趴|窝)(?:在|到)?(?:你|他|她)(?:身边|怀里)/,
+    /(?:拉着|牵着|挽着|握着|抱着|搂着|贴着|靠着|蹭着)[^，。！？\n]{0,8}(?:你|他|她|手|胳膊|肩|腰)/
   ];
   const AUTO_ONLINE_PATTERNS = [
     /(?:切(?:回|到|成)?|转|回到)线上|线上模式|手机上聊|微信(?:上)?聊|(?:在)?(?:手机|微信|线上)(?:上)?(?:聊|说)/,
@@ -939,14 +931,12 @@
     const combined = shortReply && previousText ? `${previousText}\n${latest}` : latest;
     // 未来/假设/回忆在 autoOfflineLastCue 里按线索就近判断，不再整段一票否决，
     // 否则长条里随口一句“明天”就会让整段见面描写识别不了。
-    const offlineCue = autoOfflineLastCue(combined, AUTO_OFFLINE_PATTERNS)
-      || autoOfflineLongFormCue(latest);
+    const offlineCue = autoOfflineLastCue(combined, AUTO_OFFLINE_PATTERNS);
     const onlineCue = autoOfflineLastCue(combined, AUTO_ONLINE_PATTERNS);
     // 短应答结合上一条时，线索若只在上一条角色消息里，标 fromPrevious，
     // 这样她手动切过之后不会被旧消息带回去（见 applyAutoOfflineDetect）。
     const latestHasCue = autoOfflineLastCue(latest, AUTO_OFFLINE_PATTERNS)
-      || autoOfflineLastCue(latest, AUTO_ONLINE_PATTERNS)
-      || autoOfflineLongFormCue(latest);
+      || autoOfflineLastCue(latest, AUTO_ONLINE_PATTERNS);
     const fromPrevious = !!(shortReply && previousText && !latestHasCue);
     if (offlineCue && onlineCue) {
       return offlineCue.index > onlineCue.index
@@ -976,7 +966,8 @@
   async function applyAutoOfflineDetect(chat, triggerMessage) {
     if (!chat || chat.isSpectatorGroup) return null;
     chat.settings = chat.settings || {};
-    if (chat.settings.enableAutoOfflineDetect === false) return null;
+    // 默认关：只有显式打开（true）才自动识别，未设置/旧数据一律不切。
+    if (chat.settings.enableAutoOfflineDetect !== true) return null;
     const history = Array.isArray(chat.history) ? chat.history : [];
     const latestUser = triggerMessage?.role === 'user' && !triggerMessage.isHidden
       ? triggerMessage

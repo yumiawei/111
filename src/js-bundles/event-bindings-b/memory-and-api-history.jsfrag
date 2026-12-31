@@ -240,7 +240,7 @@ window.initEventBindingsB = function(state, db) {
         offlineMinLength: positiveInt(settings.offlineMinLength, 1500),
         offlineMaxLength: positiveInt(settings.offlineMaxLength, 2000),
         offlinePresetId: settings.offlinePresetId ?? null,
-        enableAutoOfflineDetect: settings.enableAutoOfflineDetect !== false
+        enableAutoOfflineDetect: settings.enableAutoOfflineDetect === true
       };
       const settingsOpen = document.getElementById('chat-settings-screen')?.classList.contains('active')
         || document.getElementById('chat-settings-modal')?.classList.contains('visible');
@@ -581,7 +581,7 @@ window.initEventBindingsB = function(state, db) {
               isOfflineMode: offlineSettings.isOfflineMode,
               offlineMinLength: offlineSettings.offlineMinLength,
               offlineMaxLength: offlineSettings.offlineMaxLength,
-              enableAutoOfflineDetect: offlineSettings.enableAutoOfflineDetect !== false,
+              enableAutoOfflineDetect: offlineSettings.enableAutoOfflineDetect === true,
               enableThoughts: thoughtsBundle.enableThoughts,
               injectLatestThought: thoughtsBundle.injectLatestThought,
               thoughtInjectionRounds: thoughtsBundle.thoughtInjectionRounds,
@@ -1028,7 +1028,7 @@ window.initEventBindingsB = function(state, db) {
         // 预设整包换回后关联到解析出的那份（原物/补回的/副本）。
         if (lineRestore) chat.settings.offlinePresetId = lineRestore.offlinePresetId ?? null;
         if (Object.prototype.hasOwnProperty.call(offlineSettings, 'enableAutoOfflineDetect')) {
-          chat.settings.enableAutoOfflineDetect = offlineSettings.enableAutoOfflineDetect !== false;
+          chat.settings.enableAutoOfflineDetect = offlineSettings.enableAutoOfflineDetect === true;
         }
         // 心声整包换回：开关/注入按这条线存的来，不同线不同。
         // 旧存档没存心声开关时不动当前开关（不知道那条线开没开，不猜）。

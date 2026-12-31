@@ -287,6 +287,9 @@ if (!window.__appBootstrapStarted) {
     const maxMemoryDefaultMigration = !state.globalSettings.maxMemoryDefault20020261230;
     // 线下模式不要默认开、字数默认 1500-2000：存量一次性关掉并改旧默认字数，之后手动开不再被关。
     const offlineDefaultMigration = !state.globalSettings.offlineDefault20261230;
+    // 自动识别线上/线下她 2026-12-31 定还是关着：存量一次性全部关掉，
+    // 之后她在某个聊天亲手打开不再被关（标记只跑一次）。
+    const autoOfflineOffMigration = !state.globalSettings.autoOfflineDetectOff20261231;
     chatsArr.forEach(chat => {
       if (chat && !startupChatById.has(chat.id)) startupChatById.set(chat.id, chat);
     });
@@ -305,6 +308,11 @@ if (!window.__appBootstrapStarted) {
       }
       if (maxMemoryDefaultMigration && (chat.settings.maxMemory == null || chat.settings.maxMemory === '' || Number(chat.settings.maxMemory) === 10)) {
         chat.settings.maxMemory = 200;
+      }
+      let chatDirty = false;
+      if (autoOfflineOffMigration && chat.settings.enableAutoOfflineDetect !== false) {
+        chat.settings.enableAutoOfflineDetect = false;
+        chatDirty = true;
       }
       if (offlineDefaultMigration) {
         chat.settings.isOfflineMode = false;
@@ -336,7 +344,7 @@ if (!window.__appBootstrapStarted) {
       if (!chat.isGroup && typeof chat.originalName === 'undefined') {
         chat.originalName = chat.name;
       }
-      if (chatDefaultsOnMigration || maxMemoryDefaultMigration || offlineDefaultMigration) {
+      if (chatDirty || chatDefaultsOnMigration || maxMemoryDefaultMigration || offlineDefaultMigration || autoOfflineOffMigration) {
         if (chatDefaultsOnMigration && !chat.isGroup && window.CharacterBond) {
           window.CharacterBond.setSwitches(chat, true, chat.settings.enableSharedPet === true);
         } else if (chatDefaultsOnMigration && !chat.isGroup) {
@@ -345,10 +353,11 @@ if (!window.__appBootstrapStarted) {
         db.chats.put(chat).catch(console.error);
       }
     });
-    if (chatDefaultsOnMigration || maxMemoryDefaultMigration || offlineDefaultMigration) {
+    if (chatDefaultsOnMigration || maxMemoryDefaultMigration || offlineDefaultMigration || autoOfflineOffMigration) {
       if (chatDefaultsOnMigration) state.globalSettings.chatDefaultsOn20261230 = true;
       if (maxMemoryDefaultMigration) state.globalSettings.maxMemoryDefault20020261230 = true;
       if (offlineDefaultMigration) state.globalSettings.offlineDefault20261230 = true;
+      if (autoOfflineOffMigration) state.globalSettings.autoOfflineDetectOff20261231 = true;
       db.globalSettings.put(state.globalSettings).catch(console.error);
     }
 

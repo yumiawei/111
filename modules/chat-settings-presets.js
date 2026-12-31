@@ -299,12 +299,17 @@
   }
   // 她定的默认开项：未设置时默认打开，已有显式 true/false 不覆盖；
   // 用户默认模板仍可覆盖新聊天。已有聊天的存量开关由启动迁移一次性打开。
-  const DEFAULT_ON_CHAT_SETTINGS = ['enableAutoMemory', 'enableStickerVision', 'enableStickerSmartMatch', 'enableTimePerception', 'enableChatFiles', 'enableMusicTimeAwareness', 'enableSynthMusic', 'enableNarratorMode', 'phoneViewingAwareness', 'enableCoupleSpacePrompt', 'enableCoupleSpaceContent', 'enableCoupleSpaceNotify', 'enableCharacterSpark', 'enableTodoList', 'enableAutoCartClear', 'enableAutoOfflineDetect'];
+  const DEFAULT_ON_CHAT_SETTINGS = ['enableAutoMemory', 'enableStickerVision', 'enableStickerSmartMatch', 'enableTimePerception', 'enableChatFiles', 'enableMusicTimeAwareness', 'enableSynthMusic', 'enableNarratorMode', 'phoneViewingAwareness', 'enableCoupleSpacePrompt', 'enableCoupleSpaceContent', 'enableCoupleSpaceNotify', 'enableCharacterSpark', 'enableTodoList', 'enableAutoCartClear'];
   function applyDefaultOnChatSettings(chat) {
     if (!chat) return chat;
     chat.settings = chat.settings || {};
     for (const key of DEFAULT_ON_CHAT_SETTINGS) {
       if (typeof chat.settings[key] === 'undefined') chat.settings[key] = true;
+    }
+    // 自动识别线上/线下她定默认关着（2026-12-31）：未设置就是关，
+    // 只有她在聊天设置里亲手打开（显式 true）才识别。
+    if (typeof chat.settings.enableAutoOfflineDetect === 'undefined') {
+      chat.settings.enableAutoOfflineDetect = false;
     }
     // 短期记忆默认 200 条：未设置或仍是旧默认 10 时填 200，手动改过的不覆盖。
     if (chat.settings.maxMemory == null || chat.settings.maxMemory === '' || Number(chat.settings.maxMemory) === 10) {
