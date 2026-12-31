@@ -1,36 +1,3 @@
-            worldBookCheckboxesContainer.appendChild(categoryHeader);
-
-            booksInCategory.forEach(book => {
-              // 全局世界书自动勾选
-              const isChecked = linkedBookIds.has(book.id) || book.isGlobal === true;
-              const label = document.createElement('label');
-              const globalTag = book.isGlobal ? ' <span style="color: #ff5722; font-size: 12px;">[全局]</span>' : '';
-              label.innerHTML = `<input type="checkbox" value="book_${book.id}" ${isChecked ? 'checked' : ''}> ${book.name}${globalTag}`;
-              worldBookCheckboxesContainer.appendChild(label);
-            });
-          }
-        });
-
-
-        const uncategorizedBooks = allBooks.filter(book => !book.categoryId);
-        if (uncategorizedBooks.length > 0) {
-          const bookHeader = document.createElement('h4');
-          bookHeader.textContent = '未分类';
-          bookHeader.style.cssText = 'margin: 15px 0 5px; color: #555; border-bottom: 1px solid #eee; padding-bottom: 3px;';
-          worldBookCheckboxesContainer.appendChild(bookHeader);
-
-          uncategorizedBooks.forEach(book => {
-            // 全局世界书自动勾选
-            const isChecked = linkedBookIds.has(book.id) || book.isGlobal === true;
-            const label = document.createElement('label');
-            const globalTag = book.isGlobal ? ' <span style="color: #ff5722; font-size: 12px;">[全局]</span>' : '';
-            label.innerHTML = `<input type="checkbox" value="book_${book.id}" ${isChecked ? 'checked' : ''}> ${book.name}${globalTag}`;
-            worldBookCheckboxesContainer.appendChild(label);
-          });
-        }
-      }
-
-
       updateWorldBookSelectionDisplay();
 
       const linkMemoryToggle = document.getElementById('link-memory-toggle');
@@ -552,14 +519,10 @@
       window.ShortTermMemory.save(chat);
       chat.settings.linkedMemoryCount = parseInt(document.getElementById('linked-memory-count').value) || 10;
 
-      const checkedBookItems = document.querySelectorAll('#world-book-checkboxes-container input[type="checkbox"]:checked');
-      const newLinkedBookIds = [];
-      checkedBookItems.forEach(cb => {
-        if (cb.value.startsWith('book_')) {
-          newLinkedBookIds.push(cb.value.replace('book_', ''));
-        }
-      });
-      chat.settings.linkedWorldBookIds = newLinkedBookIds;
+      const worldBookSelection = collectWorldBookSelection(
+        document.getElementById('world-book-checkboxes-container'));
+      chat.settings.linkedWorldBookIds = worldBookSelection.linkedWorldBookIds;
+      chat.settings.linkedWorldBookEntryExclusions = worldBookSelection.linkedWorldBookEntryExclusions;
 
       const linkMemoryToggleChecked = document.getElementById('link-memory-toggle').checked;
       if (linkMemoryToggleChecked) {

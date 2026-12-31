@@ -467,12 +467,12 @@ ${transcriptText}
 
       if (allWorldBookIds.length > 0) {
         const linkedContents = (await Promise.all(allWorldBookIds.map(async bookId => {
-          const worldBook = state.worldBooks.find(wb => wb.id === bookId);
+          const worldBook = state.worldBooks.find(wb => String(wb.id) === String(bookId));
           if (!worldBook || !Array.isArray(worldBook.content)) return '';
 
 
-          const formattedEntries = (await Promise.all(worldBook.content
-            .filter(entry => entry.enabled !== false)
+          const formattedEntries = (await Promise.all(
+            window.WorldBookSelection.activeEntries(chat.settings, worldBook)
             .map(async entry => {
               const content = await renderMacroEntry(entry.content, 'worldbooks');
               if (!content) return '';

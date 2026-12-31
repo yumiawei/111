@@ -333,33 +333,194 @@
     const worldBookSelectBox = document.querySelector('.custom-multiselect .select-box');
     const worldBookCheckboxesContainer = document.getElementById('world-book-checkboxes-container');
 
-    function updateWorldBookSelectionDisplay() {
-      const checkedBoxes = worldBookCheckboxesContainer.querySelectorAll('input:checked');
-      const displayText = document.querySelector('.selected-options-text');
+    // 世界书集合展开、条目逐个勾选（像参考截图那样）
+    function syncWorldBookGroup(group) {
+      const bookBox = group.querySelector('.wb-book-checkbox');
+      const entryBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox:not(:disabled)'));
+      if (!bookBox || entryBoxes.length === 0) return;
+      const checkedCount = entryBoxes.filter(cb => cb.checked).length;
+      bookBox.checked = checkedCount > 0;
+      bookBox.indeterminate = checkedCount > 0 && checkedCount < entryBoxes.length;
+      const countEl = group.querySelector('.wb-book-count');
+      if (countEl) countEl.textContent = `（${checkedCount}/${entryBoxes.length}）`;
+    }
 
-      if (checkedBoxes.length === 0) {
-        displayText.textContent = '-- 点击选择 --';
-      } else if (checkedBoxes.length > 2) {
-        displayText.textContent = `已选择 ${checkedBoxes.length} 本世界书`;
-      } else {
-        const displayItems = Array.from(checkedBoxes).map(cb => {
-          return cb.parentElement.textContent.trim();
+    function renderWorldBookSelection(container, categories, books, chat) {
+      container.innerHTML = '';
+      container.style.maxHeight = '55vh';
+      const linkedIds = new Set((chat.settings.linkedWorldBookIds || []).map(String));
+      const selection = window.WorldBookSelection;
+
+      const renderBook = (book) => {
+        const entries = selection ? selection.entriesOf(book) : (Array.isArray(book.content) ? book.content : []);
+        const excluded = selection ? selection.excludedIds(chat.settings, book.id) : new Set();
+        const isLinked = linkedIds.has(String(book.id)) || book.isGlobal === true;
+
+        const group = document.createElement('div');
+        group.className = 'wb-book-group';
+        group.dataset.bookId = String(book.id);
+        group._bookId = book.id;
+        group._isGlobal = book.isGlobal === true;
+        group.style.cssText = 'border-bottom:0.5px solid var(--border-color,#eee);padding:2px 0;';
+
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:4px;';
+        const label = document.createElement('label');
+        label.style.cssText = 'flex:1;display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 4px;min-width:0;';
+        const bookBox = document.createElement('input');
+        bookBox.type = 'checkbox';
+        bookBox.className = 'wb-book-checkbox';
+        bookBox.value = `book_${book.id}`;
+        const nameEl = document.createElement('span');
+        nameEl.className = 'wb-book-name';
+        nameEl.style.cssText = 'font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        nameEl.textContent = book.name || '未命名世界书';
+        const countEl = document.createElement('span');
+        countEl.className = 'wb-book-count';
+        countEl.style.cssText = 'color:var(--text-secondary,#8a8a8a);font-size:12px;flex-shrink:0;';
+        label.append(bookBox, nameEl, countEl);
+        if (book.isGlobal) {
+          const tag = document.createElement('span');
+          tag.style.cssText = 'color:#ff5722;font-size:12px;flex-shrink:0;';
+          tag.textContent = '[全局]';
+          label.appendChild(tag);
+        }
+        row.appendChild(label);
+
+        const entryList = document.createElement('div');
+        entryList.className = 'wb-entry-list';
+        entries.forEach((entry, index) => {
+          const entryId = selection ? selection.entryId(entry, index) : `entry_${index}`;
+          const disabledInBook = entry.enabled === false;
+          const entryLabel = document.createElement('label');
+          entryLabel.style.cssText = 'display:flex;align-items:flex-start;gap:6px;cursor:pointer;padding:7px 8px 7px 30px;background:var(--hover-bg,rgba(0,122,255,0.06));border-radius:8px;margin:3px 4px;';
+          const entryBox = document.createElement('input');
+          entryBox.type = 'checkbox';
+          entryBox.className = 'wb-entry-checkbox';
+          entryBox.dataset.bookId = String(book.id);
+          entryBox.dataset.entryId = entryId;
+          entryBox.disabled = disabledInBook;
+          entryBox.checked = isLinked && !disabledInBook && !excluded.has(entryId);
+          const textWrap = document.createElement('span');
+          textWrap.style.cssText = 'min-width:0;';
+          const titleEl = document.createElement('span');
+          titleEl.style.cssText = 'display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+          titleEl.textContent = (selection ? selection.entryTitle(entry, index) : `条目 ${index + 1}`)
+            + (disabledInBook ? '（原书已关闭）' : '');
+          textWrap.appendChild(titleEl);
+          const preview = String(entry.content || '').replace(/\s+/g, ' ').trim();
+          if (preview && preview !== titleEl.textContent) {
+            const previewEl = document.createElement('span');
+            previewEl.style.cssText = 'display:block;color:var(--text-secondary,#8a8a8a);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            previewEl.textContent = preview.slice(0, 60);
+            textWrap.appendChild(previewEl);
+          }
+          entryLabel.append(entryBox, textWrap);
+          entryList.appendChild(entryLabel);
         });
-        displayText.textContent = displayItems.join(', ');
+
+        if (entries.length > 0) {
+          const expandBtn = document.createElement('button');
+          expandBtn.type = 'button';
+          expandBtn.className = 'wb-book-expand';
+          expandBtn.style.cssText = 'background:none;border:none;cursor:pointer;padding:6px 10px;color:var(--accent-color,#007aff);font-size:14px;flex-shrink:0;';
+          const setExpanded = (expanded) => {
+            entryList.style.display = expanded ? 'block' : 'none';
+            expandBtn.textContent = expanded ? '▼' : '▶';
+            expandBtn.setAttribute('aria-expanded', String(expanded));
+          };
+          setExpanded(isLinked);
+          expandBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setExpanded(entryList.style.display === 'none');
+          });
+          row.appendChild(expandBtn);
+        } else {
+          countEl.textContent = '（0条）';
+        }
+
+        group.append(row, entryList);
+        container.appendChild(group);
+        if (entries.length === 0) bookBox.checked = isLinked;
+        else syncWorldBookGroup(group);
+      };
+
+      if (books.length === 0) {
+        container.innerHTML = '<p style="text-align:center; color: #8a8a8a;">还没有创建任何世界书</p>';
+        return;
+      }
+      categories.forEach(cat => {
+        const booksInCategory = books.filter(book => String(book.categoryId) === String(cat.id));
+        if (booksInCategory.length === 0) return;
+        const categoryHeader = document.createElement('h4');
+        categoryHeader.textContent = cat.name;
+        categoryHeader.style.cssText = 'margin: 10px 0 5px; color: #555; border-bottom: 1px solid #eee; padding-bottom: 3px;';
+        container.appendChild(categoryHeader);
+        booksInCategory.forEach(renderBook);
+      });
+      const uncategorizedBooks = books.filter(book =>
+        !book.categoryId || !categories.some(cat => String(cat.id) === String(book.categoryId)));
+      if (uncategorizedBooks.length > 0) {
+        const bookHeader = document.createElement('h4');
+        bookHeader.textContent = '未分类';
+        bookHeader.style.cssText = 'margin: 15px 0 5px; color: #555; border-bottom: 1px solid #eee; padding-bottom: 3px;';
+        container.appendChild(bookHeader);
+        uncategorizedBooks.forEach(renderBook);
+      }
+    }
+
+    // 从勾选状态收集要保存的关联书 + 每本书关掉的条目
+    function collectWorldBookSelection(container) {
+      return window.WorldBookSelection.collectFromDom(container);
+    }
+
+    function updateWorldBookSelectionDisplay() {
+      const groups = Array.from(worldBookCheckboxesContainer.querySelectorAll('.wb-book-group'));
+      const displayText = document.querySelector('.selected-options-text');
+      const selected = groups.filter(group => {
+        const bookBox = group.querySelector('.wb-book-checkbox');
+        return bookBox && (bookBox.checked || bookBox.indeterminate);
+      });
+      if (selected.length === 0) {
+        displayText.textContent = '-- 点击选择 --';
+      } else if (selected.length > 2) {
+        displayText.textContent = `已选择 ${selected.length} 本世界书`;
+      } else {
+        displayText.textContent = selected.map(group => {
+          const name = group.querySelector('.wb-book-name')?.textContent || '';
+          const count = group.querySelector('.wb-book-count')?.textContent || '';
+          return `${name}${count}`;
+        }).join(', ');
       }
     }
 
 
     worldBookSelectBox.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (state.globalSettings.dropdownPopupMode) {
-        showMultiselectPopup('关联世界书', worldBookCheckboxesContainer, updateWorldBookSelectionDisplay);
-      } else {
-        worldBookCheckboxesContainer.classList.toggle('visible');
-        worldBookSelectBox.classList.toggle('expanded');
-      }
+      // 世界书要展开逐条勾选，始终用内嵌展开列表，不走扁平弹窗
+      worldBookCheckboxesContainer.classList.toggle('visible');
+      worldBookSelectBox.classList.toggle('expanded');
     });
-    document.getElementById('world-book-checkboxes-container').addEventListener('change', updateWorldBookSelectionDisplay);
+    document.getElementById('world-book-checkboxes-container').addEventListener('change', (e) => {
+      const group = e.target.closest ? e.target.closest('.wb-book-group') : null;
+      if (group && e.target.classList.contains('wb-book-checkbox')) {
+        group.querySelectorAll('.wb-entry-checkbox:not(:disabled)').forEach(cb => { cb.checked = e.target.checked; });
+        e.target.indeterminate = false;
+        const entryBoxes = group.querySelectorAll('.wb-entry-checkbox:not(:disabled)');
+        const countEl = group.querySelector('.wb-book-count');
+        if (countEl && entryBoxes.length > 0) {
+          countEl.textContent = `（${e.target.checked ? entryBoxes.length : 0}/${entryBoxes.length}）`;
+        }
+        if (e.target.checked) {
+          const entryList = group.querySelector('.wb-entry-list');
+          const expandBtn = group.querySelector('.wb-book-expand');
+          if (entryList && entryList.style.display === 'none' && expandBtn) expandBtn.click();
+        }
+      } else if (group && e.target.classList.contains('wb-entry-checkbox')) {
+        syncWorldBookGroup(group);
+      }
+      updateWorldBookSelectionDisplay();
+    });
     window.addEventListener('click', (e) => {
       if (!document.querySelector('.custom-multiselect').contains(e.target)) {
         worldBookCheckboxesContainer.classList.remove('visible');
@@ -996,15 +1157,4 @@
       ]);
       window.CharacterNetworkSettings?.setCategories(allCategories);
 
-      const linkedBookIds = new Set(chat.settings.linkedWorldBookIds || []);
-
-      if (allBooks.length === 0) {
-        worldBookCheckboxesContainer.innerHTML = '<p style="text-align:center; color: #8a8a8a;">还没有创建任何世界书</p>';
-      } else {
-
-        allCategories.forEach(cat => {
-          const booksInCategory = allBooks.filter(book => book.categoryId === cat.id);
-          if (booksInCategory.length > 0) {
-            const categoryHeader = document.createElement('h4');
-            categoryHeader.textContent = cat.name;
-            categoryHeader.style.cssText = 'margin: 10px 0 5px; color: #555; border-bottom: 1px solid #eee; padding-bottom: 3px;';
+      renderWorldBookSelection(worldBookCheckboxesContainer, allCategories, allBooks, chat);

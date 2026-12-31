@@ -168,9 +168,9 @@ async function buildDiaryAiContext(chat) {
       if (wb.isGlobal && !allWorldBookIds.includes(wb.id)) allWorldBookIds.push(wb.id);
     });
     allWorldBookIds.forEach(bookId => {
-      const wb = state.worldBooks.find(w => w.id === bookId);
+      const wb = state.worldBooks.find(w => String(w.id) === String(bookId));
       if (!wb || !Array.isArray(wb.content)) return;
-      wb.content.filter(e => e.enabled !== false).forEach(entry => {
+      window.WorldBookSelection.activeEntries(chat.settings, wb).forEach(entry => {
         worldBook += entry.content + '\n';
       });
     });

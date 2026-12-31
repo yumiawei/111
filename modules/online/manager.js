@@ -2657,7 +2657,7 @@ class OnlineChatManager {
             });
             const worldBookContent = roleSettings.useWorldBooks === false ? '' :
                 (window.state.worldBooks || []).filter(book => allBookIds.has(book.id)).map(book =>
-                    `## ${book.name}\n${(book.content || []).filter(entry => entry.enabled !== false)
+                    `## ${book.name}\n${window.WorldBookSelection.activeEntries(mainChat.settings, book)
                         .map(entry => `${entry.comment || ''}: ${entry.content || ''}`).join('\n')}`
                 ).join('\n');
 

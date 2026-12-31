@@ -33,7 +33,7 @@
     const worldBookContext = allWorldBookIds
       .map(bookId => state.worldBooks.find(wb => wb.id === bookId))
       .filter(Boolean)
-      .map(book => `\n## 世界书《${book.name}》设定:\n${book.content.filter(e => e.enabled).map(e => `- ${e.content}`).join('\n')}`)
+      .map(book => `\n## 世界书《${book.name}》设定:\n${window.WorldBookSelection.activeEntries(chat.settings, book).map(e => `- ${e.content}`).join('\n')}`)
       .join('');
 
     const multiLayeredSummaryContext = await buildIntelligentSummaryContext(chat);
@@ -180,7 +180,7 @@ ${recentHistoryWithUser}
     const recentHistory_RAW = chat.history.slice(-maxMemory);
     const filteredHistory = await filterHistoryWithDoNotSendRules(recentHistory_RAW, activeCharacterId);
     const recentHistoryWithUser = filteredHistory.map(msg => `${msg.role === 'user' ? userDisplayNameForAI : chat.name}: ${String(msg.content).substring(0, 30)}...`).join('\n');
-    const worldBookContext = (chat.settings.linkedWorldBookIds || []).map(bookId => state.worldBooks.find(wb => wb.id === bookId)).filter(Boolean).map(book => `\n## 世界书《${book.name}》设定:\n${book.content.filter(e => e.enabled).map(e => `- ${e.content}`).join('\n')}`).join('');
+    const worldBookContext = (chat.settings.linkedWorldBookIds || []).map(bookId => state.worldBooks.find(wb => wb.id === bookId)).filter(Boolean).map(book => `\n## 世界书《${book.name}》设定:\n${window.WorldBookSelection.activeEntries(chat.settings, book).map(e => `- ${e.content}`).join('\n')}`).join('');
 
 
     const systemPrompt = `          

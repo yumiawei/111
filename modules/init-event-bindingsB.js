@@ -299,16 +299,15 @@ window.initEventBindingsB = function(state, db) {
       const clone = value => value == null ? value : JSON.parse(JSON.stringify(value));
       const allBooks = db.worldBooks ? await db.worldBooks.toArray() : (state.worldBooks || []);
       let linkedWorldBookIds = [...(chat.settings.linkedWorldBookIds || [])];
+      let linkedWorldBookEntryExclusions = clone(chat.settings.linkedWorldBookEntryExclusions || {});
       const settingsOpen = document.getElementById('chat-settings-screen')?.classList.contains('active')
         || document.getElementById('chat-settings-modal')?.classList.contains('visible');
-      const bookCheckboxes = document.querySelectorAll('#world-book-checkboxes-container input[type="checkbox"]');
-      if (settingsOpen && bookCheckboxes.length) {
-        linkedWorldBookIds = [...bookCheckboxes]
-          .filter(cb => cb.checked && cb.value.startsWith('book_'))
-          .map(cb => {
-            const rawId = cb.value.replace('book_', '');
-            return allBooks.find(book => String(book.id) === rawId)?.id ?? rawId;
-          });
+      const bookGroups = document.querySelectorAll('#world-book-checkboxes-container .wb-book-group');
+      if (settingsOpen && bookGroups.length && window.WorldBookSelection) {
+        const selection = window.WorldBookSelection.collectFromDom(
+          document.getElementById('world-book-checkboxes-container'));
+        linkedWorldBookIds = selection.linkedWorldBookIds;
+        linkedWorldBookEntryExclusions = selection.linkedWorldBookEntryExclusions;
       }
       const worldBooks = linkedWorldBookIds
         .map(id => allBooks.find(book => String(book.id) === String(id)))
@@ -327,7 +326,7 @@ window.initEventBindingsB = function(state, db) {
           || (db.presets ? await db.presets.get(offlineSettings.offlinePresetId) : null)
           || null);
       }
-      return { linkedWorldBookIds, worldBooks, renderingRules, offlinePreset };
+      return { linkedWorldBookIds, linkedWorldBookEntryExclusions, worldBooks, renderingRules, offlinePreset };
     }
 
     // 读档换回整包。世界书/预设同 ID 内容没变就直接用原物；
@@ -341,12 +340,14 @@ window.initEventBindingsB = function(state, db) {
         && (a?.name || '') === (b?.name || '');
 
       const resolvedBookIds = [];
+      const resolvedIdBySnapshotId = new Map();
       if (db.worldBooks && Array.isArray(bundle.worldBooks)) {
         const existingBooks = await db.worldBooks.toArray();
         for (const snapshot of bundle.worldBooks) {
           const existing = existingBooks.find(book => String(book.id) === String(snapshot.id));
           if (existing && sameContent(existing, snapshot)) {
             resolvedBookIds.push(existing.id);
+            resolvedIdBySnapshotId.set(String(snapshot.id), existing.id);
             continue;
           }
           if (!existing) {
@@ -356,6 +357,7 @@ window.initEventBindingsB = function(state, db) {
               state.worldBooks?.push(clone(snapshot));
             }
             resolvedBookIds.push(snapshot.id);
+            resolvedIdBySnapshotId.set(String(snapshot.id), snapshot.id);
             continue;
           }
           let copy = existingBooks.find(book => String(book.id) !== String(snapshot.id) && sameContent(book, snapshot));
@@ -366,6 +368,7 @@ window.initEventBindingsB = function(state, db) {
             state.worldBooks?.push(clone(copy));
           }
           resolvedBookIds.push(copy.id);
+          resolvedIdBySnapshotId.set(String(snapshot.id), copy.id);
         }
       }
       // 快照里没有、但关联列表里有且书还在的，保留关联。
@@ -417,7 +420,14 @@ window.initEventBindingsB = function(state, db) {
         window.invalidateRenderingRuleCache?.();
       }
 
-      return { linkedWorldBookIds: resolvedBookIds, offlinePresetId: resolvedPresetId };
+      const linkedWorldBookEntryExclusions = {};
+      for (const [bookId, entryIds] of Object.entries(bundle.linkedWorldBookEntryExclusions || {})) {
+        const resolvedId = resolvedIdBySnapshotId.get(String(bookId)) ?? bookId;
+        if (resolvedBookIds.some(id => String(id) === String(resolvedId)) && Array.isArray(entryIds) && entryIds.length) {
+          linkedWorldBookEntryExclusions[String(resolvedId)] = [...entryIds];
+        }
+      }
+      return { linkedWorldBookIds: resolvedBookIds, linkedWorldBookEntryExclusions, offlinePresetId: resolvedPresetId };
     }
 
     // 保存记忆存档
@@ -532,6 +542,7 @@ window.initEventBindingsB = function(state, db) {
 
               // 预设
               linkedWorldBookIds: [...lineBundle.linkedWorldBookIds],
+              linkedWorldBookEntryExclusions: JSON.parse(JSON.stringify(lineBundle.linkedWorldBookEntryExclusions || {})),
               offlinePresetId: offlineSettings.offlinePresetId,
 
               // 其他设置
@@ -949,6 +960,9 @@ window.initEventBindingsB = function(state, db) {
         chat.settings.linkedWorldBookIds = lineRestore
           ? [...lineRestore.linkedWorldBookIds]
           : [...(savedSettings.linkedWorldBookIds || [])];
+        chat.settings.linkedWorldBookEntryExclusions = lineRestore
+          ? JSON.parse(JSON.stringify(lineRestore.linkedWorldBookEntryExclusions || {}))
+          : JSON.parse(JSON.stringify(savedSettings.linkedWorldBookEntryExclusions || {}));
         chat.settings.theme = savedSettings.theme;
         chat.settings.fontSize = savedSettings.fontSize;
         chat.settings.customCss = savedSettings.customCss;

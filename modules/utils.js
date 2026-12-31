@@ -56,6 +56,65 @@ function qqUndefinedFilter(content) {
 }
 // ========== QQ主屏幕Undefined过滤器结束 ==========
 
+// ========== 世界书逐条选择（每个聊天单独记排除项，旧数据默认全选） ==========
+// chat.settings.linkedWorldBookIds 仍是关联的书；
+// chat.settings.linkedWorldBookEntryExclusions = { [bookId]: [entryId, ...] }
+// 只记“这条聊天里关掉的条目”，没有这个字段的旧聊天 = 全部条目照旧生效。
+(function () {
+  function entryId(entry, index) {
+    if (entry && entry.relationshipEntryId) return String(entry.relationshipEntryId);
+    const source = JSON.stringify([(entry && entry.comment) || '', (entry && entry.content) || '']);
+    let hash = 2166136261;
+    for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619);
+    return `entry_${index}_${(hash >>> 0).toString(36)}`;
+  }
+  function entriesOf(book) {
+    if (!book) return [];
+    if (typeof book.content === 'string') {
+      return book.content.trim() ? [{ content: book.content, comment: book.name || '', enabled: true }] : [];
+    }
+    return Array.isArray(book.content) ? book.content.filter(e => e && typeof e.content === 'string') : [];
+  }
+  function excludedIds(settings, bookId) {
+    const map = settings && settings.linkedWorldBookEntryExclusions;
+    const list = map && typeof map === 'object' ? map[String(bookId)] : null;
+    return new Set(Array.isArray(list) ? list.map(String) : []);
+  }
+  // 这条聊天里真正生效的条目：原书启用 且 没被这条聊天关掉
+  function activeEntries(settings, book) {
+    const excluded = excludedIds(settings, book && book.id);
+    return entriesOf(book).filter((entry, index) =>
+      entry.enabled !== false && !excluded.has(entryId(entry, index)));
+  }
+  function entryTitle(entry, index) {
+    const title = String((entry && (entry.comment || entry.name || entry.title)) || '').trim();
+    if (title) return title;
+    const text = String((entry && entry.content) || '').replace(/\s+/g, ' ').trim();
+    return text ? text.slice(0, 42) : `条目 ${index + 1}`;
+  }
+  // 从设置页勾选 DOM 收集 { linkedWorldBookIds, linkedWorldBookEntryExclusions }
+  function collectFromDom(container) {
+    const linkedWorldBookIds = [];
+    const linkedWorldBookEntryExclusions = {};
+    if (!container) return { linkedWorldBookIds, linkedWorldBookEntryExclusions };
+    container.querySelectorAll('.wb-book-group').forEach(group => {
+      const bookId = group._bookId !== undefined ? group._bookId : group.dataset.bookId;
+      const entryBoxes = Array.from(group.querySelectorAll('.wb-entry-checkbox:not(:disabled)'));
+      const checkedCount = entryBoxes.filter(cb => cb.checked).length;
+      const bookBox = group.querySelector('.wb-book-checkbox');
+      const linked = entryBoxes.length > 0 ? checkedCount > 0 : !!(bookBox && bookBox.checked);
+      if (linked || group._isGlobal) {
+        linkedWorldBookIds.push(bookId);
+        const excluded = entryBoxes.filter(cb => !cb.checked).map(cb => cb.dataset.entryId);
+        if (excluded.length > 0) linkedWorldBookEntryExclusions[String(bookId)] = excluded;
+      }
+    });
+    return { linkedWorldBookIds, linkedWorldBookEntryExclusions };
+  }
+  window.WorldBookSelection = { entryId, entriesOf, excludedIds, activeEntries, entryTitle, collectFromDom };
+})();
+// ========== 世界书逐条选择结束 ==========
+
 // ========== 货币映射配置 ==========
 // 1 单位货币折合的人民币金额。除 INR、VND 外，外币汇率取自中国外汇交易中心中间价。
 // https://www.chinamoney.com.cn/chinese/bkccpr/index.html?tab=2
@@ -925,15 +984,18 @@ async function calculateCurrentContextTokens() {
 
   let fullContextString = '';
 
-  const linkedBookIds = Array.from(document.querySelectorAll('#world-book-checkboxes-container input:checked')).map(cb => cb.value.replace('book_', ''));
+  const wbSelection = window.WorldBookSelection.collectFromDom(
+    document.getElementById('world-book-checkboxes-container'));
   const globalBookIds = state.worldBooks.filter(wb => wb.isGlobal).map(wb => wb.id);
-  const allBookIds = [...new Set([...linkedBookIds, ...globalBookIds])];
+  const allBookIds = [...new Set([...wbSelection.linkedWorldBookIds, ...globalBookIds].map(String))];
 
   if (allBookIds.length > 0) {
     const linkedContents = allBookIds.map(bookId => {
-      const worldBook = state.worldBooks.find(wb => wb.id === bookId);
-      if (!worldBook || !Array.isArray(worldBook.content)) return '';
-      return worldBook.content.filter(e => e.enabled !== false).map(e => e.content).join('\n');
+      const worldBook = state.worldBooks.find(wb => String(wb.id) === bookId);
+      if (!worldBook) return '';
+      return window.WorldBookSelection.activeEntries(
+        { linkedWorldBookEntryExclusions: wbSelection.linkedWorldBookEntryExclusions }, worldBook)
+        .map(e => e.content).join('\n');
     }).filter(Boolean).join('\n');
     fullContextString += linkedContents;
   }

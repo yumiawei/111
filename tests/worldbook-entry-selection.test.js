@@ -1,0 +1,149 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+
+function loadSelection() {
+  const src = read('modules/utils.js');
+  const start = src.indexOf('// ========== 世界书逐条选择');
+  const end = src.indexOf('// ========== 世界书逐条选择结束 ==========');
+  assert.ok(start >= 0 && end > start, 'utils.js 应包含世界书逐条选择 helper');
+  const ctx = { window: {} };
+  vm.createContext(ctx);
+  vm.runInContext(src.slice(start, end), ctx);
+  return ctx.window.WorldBookSelection;
+}
+
+const book = {
+  id: 'book1',
+  name: '顾言_世界书',
+  content: [
+    { comment: '爱是伸出又缩回的手', content: '甲', enabled: true },
+    { comment: '好感度法则', content: '乙', enabled: true },
+    { comment: '关掉的', content: '丙', enabled: false },
+    { content: '没有备注的条目内容', enabled: true }
+  ]
+};
+
+test('旧数据没有排除表时，启用条目全部生效', () => {
+  const sel = loadSelection();
+  assert.deepEqual([...sel.activeEntries({}, book).map(e => e.content)], ['甲', '乙', '没有备注的条目内容']);
+  assert.deepEqual([...sel.activeEntries(undefined, book).map(e => e.content)], ['甲', '乙', '没有备注的条目内容']);
+});
+
+test('逐条关掉后只排除那一条，其它聊天不受影响', () => {
+  const sel = loadSelection();
+  const id = sel.entryId(book.content[1], 1);
+  const settings = { linkedWorldBookEntryExclusions: { book1: [id] } };
+  assert.deepEqual([...sel.activeEntries(settings, book).map(e => e.content)], ['甲', '没有备注的条目内容']);
+  // 另一条聊天没关，照旧全开
+  assert.deepEqual([...sel.activeEntries({}, book).map(e => e.content)], ['甲', '乙', '没有备注的条目内容']);
+  // 排除表里是别的书，不影响这本
+  assert.equal(sel.activeEntries({ linkedWorldBookEntryExclusions: { other: [id] } }, book).length, 3);
+});
+
+test('条目 ID 与人脉系统一致，编辑保存后不失效', () => {
+  const sel = loadSelection();
+  assert.equal(sel.entryId({ relationshipEntryId: 'rel_1', comment: 'x', content: 'y' }, 0), 'rel_1');
+  assert.equal(sel.entryId(book.content[0], 0), sel.entryId({ ...book.content[0] }, 0));
+});
+
+test('collectFromDom 收集关联书与关掉的条目，全关的全局书也记排除', () => {
+  const sel = loadSelection();
+  const entry = (checked, entryId, disabled = false) => ({
+    checked, disabled, dataset: { entryId },
+    classList: { contains: c => c === 'wb-entry-checkbox' }
+  });
+  const group = (bookId, isGlobal, entries, bookChecked) => ({
+    _bookId: bookId, _isGlobal: isGlobal, dataset: { bookId: String(bookId) },
+    querySelector: () => ({ checked: bookChecked }),
+    querySelectorAll: sel2 => entries.filter(e => sel2.includes(':disabled') ? !e.disabled : true)
+  });
+  const container = {
+    querySelectorAll: () => [
+      group('b1', false, [entry(true, 'e1'), entry(false, 'e2'), entry(false, 'e3', true)], true),
+      group('b2', false, [entry(false, 'e4')], false),
+      group('b3', true, [entry(false, 'e5'), entry(false, 'e6')], false)
+    ]
+  };
+  const result = sel.collectFromDom(container);
+  assert.deepEqual([...result.linkedWorldBookIds], ['b1', 'b3']);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.linkedWorldBookEntryExclusions)), { b1: ['e2'], b3: ['e5', 'e6'] });
+});
+
+test('渲染出展开的集合与逐条勾选，关一条后收集结果正确', () => {
+  const sel = loadSelection();
+  class El {
+    constructor(tag) {
+      this.tagName = tag; this.children = []; this.dataset = {}; this.style = {};
+      this.className = ''; this._text = ''; this.checked = false; this.disabled = false;
+      this.classList = { contains: c => this.className.split(' ').includes(c) };
+    }
+    set textContent(v) { this._text = v; this.children = []; }
+    get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+    set innerHTML(v) { if (!v) { this.children = []; this._text = ''; } }
+    get innerHTML() { return ''; }
+    append(...kids) { this.children.push(...kids); }
+    appendChild(kid) { this.children.push(kid); return kid; }
+    setAttribute() {}
+    addEventListener() {}
+    querySelectorAll(selector) {
+      const classes = selector.split(',').map(s => s.trim().replace(/^\./, '').replace(':not(:disabled)', ''));
+      const wantEnabled = selector.includes(':not(:disabled)');
+      const found = [];
+      const walk = el => el.children.forEach(kid => {
+        if (classes.some(c => kid.className.split(' ').includes(c)) && (!wantEnabled || !kid.disabled)) found.push(kid);
+        walk(kid);
+      });
+      walk(this);
+      return found;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  }
+  const frag = read('src/js-bundles/event-bindings-a/console-and-worldbook-editor.jsfrag');
+  const start = frag.indexOf('    // 世界书集合展开');
+  const end = frag.indexOf('    function updateWorldBookSelectionDisplay()');
+  assert.ok(start >= 0 && end > start);
+  const ctx = {
+    window: { WorldBookSelection: sel },
+    document: { createElement: tag => new El(tag) },
+    worldBookCheckboxesContainer: new El('div')
+  };
+  vm.createContext(ctx);
+  vm.runInContext(frag.slice(start, end), ctx);
+  const container = new El('div');
+  const chat = { settings: { linkedWorldBookIds: ['book1'],
+    linkedWorldBookEntryExclusions: { book1: [sel.entryId(book.content[1], 1)] } } };
+  ctx.renderWorldBookSelection(container, [], [book], chat);
+  const groups = container.querySelectorAll('.wb-book-group');
+  assert.equal(groups.length, 1);
+  const entryBoxes = groups[0].querySelectorAll('.wb-entry-checkbox');
+  assert.equal(entryBoxes.length, 4);
+  assert.deepEqual(entryBoxes.map(cb => cb.checked), [true, false, false, true]);
+  assert.equal(entryBoxes[2].disabled, true, '原书关闭的条目不可勾');
+  const bookBox = groups[0].querySelector('.wb-book-checkbox');
+  assert.equal(bookBox.checked, true);
+  assert.equal(bookBox.indeterminate, true, '部分条目关掉时书名处半选');
+  assert.match(groups[0].textContent, /顾言_世界书/);
+  assert.match(groups[0].textContent, /爱是伸出又缩回的手/);
+  const collected = sel.collectFromDom(container);
+  assert.deepEqual([...collected.linkedWorldBookIds], ['book1']);
+  assert.deepEqual(JSON.parse(JSON.stringify(collected.linkedWorldBookEntryExclusions)),
+    { book1: [sel.entryId(book.content[1], 1)] });
+});
+
+test('人物设置里是集合展开逐条勾选，保存写排除表', () => {
+  const consoleFrag = read('src/js-bundles/event-bindings-a/console-and-worldbook-editor.jsfrag');
+  assert.match(consoleFrag, /renderWorldBookSelection/);
+  assert.match(consoleFrag, /wb-entry-checkbox/);
+  assert.match(consoleFrag, /wb-book-expand/);
+  assert.match(consoleFrag, /syncWorldBookGroup/);
+  const chatFrag = read('src/js-bundles/event-bindings-a/chat-settings-and-members.jsfrag');
+  assert.match(chatFrag, /linkedWorldBookEntryExclusions = worldBookSelection\.linkedWorldBookEntryExclusions/);
+  // 主回复按排除表过滤
+  const trigger = read('src/js-bundles/trigger-response/request-setup.jsfrag');
+  assert.match(trigger, /WorldBookSelection\.activeEntries\(chat\.settings, worldBook\)/);
+});

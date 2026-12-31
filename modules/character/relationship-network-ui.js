@@ -687,13 +687,16 @@
       if (page.member) options.value = N.key(current.member.id);
     }
     const information = element('div', '', 'cn-stack');
-    const worldBooks = () => [...document.querySelectorAll('#world-book-checkboxes-container input[type="checkbox"]')]
-      .filter(box => box.checked && box.value.startsWith('book_')).map(box => box.value.slice(5));
-    const inputsExist = !!document.querySelector('#world-book-checkboxes-container input[type="checkbox"]');
+    const worldBookSelection = () => window.WorldBookSelection
+      ? window.WorldBookSelection.collectFromDom(document.getElementById('world-book-checkboxes-container'))
+      : { linkedWorldBookIds: [], linkedWorldBookEntryExclusions: {} };
+    const inputsExist = !!document.querySelector('#world-book-checkboxes-container .wb-book-group');
     let renderNumber = 0;
     async function render() {
       const number = ++renderNumber;
-      const config = { memberId: chat.isGroup ? options.value : undefined, ...(inputsExist ? { ownBooks: worldBooks() } : {}) };
+      const selection = worldBookSelection();
+      const config = { memberId: chat.isGroup ? options.value : undefined,
+        ...(inputsExist ? { ownBooks: selection.linkedWorldBookIds, ownExclusions: selection.linkedWorldBookEntryExclusions } : {}) };
       const result = N.plan(chat, config);
       const texts = await N.renderBooks([...result.effectiveBooks.values()]);
       if (number !== renderNumber) return;

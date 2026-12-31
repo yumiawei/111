@@ -6298,7 +6298,7 @@ ${linkedContents}
       const worldBookContext = (chat.settings.linkedWorldBookIds || []).map(bookId =>
         state.worldBooks.find(wb => wb.id === bookId)
       ).filter(Boolean).map(book =>
-        `## 世界书《${book.name}》设定:\n${book.content.filter(e => e.enabled).map(e => `- ${e.content}`).join('\n')}`
+        `## 世界书《${book.name}》设定:\n${window.WorldBookSelection.activeEntries(chat.settings, book).map(e => `- ${e.content}`).join('\n')}`
       ).join('\n');
 
       const longTermMemory = getMemoryContextForPrompt(chat);
@@ -6430,7 +6430,7 @@ ${linkedContents}
         const worldBookContext = (chat.settings.linkedWorldBookIds || []).map(bookId =>
           state.worldBooks.find(wb => wb.id === bookId)
         ).filter(Boolean).map(book =>
-          `## 世界书《${book.name}》设定:\n${book.content.filter(e => e.enabled).map(e => `- ${e.content}`).join('\n')}`
+          `## 世界书《${book.name}》设定:\n${window.WorldBookSelection.activeEntries(chat.settings, book).map(e => `- ${e.content}`).join('\n')}`
         ).join('\n');
 
         // 3. 长期记忆

@@ -711,9 +711,9 @@
 
     if (allWorldBookIds.length > 0) {
       const linkedContents = allWorldBookIds.map(bookId => {
-        const worldBook = state.worldBooks.find(wb => wb.id === bookId);
+        const worldBook = state.worldBooks.find(wb => String(wb.id) === String(bookId));
         const content = Array.isArray(worldBook?.content)
-          ? worldBook.content.filter(entry => entry.enabled !== false).map(entry => entry.content).filter(Boolean).join('\n\n')
+          ? window.WorldBookSelection.activeEntries(chat.settings, worldBook).map(entry => entry.content).filter(Boolean).join('\n\n')
           : worldBook?.content;
         return content ? `\n\n## 世界书: ${worldBook.name}\n${content}` : '';
       }).filter(Boolean).join('');
@@ -1455,9 +1455,9 @@ ${linkedContents}
 
     if (allWorldBookIds.length > 0) {
       const linkedContents = allWorldBookIds.map(bookId => {
-        const worldBook = state.worldBooks.find(wb => wb.id === bookId);
+        const worldBook = state.worldBooks.find(wb => String(wb.id) === String(bookId));
         const content = Array.isArray(worldBook?.content)
-          ? worldBook.content.filter(entry => entry.enabled !== false).map(entry => entry.content).filter(Boolean).join('\n\n')
+          ? window.WorldBookSelection.activeEntries(chat.settings, worldBook).map(entry => entry.content).filter(Boolean).join('\n\n')
           : worldBook?.content;
         return content ? `\n\n## 世界书: ${worldBook.name}\n${content}` : '';
       }).filter(Boolean).join('');

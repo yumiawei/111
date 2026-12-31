@@ -70,10 +70,9 @@
 
     if (allWorldBookIds.length > 0) {
       const linkedContents = allWorldBookIds.map(bookId => {
-        const worldBook = state.worldBooks.find(wb => wb.id === bookId);
+        const worldBook = state.worldBooks.find(wb => String(wb.id) === String(bookId));
         if (!worldBook || !Array.isArray(worldBook.content)) return '';
-        const enabledEntries = worldBook.content
-          .filter(entry => entry.enabled !== false)
+        const enabledEntries = window.WorldBookSelection.activeEntries(chat.settings, worldBook)
           .map(entry => `- ${entry.content}`)
           .join('\n');
         return enabledEntries ? `\n## 来自《${worldBook.name}》:\n${enabledEntries}` : '';

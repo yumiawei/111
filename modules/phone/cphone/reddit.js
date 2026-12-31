@@ -197,7 +197,7 @@
     const filteredHistory = await filterHistoryWithDoNotSendRules(recentHistory_RAW, activeCharacterId);
     const recentHistoryWithUser = filteredHistory.map(msg => `${msg.role === 'user' ? userDisplayNameForAI : chat.name}: ${String(msg.content).substring(0, 30)}...`).join('\n');
     const longTermMemoryContext = await getMemoryContextForPromptAsync(chat, { queryText: recentHistoryWithUser }) || '无';
-    const worldBookContext = (chat.settings.linkedWorldBookIds || []).map(bookId => state.worldBooks.find(wb => wb.id === bookId)).filter(Boolean).map(book => `\n## 世界书《${book.name}》:\n${book.content.filter(e => e.enabled).map(e => `- ${e.content}`).join('\n')}`).join('');
+    const worldBookContext = (chat.settings.linkedWorldBookIds || []).map(bookId => state.worldBooks.find(wb => wb.id === bookId)).filter(Boolean).map(book => `\n## 世界书《${book.name}》:\n${window.WorldBookSelection.activeEntries(chat.settings, book).map(e => `- ${e.content}`).join('\n')}`).join('');
     const systemPrompt = `
 # 你的任务
 你是一个虚拟用户画像分析师。你的任务是扮演角色"${chat.name}"，根据TA的人设、所处的世界观、长期记忆、以及与用户（${userDisplayNameForAI}）的最近互动，**推测TA现在最可能在 Reddit 上浏览或搜索的关键词**。

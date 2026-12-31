@@ -169,7 +169,7 @@
     const limit = window.ShortTermMemory?.effectiveLimit(chat) ?? (parseInt(chat.settings.maxMemory) || 200);
     const history = await filterHistoryWithDoNotSendRules(chat.history.slice(-limit), chat.id);
     const worldBook = state.worldBooks.filter(book => book.isGlobal || chat.settings.linkedWorldBookIds?.includes(book.id))
-      .flatMap(book => (book.content || []).filter(entry => entry.enabled !== false).map(entry => entry.content));
+      .flatMap(book => window.WorldBookSelection.activeEntries(chat.settings, book).map(entry => entry.content));
     const system = [
       '模拟角色“' + (chat.originalName || chat.name) + '”在自己手机 QQ 上的日常对话。角色当地时间：' + now.dateKey + ' ' + now.timeText + '。',
       targetId ? '只续写指定会话，沿用 threadId，只返回新的 3 至 8 条简短消息。' :

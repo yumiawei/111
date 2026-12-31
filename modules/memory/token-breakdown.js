@@ -23,14 +23,17 @@ window.openTokenBreakdown = async function() {
 
   // 1. 世界书
   let worldBookStr = '';
-  const linkedBookIds = Array.from(document.querySelectorAll('#world-book-checkboxes-container input:checked')).map(cb => cb.value.replace('book_', ''));
+  const wbSelection = window.WorldBookSelection.collectFromDom(
+    document.getElementById('world-book-checkboxes-container'));
   const globalBookIds = state.worldBooks.filter(wb => wb.isGlobal).map(wb => wb.id);
-  const allBookIds = [...new Set([...linkedBookIds, ...globalBookIds])];
+  const allBookIds = [...new Set([...wbSelection.linkedWorldBookIds, ...globalBookIds].map(String))];
   if (allBookIds.length > 0) {
     worldBookStr = allBookIds.map(bookId => {
-      const wb = state.worldBooks.find(w => w.id === bookId);
-      if (!wb || !Array.isArray(wb.content)) return '';
-      return wb.content.filter(e => e.enabled !== false).map(e => e.content).join('\n');
+      const wb = state.worldBooks.find(w => String(w.id) === bookId);
+      if (!wb) return '';
+      return window.WorldBookSelection.activeEntries(
+        { linkedWorldBookEntryExclusions: wbSelection.linkedWorldBookEntryExclusions }, wb)
+        .map(e => e.content).join('\n');
     }).filter(Boolean).join('\n');
   }
   parts.push({ name: '世界书', tokens: estimateTokens(worldBookStr) });

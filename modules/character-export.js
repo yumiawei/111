@@ -443,6 +443,12 @@
         oldId => worldBookIdMap.get(String(oldId)) || oldId
       );
     }
+    if (chatData.settings.linkedWorldBookEntryExclusions
+        && typeof chatData.settings.linkedWorldBookEntryExclusions === 'object') {
+      chatData.settings.linkedWorldBookEntryExclusions = Object.fromEntries(
+        Object.entries(chatData.settings.linkedWorldBookEntryExclusions)
+          .map(([oldId, entryIds]) => [String(worldBookIdMap.get(String(oldId)) || oldId), entryIds]));
+    }
 
     // 如果PNG导入带了头像，用PNG的头像覆盖（因为PNG本身就是头像图片）
     if (avatarBase64FromPng) {

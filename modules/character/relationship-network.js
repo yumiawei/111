@@ -146,7 +146,7 @@
     return people().filter(person => key(person.id) !== key(owner.id) && person.groupId === owner.groupId && !explicit.has(key(person.id)));
   }
 
-  function plan(chat, { memberId, members, ownBooks, baseEmitted = true, includeBaseDetails = true } = {}) {
+  function plan(chat, { memberId, members, ownBooks, ownExclusions, baseEmitted = true, includeBaseDetails = true } = {}) {
     const books = new Map(catalog().map(book => [key(book.id), book]));
     const base = new Map();
     for (const id of unique(ownBooks ?? chat.settings?.linkedWorldBookIds)) {
@@ -204,7 +204,8 @@
     if (includeBaseDetails) {
       for (const [id, labels] of base) {
         const book = books.get(id);
-        const active = entries(book).filter(entry => entry.enabled !== false);
+        const ownExcluded = new Set(unique((ownExclusions ?? chat.settings?.linkedWorldBookEntryExclusions)?.[id]));
+        const active = entries(book).filter(entry => entry.enabled !== false && !ownExcluded.has(entry.id));
         if (active.length) effectiveBooks.set(id, { book, sources: labels, entries: active });
       }
     }

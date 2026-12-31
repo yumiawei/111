@@ -40,10 +40,10 @@
 
     if (allWorldBookIds.length > 0) {
       const linkedContents = allWorldBookIds.map(bookId => {
-        const worldBook = state.worldBooks.find(wb => wb.id === bookId);
+        const worldBook = state.worldBooks.find(wb => String(wb.id) === String(bookId));
         if (!worldBook || !Array.isArray(worldBook.content)) return '';
 
-        const formattedEntries = worldBook.content.map(entry => {
+        const formattedEntries = window.WorldBookSelection.activeEntries(chat.settings, worldBook).map(entry => {
           let entryString = `\n### 条目: ${entry.comment || '无备注'}\n`;
 
           entryString += `**内容:**\n${entry.content}`;
