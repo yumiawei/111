@@ -228,8 +228,8 @@
                 ❌
               </div>
               <div style="flex: 1;">
-                <div style="font-weight: 600; color: #f44;">${escapeHtml(card.fileName)}</div>
-                <div style="font-size: 13px; color: #f44; margin-top: 5px;">解析失败: ${escapeHtml(card.error)}</div>
+                <div style="font-weight: 600; color: #f44;">${escapeHTML(card.fileName)}</div>
+                <div style="font-size: 13px; color: #f44; margin-top: 5px;">解析失败: ${escapeHTML(card.error)}</div>
               </div>
             </div>
           </div>
@@ -259,12 +259,12 @@
                  style="width: 60px; height: 60px; border-radius: 8px; object-fit: cover;"
                  onerror="this.src='https://i.postimg.cc/y8xWzCqj/anime-boy.jpg'">
             <div style="flex: 1;">
-              <div style="font-weight: 600; margin-bottom: 5px;">${escapeHtml(name)}</div>
-              <div style="font-size: 13px; color: #666; margin-bottom: 5px;">${escapeHtml(previewDesc)}</div>
+              <div style="font-weight: 600; margin-bottom: 5px;">${escapeHTML(name)}</div>
+              <div style="font-size: 13px; color: #666; margin-bottom: 5px;">${escapeHTML(previewDesc)}</div>
               <div style="font-size: 12px; color: #999;">
                 <span style="background: #e3f2fd; padding: 2px 8px; border-radius: 4px; margin-right: 5px;">${card.fileType.toUpperCase()}</span>
                 ${card.isEPhoneFormat ? '<span style="background: #e8f5e9; color: #2e7d32; padding: 2px 8px; border-radius: 4px; margin-right: 5px;">小手机</span>' : ''}
-                ${escapeHtml(card.fileName)}
+                ${escapeHTML(card.fileName)}
               </div>
               ${hasDuplicate ? `
               <label style="display: block; margin-top: 10px; font-size: 13px; color: #666;">
@@ -361,7 +361,7 @@
           ${i + 1} / ${selectedCards.length}
         </div>
         <div style="font-size: 14px; color: #999;">
-          ${escapeHtml(card.fileName)}
+          ${escapeHTML(card.fileName)}
         </div>
         <div style="margin-top: 15px; width: 100%; height: 4px; background: #f0f0f0; border-radius: 2px; overflow: hidden;">
           <div style="width: ${((i + 1) / selectedCards.length * 100)}%; height: 100%; background: #4CAF50; transition: width 0.3s;"></div>
