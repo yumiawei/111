@@ -43,6 +43,132 @@
     }).filter(Boolean).join('\n\n');
   }
 
+
+  // 模型偶尔把 JSON 数组写坏：字符串里裸换行、尾逗号、甚至截断没闭合。
+  // 以前整段解析失败就把原文（含 thought_chain）当正文存下显示。
+  // 这里先修复再抢救：完整对象逐个解析，截断的尾巴提取 content，
+  // thought_chain 只保留类型供内部跳过，绝不落到正文。
+  function repairAiJsonText(text) {
+    const source = String(text || '');
+    let out = '';
+    let inString = false;
+    for (let i = 0; i < source.length; i++) {
+      const ch = source[i];
+      if (inString) {
+        if (ch === '\\') { out += ch + (source[i + 1] || ''); i++; continue; }
+        if (ch === '"') { inString = false; out += ch; continue; }
+        if (ch === '\n') { out += '\\n'; continue; }
+        if (ch === '\r') { out += '\\r'; continue; }
+        if (ch === '\t') { out += '\\t'; continue; }
+        out += ch;
+      } else {
+        if (ch === '"') inString = true;
+        out += ch;
+      }
+    }
+    // 去掉字符串外的尾逗号
+    let cleaned = '';
+    inString = false;
+    for (let i = 0; i < out.length; i++) {
+      const ch = out[i];
+      if (inString) {
+        cleaned += ch;
+        if (ch === '\\') { cleaned += out[i + 1] || ''; i++; }
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      if (ch === ',' && /^\s*[\]}]/.test(out.slice(i + 1))) continue;
+      cleaned += ch;
+    }
+    return cleaned;
+  }
+
+  function tryParseAiJsonArray(text) {
+    for (const candidate of [text, repairAiJsonText(text)]) {
+      try {
+        const parsed = JSON.parse(candidate);
+        if (Array.isArray(parsed)) return parsed;
+      } catch (_) { /* 继续抢救 */ }
+    }
+    return null;
+  }
+
+  function extractAiJsonStringField(objectText, field) {
+    const match = new RegExp(`"${field}"\\s*:\\s*"`).exec(objectText);
+    if (!match) return '';
+    let raw = '';
+    for (let i = match.index + match[0].length; i < objectText.length; i++) {
+      const ch = objectText[i];
+      if (ch === '\\') { raw += ch + (objectText[i + 1] || ''); i++; continue; }
+      if (ch === '"' && /^\s*[,}]/.test(objectText.slice(i + 1))) break;
+      if (ch === '"' && i === objectText.length - 1) break;
+      raw += ch;
+    }
+    try {
+      return JSON.parse(`"${repairAiJsonText(`"${raw}"`).slice(1, -1)}"`);
+    } catch (_) {
+      return raw.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+    }
+  }
+
+  function salvageAiResponseArray(text) {
+    const source = String(text || '');
+    const arrayStart = source.indexOf('[');
+    if (arrayStart === -1 || !/"type"\s*:/.test(source.slice(arrayStart))) return null;
+    const chunks = [];
+    let depth = 0;
+    let objectStart = -1;
+    let inString = false;
+    for (let i = arrayStart; i < source.length; i++) {
+      const ch = source[i];
+      if (inString) {
+        if (ch === '\\') i++;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') { inString = true; continue; }
+      if (ch === '{') {
+        if (depth === 0) objectStart = i;
+        depth++;
+      } else if (ch === '}' && depth > 0) {
+        depth--;
+        if (depth === 0 && objectStart !== -1) {
+          chunks.push(source.slice(objectStart, i + 1));
+          objectStart = -1;
+        }
+      }
+    }
+    if (objectStart !== -1) chunks.push(source.slice(objectStart));
+    if (!chunks.length) return null;
+    const actions = [];
+    for (const chunk of chunks) {
+      let parsed = null;
+      for (const candidate of [chunk, repairAiJsonText(chunk)]) {
+        try { parsed = JSON.parse(candidate); break; } catch (_) { /* 提取字段 */ }
+      }
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        actions.push(parsed);
+        continue;
+      }
+      const type = extractAiJsonStringField(chunk, 'type');
+      if (!type) continue;
+      if (type === 'thought_chain' || type === 'thought_chain_block') {
+        actions.push({ type });
+        continue;
+      }
+      const content = ['content', 'message', 'dialogue', 'reply_content']
+        .map(field => extractAiJsonStringField(chunk, field)).find(value => value && value.trim());
+      if (content) {
+        const action = { type, content };
+        const name = extractAiJsonStringField(chunk, 'name');
+        if (name) action.name = name;
+        actions.push(action);
+      }
+    }
+    return actions.some(action => action.type) ? actions : null;
+  }
+
   function parseAiResponse(content, { cleanTextFallback = false, cleanFallbackAfterParsing = false } = {}) {
     if (!content) return [{
       type: 'text',
@@ -96,29 +222,29 @@
 
 
     if (trimmedContent.startsWith('[') && trimmedContent.endsWith(']')) {
-      try {
-        const parsed = JSON.parse(trimmedContent);
-        if (Array.isArray(parsed)) {
-          console.log("解析成功：标准JSON数组格式。");
-          return prefixResults.concat(parsed);
-        }
-      } catch (e) {
-        console.warn("标准JSON数组解析失败，将尝试强力提取...");
+      const parsed = tryParseAiJsonArray(trimmedContent);
+      if (parsed) {
+        console.log("解析成功：标准JSON数组格式。");
+        return prefixResults.concat(parsed);
       }
+      console.warn("标准JSON数组解析失败，将尝试强力提取...");
     }
 
 
     const embeddedArray = findEmbeddedAiResponseArray(trimmedContent);
     if (embeddedArray) {
-      try {
-        const parsed = JSON.parse(embeddedArray.text);
-        if (Array.isArray(parsed)) {
-          console.log("解析成功：通过强力提取 [ ... } ... ] 模式。");
-          return prefixResults.concat(parsed);
-        }
-      } catch (e) {
-        console.warn("强力提取 [ ... } ... ] 失败，将尝试提取单个对象...");
+      const parsed = tryParseAiJsonArray(embeddedArray.text);
+      if (parsed) {
+        console.log("解析成功：通过强力提取 [ ... } ... ] 模式。");
+        return prefixResults.concat(parsed);
       }
+      console.warn("强力提取 [ ... } ... ] 失败，将尝试抢救对象...");
+    }
+
+    const salvaged = salvageAiResponseArray(trimmedContent);
+    if (salvaged) {
+      console.log("解析成功：抢救坏掉/截断的JSON数组，thought_chain不显示。");
+      return prefixResults.concat(salvaged);
     }
 
 

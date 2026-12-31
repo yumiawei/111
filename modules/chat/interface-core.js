@@ -441,6 +441,19 @@
       return out;
     };
     const source = String(text ?? '');
+    // 旧消息若已把整段线上 JSON（含 thought_chain）当正文存下，
+    // 显示时重新解析，只留可见正文，思维链和 stage_check 都不露。
+    if (/^\s*\[/.test(source) && /"type"\s*:\s*"thought_chain"/.test(source)
+      && typeof (window.parseAiResponse || globalThis.parseAiResponse) === 'function') {
+      try {
+        const visible = (window.parseAiResponse || globalThis.parseAiResponse)(source, { cleanTextFallback: true })
+          .filter(action => action && !['thought_chain', 'thought_chain_block'].includes(action.type))
+          .map(action => [action.content, action.message, action.dialogue]
+            .find(value => typeof value === 'string' && value.trim()) || '')
+          .filter(Boolean);
+        if (visible.length) return visible.join('\n\n');
+      } catch (_) { /* 落回普通剥离 */ }
+    }
     if (!source.includes('```')) return stripSegment(source);
     return source.split(/(```[\s\S]*?(?:```|$))/g)
       .map(part => part.startsWith('```') ? part : stripSegment(part)).join('');
