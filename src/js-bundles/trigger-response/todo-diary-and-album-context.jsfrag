@@ -233,6 +233,11 @@
       } else if (chat.settings.isOfflineMode && window.buildOfflineFormatReminder) {
         messagesPayload.push({ role: 'user', content: window.buildOfflineFormatReminder(chat) });
       }
+      // 状况栏预设：这条线选了就每轮末尾钉一遍要求，不存历史。
+      const statusBarReminder = window.buildStatusBarReminder?.(chat);
+      if (statusBarReminder) {
+        messagesPayload.push({ role: 'user', content: statusBarReminder });
+      }
 
       if (window.GenerationAdjustments && !options.candidateContent && !options.wechatProfile) {
         generationGuidance = await window.GenerationAdjustments.prepare(chat, options);

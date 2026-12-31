@@ -3704,6 +3704,10 @@ window.initEventBindingsA = async function(state, db) {
     }
 
 
+    // 状况栏预设自动关联世界书后要刷新勾选列表，暴露给预设模块用。
+    window.renderWorldBookSelection = renderWorldBookSelection;
+    window.updateWorldBookSelectionDisplay = updateWorldBookSelectionDisplay;
+
     worldBookSelectBox.addEventListener('click', (e) => {
       e.stopPropagation();
       // 世界书要展开逐条勾选，始终用内嵌展开列表，不走扁平弹窗
@@ -4354,6 +4358,7 @@ window.initEventBindingsA = async function(state, db) {
       const offlineContinuousToggle = document.getElementById('offline-continuous-layout-toggle');
       if (offlineContinuousToggle) offlineContinuousToggle.checked = chat.settings.offlineContinuousLayout || false;
       await renderOfflinePresetSelector(chat);
+      await window.StatusBarPresets?.renderSelect(chat);
 
 
 

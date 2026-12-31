@@ -315,6 +315,11 @@ ${linkedContents}
       } else if (chat.settings.isOfflineMode && window.buildOfflineFormatReminder) {
         messagesForApi.push({ role: 'user', content: window.buildOfflineFormatReminder(chat) });
       }
+      // 状况栏预设：推进也带，这条线选了就每轮末尾钉一遍。
+      const statusBarReminder = window.buildStatusBarReminder?.(chat);
+      if (statusBarReminder) {
+        messagesForApi.push({ role: 'user', content: statusBarReminder });
+      }
 
       let isGemini = isGeminiNativeUrl(proxyUrl);
       const propelGuidance = window.GenerationAdjustments ? await window.GenerationAdjustments.prepare(chat, { manual: true }) : null;

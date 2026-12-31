@@ -427,7 +427,12 @@ window.initEventBindingsB = function(state, db) {
           linkedWorldBookEntryExclusions[String(resolvedId)] = [...entryIds];
         }
       }
-      return { linkedWorldBookIds: resolvedBookIds, linkedWorldBookEntryExclusions, offlinePresetId: resolvedPresetId };
+      return {
+        linkedWorldBookIds: resolvedBookIds,
+        linkedWorldBookEntryExclusions,
+        offlinePresetId: resolvedPresetId,
+        resolvedIdBySnapshotId: Object.fromEntries(resolvedIdBySnapshotId)
+      };
     }
 
     // 保存记忆存档
@@ -446,6 +451,8 @@ window.initEventBindingsB = function(state, db) {
         const offlineSettings = captureOfflineSettings(chat);
         const thoughtsBundle = captureThoughtsBundle(chat);
         const lineBundle = await captureLineBundle(chat, offlineSettings);
+        const statusBarBundle = window.StatusBarPresets
+          ? await window.StatusBarPresets.capture(chat) : null;
         // 创建存档对象
         const archive = {
           id: Date.now(),
@@ -477,6 +484,9 @@ window.initEventBindingsB = function(state, db) {
 
             // 心声整包（开关/注入/当前心声/历史，不同线不同，读档整包换回）
             thoughtsBundle,
+
+            // 状况栏整包（快照+预设本体，不同线不同，读档整包换回）
+            statusBarBundle,
 
             // 人设和头像
             settings: {
@@ -544,6 +554,8 @@ window.initEventBindingsB = function(state, db) {
               linkedWorldBookIds: [...lineBundle.linkedWorldBookIds],
               linkedWorldBookEntryExclusions: JSON.parse(JSON.stringify(lineBundle.linkedWorldBookEntryExclusions || {})),
               offlinePresetId: offlineSettings.offlinePresetId,
+              statusBar: statusBarBundle?.statusBar
+                ? JSON.parse(JSON.stringify(statusBarBundle.statusBar)) : null,
 
               // 其他设置
               theme: chat.settings.theme,
@@ -583,7 +595,7 @@ window.initEventBindingsB = function(state, db) {
 
         await updateMemoryArchives(chat, archives => [...archives, archive]);
 
-        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设、线下设置、心声、世界书、正则和预设也一起存好啦！`);
+        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设、线下设置、心声、世界书、正则、预设和状况栏也一起存好啦！`);
       } catch (error) {
         console.error('保存记忆存档失败:', error);
         await showCustomAlert('保存失败', '保存记忆存档时出错，请重试。');
@@ -682,6 +694,9 @@ window.initEventBindingsB = function(state, db) {
         ['我的头像', archivePreviewImage(settings.myAvatar, '我的头像')],
         ['角色头像', archivePreviewImage(settings.aiAvatar, '角色头像')],
         ['离线预设', presetName || presetId],
+        ['状况栏预设', data.statusBarBundle?.statusBar?.enabled
+          ? (data.statusBarBundle.statusBar.name || '已选预设')
+          : (Object.prototype.hasOwnProperty.call(data, 'statusBarBundle') ? '未使用' : null)],
         ['关联世界书', worldBooks],
         ['渲染正则', renderingRules],
         ['语音', settings.enableTts == null ? null : settings.enableTts ? '开启' : '关闭'],
@@ -963,6 +978,13 @@ window.initEventBindingsB = function(state, db) {
         chat.settings.linkedWorldBookEntryExclusions = lineRestore
           ? JSON.parse(JSON.stringify(lineRestore.linkedWorldBookEntryExclusions || {}))
           : JSON.parse(JSON.stringify(savedSettings.linkedWorldBookEntryExclusions || {}));
+        // 状况栏整包换回：快照+预设本体按这条线存的来，绑的世界书
+        // 按整包恢复的 ID 重映射对上。旧存档没存状况栏时不动当前选择。
+        if (Object.prototype.hasOwnProperty.call(archive.data, 'statusBarBundle')
+          && window.StatusBarPresets) {
+          await window.StatusBarPresets.restore(
+            chat, archive.data.statusBarBundle, lineRestore?.resolvedIdBySnapshotId);
+        }
         chat.settings.theme = savedSettings.theme;
         chat.settings.fontSize = savedSettings.fontSize;
         chat.settings.customCss = savedSettings.customCss;

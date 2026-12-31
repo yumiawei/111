@@ -237,6 +237,21 @@
                     <div id="world-book-checkboxes-container" class="checkboxes-container"> </div>
                 </div>
             </div>
+            <div class="settings-item-block" id="status-bar-preset-group">
+                <label>状况栏预设</label>
+                <div class="settings-desc" style="margin-bottom: 8px;">每条线单独选，选了每轮回复末尾带状况栏；预设绑的世界书会自动关联进来，随记忆库存档一起走。</div>
+                <select id="status-bar-preset-select" class="settings-select" style="width:100%;"></select>
+                <div id="status-bar-preset-bound" class="settings-desc" style="margin-top: 6px;"></div>
+                <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+                    <button type="button" id="status-bar-preset-upload-btn" class="settings-full-btn" style="flex:1; min-width:70px;">上传</button>
+                    <button type="button" id="status-bar-preset-new-btn" class="settings-full-btn" style="flex:1; min-width:70px;">新建</button>
+                    <button type="button" id="status-bar-preset-edit-btn" class="settings-full-btn" style="flex:1; min-width:70px;">编辑</button>
+                    <button type="button" id="status-bar-preset-download-btn" class="settings-full-btn" style="flex:1; min-width:70px;">下载</button>
+                    <button type="button" id="status-bar-preset-delete-btn" class="settings-full-btn" style="flex:1; min-width:70px;">删除</button>
+                </div>
+                <input type="file" id="status-bar-preset-upload-input" accept=".json,application/json" multiple style="display:none">
+            </div>
+
             <div class="settings-item-block cn-entry-block">
                 <button type="button" class="cn-entry" data-character-network="chat" aria-haspopup="dialog" aria-controls="character-network-dialog">
                     <span class="cn-entry-icon" aria-hidden="true"></span>
