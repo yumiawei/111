@@ -386,25 +386,37 @@
         const row = document.createElement('div');
         row.style.cssText = 'display:flex;align-items:center;gap:4px;';
         const label = document.createElement('label');
-        label.style.cssText = 'flex:1;display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 4px;min-width:0;';
+        label.style.cssText = 'flex:1;display:flex;align-items:flex-start;gap:6px;cursor:pointer;padding:6px 4px;min-width:0;';
         const bookBox = document.createElement('input');
         bookBox.type = 'checkbox';
         bookBox.className = 'wb-book-checkbox';
         bookBox.value = `book_${book.id}`;
+        bookBox.style.cssText = 'flex-shrink:0;margin-top:3px;';
+        // 书名优先完整显示：书名独占一行可换行（最多两行），
+        // 统计信息小字放书名下方。以前书名与不收缩的统计挤同一行，
+        // 窄屏上书名被省略成一个字，根本认不出是哪本书。
+        const textWrap = document.createElement('span');
+        textWrap.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;';
         const nameEl = document.createElement('span');
         nameEl.className = 'wb-book-name';
-        nameEl.style.cssText = 'font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        nameEl.style.cssText = 'font-weight:600;line-height:1.35;overflow-wrap:anywhere;'
+          + 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;';
         nameEl.textContent = book.name || '未命名世界书';
+        nameEl.title = nameEl.textContent;
+        const metaEl = document.createElement('span');
+        metaEl.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;';
         const countEl = document.createElement('span');
         countEl.className = 'wb-book-count';
-        countEl.style.cssText = 'color:var(--text-secondary,#8a8a8a);font-size:12px;flex-shrink:0;';
-        label.append(bookBox, nameEl, countEl);
+        countEl.style.cssText = 'color:var(--text-secondary,#8a8a8a);font-size:11px;line-height:1.3;overflow-wrap:anywhere;';
+        metaEl.appendChild(countEl);
         if (book.isGlobal) {
           const tag = document.createElement('span');
-          tag.style.cssText = 'color:#ff5722;font-size:12px;flex-shrink:0;';
+          tag.style.cssText = 'color:#ff5722;font-size:11px;flex-shrink:0;';
           tag.textContent = '[全局]';
-          label.appendChild(tag);
+          metaEl.appendChild(tag);
         }
+        textWrap.append(nameEl, metaEl);
+        label.append(bookBox, textWrap);
         row.appendChild(label);
 
         const entryList = document.createElement('div');
@@ -450,9 +462,10 @@
               : isLinked && (included.has(entryId)
                 || (!disabledInBook && !excluded.has(entryId)));
             const textWrap = document.createElement('span');
-            textWrap.style.cssText = 'min-width:0;';
+            textWrap.style.cssText = 'flex:1;min-width:0;';
             const titleEl = document.createElement('span');
-            titleEl.style.cssText = 'display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+            titleEl.style.cssText = 'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;'
+              + 'overflow:hidden;line-height:1.35;overflow-wrap:anywhere;';
             titleEl.textContent = (selection ? selection.entryTitle(entry, index) : `条目 ${index + 1}`)
               + (disabledInBook ? '（原书默认关，可勾选打开）' : '');
             textWrap.appendChild(titleEl);
