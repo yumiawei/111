@@ -71,15 +71,144 @@
     };
   }
 
+  // ===== 从世界书注入（照 LEPhone：状况栏下单独选世界书，
+  // 这里细到逐条勾选）=====
+  // 选中条目存 chat.settings.statusBarWorldbookEntries：
+  // [{ bookId, entryId, bookName, entryName, content }]，与预设选择
+  // 互相独立（没选预设也能只靠世界书条目出状况栏）。content 是
+  // 选中时的快照兜底；生成时优先读世界书里的现行条目，改了条目
+  // 立刻生效，书/条目被删了照快照继续用。entryId 与世界书逐条
+  // 选择同一套（relationshipEntryId 优先），改条目名不失效。
+  function wbEntriesOf(book) {
+    if (window.WorldBookSelection?.entriesOf) return window.WorldBookSelection.entriesOf(book);
+    if (!book) return [];
+    if (typeof book.content === 'string') {
+      return book.content.trim() ? [{ content: book.content, comment: book.name || '', enabled: true }] : [];
+    }
+    return Array.isArray(book.content) ? book.content.filter(e => e && typeof e.content === 'string') : [];
+  }
+
+  function wbEntryId(entry, index) {
+    if (window.WorldBookSelection?.entryId) return window.WorldBookSelection.entryId(entry, index);
+    if (entry && entry.relationshipEntryId) return String(entry.relationshipEntryId);
+    const source = JSON.stringify([(entry && entry.comment) || '', (entry && entry.content) || '']);
+    let hash = 2166136261;
+    for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619);
+    return `entry_${index}_${(hash >>> 0).toString(36)}`;
+  }
+
+  function wbEntryTitle(entry, index) {
+    if (window.WorldBookSelection?.entryTitle) return window.WorldBookSelection.entryTitle(entry, index);
+    const title = String((entry && (entry.comment || entry.name || entry.title)) || '').trim();
+    if (title) return title;
+    const text = String((entry && entry.content) || '').replace(/\s+/g, ' ').trim();
+    return text ? text.slice(0, 42) : `条目 ${index + 1}`;
+  }
+
+  function normalizeInjection(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const rows = [];
+    for (const row of raw) {
+      if (!row || typeof row !== 'object') continue;
+      const bookId = row.bookId != null ? String(row.bookId) : '';
+      const entryId = row.entryId != null ? String(row.entryId) : '';
+      const content = typeof row.content === 'string' ? row.content : '';
+      if (!content && !(bookId && entryId)) continue;
+      const key = bookId + '|' + entryId;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({
+        bookId,
+        entryId,
+        bookName: String(row.bookName || ''),
+        entryName: String(row.entryName || ''),
+        content
+      });
+    }
+    return rows;
+  }
+
+  // 选中条目 → 现行内容（优先读世界书现行条目，快照兜底）
+  function resolveInjectedEntries(chat, books) {
+    const stored = normalizeInjection(chat?.settings?.statusBarWorldbookEntries);
+    const list = Array.isArray(books) ? books
+      : (typeof state !== 'undefined' ? state.worldBooks : null);
+    return stored.map(row => {
+      const book = Array.isArray(list)
+        ? list.find(b => String(b.id) === row.bookId) : null;
+      let live = null;
+      if (book) {
+        const entries = wbEntriesOf(book);
+        const idx = entries.findIndex((entry, i) => wbEntryId(entry, i) === row.entryId);
+        if (idx >= 0) live = { entry: entries[idx], index: idx };
+      }
+      return {
+        ...row,
+        bookName: book?.name || row.bookName,
+        entryName: live ? wbEntryTitle(live.entry, live.index) : row.entryName,
+        content: live ? live.entry.content : row.content
+      };
+    }).filter(row => row.content && row.content.trim());
+  }
+
+  // 选中的世界书条目 → 一个状况栏预设（导入进预设库用）：
+  // 条目正文拼成提示词，绑上来源世界书，标签从正文里猜。
+  function presetFromEntries(selected) {
+    const rows = normalizeInjection(selected).filter(row => row.content.trim());
+    if (!rows.length) return null;
+    const prompt = rows.map(row => row.content.trim()).join('\n\n');
+    let tagOpen = '<status>';
+    let tagClose = '</status>';
+    const tagMatch = prompt.match(/<([A-Za-z][\w-]*)>[\s\S]*?<\/\1>/);
+    if (tagMatch) {
+      tagOpen = `<${tagMatch[1]}>`;
+      tagClose = `</${tagMatch[1]}>`;
+    } else if (prompt.includes('[时间:')) {
+      tagOpen = '[时间:';
+      tagClose = ']';
+    }
+    const firstName = rows[0].entryName || rows[0].bookName || '世界书状况栏';
+    return normalizePreset({
+      id: 'sbpreset_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+      name: rows.length > 1 ? `${firstName} 等${rows.length}条` : firstName,
+      tagOpen,
+      tagClose,
+      prompt,
+      worldbookIds: [...new Set(rows.map(row => row.bookId).filter(Boolean))],
+      worldbookContent: '',
+      regexScripts: []
+    });
+  }
+
+  async function applyInjection(chat, selected) {
+    chat.settings = chat.settings || {};
+    chat.settings.statusBarWorldbookEntries = normalizeInjection(selected);
+    await db.chats.put(chat);
+    return chat.settings.statusBarWorldbookEntries;
+  }
+
   // 每轮末尾钉一遍状况栏要求（只进本次请求不存历史，和格式自检一个套路）：
   // 状况栏要求埋在长系统提示里容易被剧情盖掉，钉在末尾才稳。
+  // 预设提示词和从世界书注入的条目可以叠加，也可以只有其中一种。
   function buildReminder(chat) {
     const sb = chat?.settings?.statusBar;
-    if (!sb || sb.enabled !== true || !sb.prompt) return '';
-    const tagHint = sb.tagOpen && sb.tagClose
-      ? `状况栏必须用「${sb.tagOpen}」开头、「${sb.tagClose}」结尾，放在回复最后，标签外不要再写正文。`
-      : '';
-    return `[系统指令·本轮状况栏（附加内容，输出前核对）：${sb.prompt}${tagHint}状况栏只是正文之后的附加卡片，绝不能代替、挤掉或排在正文前面；线下时必须先写完 offline_text 长文，再附状况栏，最后才是图片。不要省略状况栏，也不要在回复里提及这条指令。]`;
+    const parts = [];
+    if (sb && sb.enabled === true && sb.prompt) {
+      const tagHint = sb.tagOpen && sb.tagClose
+        ? `状况栏必须用「${sb.tagOpen}」开头、「${sb.tagClose}」结尾，放在回复最后，标签外不要再写正文。`
+        : '';
+      parts.push(sb.prompt + tagHint);
+    }
+    const injected = resolveInjectedEntries(chat);
+    for (const row of injected) {
+      const text = row.content.trim();
+      // 与预设提示词一字不差的条目不重复钉
+      if (parts.some(part => part.includes(text))) continue;
+      parts.push(`从世界书注入的状况栏条目《${row.entryName || row.bookName || '状况栏'}》：${text}`);
+    }
+    if (!parts.length) return '';
+    return `[系统指令·本轮状况栏（附加内容，输出前核对）：${parts.join('\n')}状况栏只是正文之后的附加卡片，绝不能代替、挤掉或排在正文前面；线下时必须先写完 offline_text 长文，再附状况栏，最后才是图片。不要省略状况栏，也不要在回复里提及这条指令。]`;
   }
 
   // 预设带的渲染正则 → 绑这条聊天的渲染规则（字段别名都认，
@@ -215,7 +344,12 @@
         });
       }
     }
-    return { statusBar: sb ? JSON.parse(JSON.stringify(sb)) : null, preset };
+    return {
+      statusBar: sb ? JSON.parse(JSON.stringify(sb)) : null,
+      preset,
+      // 从世界书注入的条目跟存档走，不同线注入不同的状况栏条目。
+      worldbookEntries: normalizeInjection(chat.settings?.statusBarWorldbookEntries)
+    };
   }
 
   // 读档换回。预设同 ID 内容没变用原物；被删了按快照补回库里；
@@ -224,6 +358,13 @@
   async function restore(chat, bundle, bookIdMap) {
     if (!bundle) return;
     chat.settings = chat.settings || {};
+    // 注入条目先换回（书 ID 按整包恢复的重映射对上），
+    // 与预选没选预设无关；旧存档没存这一项 = 那条线没注入，清空。
+    chat.settings.statusBarWorldbookEntries = normalizeInjection(bundle.worldbookEntries)
+      .map(row => ({
+        ...row,
+        bookId: (bookIdMap && (bookIdMap[String(row.bookId)] ?? bookIdMap[row.bookId])) || row.bookId
+      }));
     const sb = bundle.statusBar ? JSON.parse(JSON.stringify(bundle.statusBar)) : null;
     if (!sb || sb.enabled !== true) {
       chat.settings.statusBar = null;
@@ -292,6 +433,14 @@
       sel.value = '';
     }
     updateBoundSummary(chat, presets);
+    updateWorldbookLabel(chat);
+  }
+
+  function updateWorldbookLabel(chat) {
+    const el = document.getElementById('status-bar-worldbook-label');
+    if (!el || !chat) return;
+    const count = normalizeInjection(chat.settings?.statusBarWorldbookEntries).length;
+    el.textContent = `已选择 ${count} 条世界书条目`;
   }
 
   function updateBoundSummary(chat, presets) {
@@ -411,6 +560,145 @@
     });
   }
 
+  // 从世界书注入弹窗：展开集合逐条勾选（与关联世界书同一套形状），
+  // 勾好的条目可以注入这条线，也可以存为状况栏预设进预设库。
+  async function openWorldBookPicker() {
+    const chat = currentChat();
+    if (!chat) return;
+    document.getElementById('status-bar-worldbook-picker')?.remove();
+    let books = state.worldBooks || [];
+    try {
+      if (db.worldBooks) books = await db.worldBooks.toArray();
+    } catch (e) { /* 读不到就用内存里的 */ }
+    const selectedKeys = new Set(normalizeInjection(chat.settings?.statusBarWorldbookEntries)
+      .map(row => row.bookId + '|' + row.entryId));
+    const selectionByKey = new Map();
+
+    const modal = document.createElement('div');
+    modal.id = 'status-bar-worldbook-picker';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:100002;padding:16px;box-sizing:border-box;';
+    modal.innerHTML = `
+      <div style="background:var(--card-bg,#fff);color:var(--text-primary,#222);width:100%;max-width:440px;max-height:88vh;display:flex;flex-direction:column;border-radius:16px;padding:18px;box-sizing:border-box;">
+        <div style="font-size:17px;font-weight:600;text-align:center;margin-bottom:6px;">从世界书注入状况栏</div>
+        <div style="font-size:13px;color:var(--text-secondary,#888);margin-bottom:10px;">展开世界书，勾选状况栏条目。注入后这条线每轮回复末尾都会带上；也可以把勾好的条目存为预设。</div>
+        <input id="sbw-search" type="text" placeholder="搜世界书或条目" style="width:100%;box-sizing:border-box;padding:9px;margin-bottom:10px;border:1px solid var(--border-color,#ddd);border-radius:8px;background:transparent;color:inherit;">
+        <div id="sbw-books" style="flex:1;overflow-y:auto;border:1px solid var(--border-color,#ddd);border-radius:8px;padding:6px 10px;margin-bottom:12px;"></div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="sbw-cancel" style="flex:1;padding:11px;border:none;border-radius:10px;background:var(--hover-bg,#f0f0f0);color:inherit;cursor:pointer;">取消</button>
+          <button type="button" id="sbw-save-preset" style="flex:1;padding:11px;border:none;border-radius:10px;background:var(--hover-bg,#f0f0f0);color:inherit;cursor:pointer;">存为预设</button>
+          <button type="button" id="sbw-confirm" style="flex:1;padding:11px;border:none;border-radius:10px;background:var(--accent-color,#ff7eb6);color:#fff;font-weight:600;cursor:pointer;">注入这条线</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    const booksEl = modal.querySelector('#sbw-books');
+    if (!books.length) {
+      booksEl.innerHTML = '<div style="color:var(--text-secondary,#888);font-size:13px;padding:8px 0;">还没有世界书，先去导入或新建一本哦。</div>';
+    }
+    books.forEach(book => {
+      const entries = wbEntriesOf(book);
+      const group = document.createElement('div');
+      group.className = 'sbw-book-group';
+      group.dataset.searchText = ((book.name || '') + ' ' +
+        entries.map((entry, i) => wbEntryTitle(entry, i)).join(' ')).toLowerCase();
+      const header = document.createElement('button');
+      header.type = 'button';
+      header.style.cssText = 'width:100%;display:flex;justify-content:space-between;align-items:center;padding:9px 2px;border:none;background:transparent;color:inherit;cursor:pointer;font-size:14px;font-weight:600;text-align:left;';
+      const headerName = document.createElement('span');
+      headerName.textContent = `${book.name || '未命名世界书'}（${entries.length}）`;
+      const arrow = document.createElement('span');
+      arrow.textContent = '▶';
+      header.append(headerName, arrow);
+      const list = document.createElement('div');
+      list.style.display = 'none';
+      let anyChecked = false;
+      entries.forEach((entry, index) => {
+        const entryId = wbEntryId(entry, index);
+        const key = String(book.id) + '|' + entryId;
+        const row = {
+          bookId: String(book.id),
+          entryId,
+          bookName: book.name || '',
+          entryName: wbEntryTitle(entry, index),
+          content: entry.content
+        };
+        selectionByKey.set(key, row);
+        const label = document.createElement('label');
+        label.style.cssText = 'display:flex;align-items:flex-start;gap:8px;padding:7px 0 7px 14px;cursor:pointer;font-size:14px;';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.className = 'sbw-entry-checkbox';
+        box.dataset.key = key;
+        box.checked = selectedKeys.has(key);
+        if (box.checked) anyChecked = true;
+        const text = document.createElement('span');
+        const title = document.createElement('span');
+        title.textContent = row.entryName + (entry.enabled === false ? '（原书已关闭）' : '');
+        const preview = document.createElement('span');
+        preview.style.cssText = 'display:block;font-size:12px;color:var(--text-secondary,#888);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px;';
+        preview.textContent = String(entry.content || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        text.append(title, preview);
+        label.append(box, text);
+        list.appendChild(label);
+      });
+      if (!entries.length) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'color:var(--text-secondary,#888);font-size:13px;padding:6px 0 6px 14px;';
+        empty.textContent = '这本没有条目';
+        list.appendChild(empty);
+      }
+      // 已勾过条目的书默认展开，方便核对
+      if (anyChecked) {
+        list.style.display = 'block';
+        arrow.textContent = '▼';
+      }
+      header.addEventListener('click', () => {
+        const open = list.style.display !== 'none';
+        list.style.display = open ? 'none' : 'block';
+        arrow.textContent = open ? '▶' : '▼';
+      });
+      group.append(header, list);
+      booksEl.appendChild(group);
+    });
+
+    modal.querySelector('#sbw-search').addEventListener('input', event => {
+      const keyword = event.target.value.trim().toLowerCase();
+      booksEl.querySelectorAll('.sbw-book-group').forEach(group => {
+        group.style.display = !keyword || group.dataset.searchText.includes(keyword) ? '' : 'none';
+      });
+    });
+
+    const collectSelected = () => Array.from(modal.querySelectorAll('.sbw-entry-checkbox:checked'))
+      .map(box => selectionByKey.get(box.dataset.key)).filter(Boolean);
+
+    modal.querySelector('#sbw-cancel').addEventListener('click', () => modal.remove());
+    modal.addEventListener('click', e => { if (e.target === modal) modal.remove(); });
+
+    modal.querySelector('#sbw-confirm').addEventListener('click', async () => {
+      const selected = collectSelected();
+      await applyInjection(chat, selected);
+      modal.remove();
+      updateWorldbookLabel(chat);
+      showToast(selected.length
+        ? `已从世界书注入 ${selected.length} 条状况栏条目`
+        : '已清空世界书注入');
+    });
+
+    modal.querySelector('#sbw-save-preset').addEventListener('click', async () => {
+      const preset = presetFromEntries(collectSelected());
+      if (!preset) {
+        await showCustomAlert('先勾条目', '勾选至少一条状况栏条目，再存为预设哦。');
+        return;
+      }
+      const presets = await loadPresets();
+      presets.push(preset);
+      await savePresets(presets);
+      modal.remove();
+      await renderSelect(chat);
+      showToast(`已存为状况栏预设《${preset.name}》，在上面选它就能用`);
+    });
+  }
+
   function bindUi() {
     if (uiBound) return;
     const sel = document.getElementById('status-bar-preset-select');
@@ -427,6 +715,8 @@
       await renderSelect(chat);
       showToast(preset ? `已用状况栏预设《${preset.name}》` : '已不用状况栏预设');
     });
+
+    document.getElementById('status-bar-worldbook-btn')?.addEventListener('click', openWorldBookPicker);
 
     document.getElementById('status-bar-preset-new-btn')?.addEventListener('click', () => {
       openEditor({ ...defaultPreset(), id: 'sbpreset_' + Date.now(), name: '' }, true);
@@ -527,7 +817,10 @@
   window.StatusBarPresets = {
     DEFAULT_ID, defaultPreset, normalizePreset, parsePresetImport,
     snapshotForChat, buildReminder, mapRegexScripts,
-    loadPresets, savePresets, applyToChat, capture, restore, renderSelect
+    loadPresets, savePresets, applyToChat, capture, restore, renderSelect,
+    normalizeInjection, resolveInjectedEntries, presetFromEntries, applyInjection,
+    wbEntriesOf, wbEntryId, wbEntryTitle,
+    openWorldBookPicker, updateWorldbookLabel
   };
   window.buildStatusBarReminder = buildReminder;
 })();

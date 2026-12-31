@@ -142,10 +142,89 @@ test('存档整包往返：删了预设读档补回，改过另存副本不覆�
   assert.equal(chat4.settings.statusBar, null);
 });
 
+test('从世界书注入：条目改了读现行，书删了照快照', async () => {
+  const { db, state } = fakeEnv();
+  state.worldBooks = [{
+    id: 'book1', name: '顾言_世界书',
+    content: [
+      { comment: '顾言_双面状态栏', content: '# 状态栏输出指令 v1', enabled: true },
+      { comment: '别的条目', content: '无关设定', enabled: true }
+    ]
+  }];
+  const sb = loadPresets({ db, state });
+  const entry = state.worldBooks[0].content[0];
+  const chat = { id: 'chat1', settings: {} };
+  await sb.applyInjection(chat, [{
+    bookId: 'book1', entryId: sb.wbEntryId(entry, 0),
+    bookName: '顾言_世界书', entryName: '顾言_双面状态栏', content: entry.content
+  }]);
+  assert.match(sb.buildReminder(chat), /状态栏输出指令 v1/);
+  // 条目在世界书里改了（带 relationshipEntryId 时 ID 稳定），注入读现行
+  entry.relationshipEntryId = 'rel_status_1';
+  chat.settings.statusBarWorldbookEntries[0].entryId = 'rel_status_1';
+  entry.content = '# 状态栏输出指令 v2';
+  assert.match(sb.buildReminder(chat), /状态栏输出指令 v2/);
+  // 书被删了，照选中时快照继续注入
+  state.worldBooks = [];
+  assert.match(sb.buildReminder(chat), /状态栏输出指令 v1/);
+});
+
+test('从世界书条目存为预设：正文拼提示词、标签从正文猜、绑来源书', () => {
+  const sb = loadPresets();
+  const preset = sb.presetFromEntries([
+    { bookId: 'book1', entryId: 'e1', bookName: '顾言_世界书', entryName: '顾言_双面状态栏', content: '# 状态栏输出指令\n每轮末尾输出 <status>好感度: xx</status>' },
+    { bookId: 'book1', entryId: 'e2', bookName: '顾言_世界书', entryName: '补充', content: '状态栏不可省略。' }
+  ]);
+  assert.equal(preset.name, '顾言_双面状态栏 等2条');
+  assert.match(preset.prompt, /状态栏输出指令/);
+  assert.match(preset.prompt, /状态栏不可省略/);
+  assert.equal(preset.tagOpen, '<status>');
+  assert.equal(preset.tagClose, '</status>');
+  assert.deepEqual([...preset.worldbookIds], ['book1']);
+  assert.equal(sb.presetFromEntries([]), null);
+});
+
+test('注入条目进每轮提醒，与预设叠加不重复，存档整包带走', async () => {
+  const { db, state } = fakeEnv();
+  const sb = loadPresets({ db, state });
+  const chat = { id: 'chat1', settings: { linkedWorldBookIds: [] } };
+  const selected = [{
+    bookId: 'book1', entryId: 'e1', bookName: '设定书',
+    entryName: '双面状态栏', content: '每轮末尾输出双面状态栏。'
+  }];
+  await sb.applyInjection(chat, selected);
+  // 没选预设，只靠注入条目也有提醒
+  let reminder = sb.buildReminder(chat);
+  assert.match(reminder, /从世界书注入的状况栏条目《双面状态栏》/);
+  assert.match(reminder, /每轮末尾输出双面状态栏/);
+
+  // 选了预设后叠加；条目与预设提示词相同时不重复钉
+  const preset = sb.normalizePreset({ ...lephonePreset, prompt: '每轮末尾输出双面状态栏。' });
+  await sb.applyToChat(chat, preset);
+  reminder = sb.buildReminder(chat);
+  assert.equal(reminder.split('每轮末尾输出双面状态栏。').length - 1, 1);
+
+  // 存档整包带注入条目，读档换回（含书 ID 重映射）
+  const bundle = await sb.capture(chat);
+  assert.equal(bundle.worldbookEntries.length, 1);
+  const chat2 = { id: 'chat2', settings: {} };
+  await sb.restore(chat2, bundle, { book1: 'book1_copy' });
+  assert.equal(chat2.settings.statusBarWorldbookEntries[0].bookId, 'book1_copy');
+  assert.match(sb.buildReminder(chat2), /双面状态栏/);
+
+  // 存档里没注入（旧存档形状），读档清空当前注入
+  await sb.restore(chat2, { statusBar: null, preset: null }, {});
+  assert.equal(chat2.settings.statusBarWorldbookEntries.length, 0);
+  assert.equal(sb.buildReminder(chat2), '');
+});
+
 test('设置页入口、生成注入、存档整包都接上了', () => {
   const html = read('src/html/chat-settings-main.html');
   assert.match(html, /id="status-bar-preset-select"/);
   assert.match(html, /id="status-bar-preset-upload-input"/);
+  assert.match(html, /id="status-bar-worldbook-btn"/);
+  assert.match(html, /从世界书注入/);
+  assert.match(read('modules/settings/status-bar-presets.js'), /openWorldBookPicker/);
   assert.match(read('src/html/document-head.html'), /status-bar-presets\.js/);
   assert.match(read('modules/ai/trigger-response.js'), /buildStatusBarReminder/);
   assert.match(read('modules/ai/response-actions.js'), /buildStatusBarReminder/);

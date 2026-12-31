@@ -694,9 +694,13 @@ window.initEventBindingsB = function(state, db) {
         ['我的头像', archivePreviewImage(settings.myAvatar, '我的头像')],
         ['角色头像', archivePreviewImage(settings.aiAvatar, '角色头像')],
         ['离线预设', presetName || presetId],
-        ['状况栏预设', data.statusBarBundle?.statusBar?.enabled
-          ? (data.statusBarBundle.statusBar.name || '已选预设')
-          : (Object.prototype.hasOwnProperty.call(data, 'statusBarBundle') ? '未使用' : null)],
+        ['状况栏预设', [
+          data.statusBarBundle?.statusBar?.enabled
+            ? (data.statusBarBundle.statusBar.name || '已选预设') : null,
+          Array.isArray(data.statusBarBundle?.worldbookEntries) && data.statusBarBundle.worldbookEntries.length
+            ? `世界书注入 ${data.statusBarBundle.worldbookEntries.length} 条` : null
+        ].filter(Boolean).join('；') ||
+          (Object.prototype.hasOwnProperty.call(data, 'statusBarBundle') ? '未使用' : null)],
         ['关联世界书', worldBooks],
         ['渲染正则', renderingRules],
         ['语音', settings.enableTts == null ? null : settings.enableTts ? '开启' : '关闭'],
