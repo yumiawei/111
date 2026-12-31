@@ -650,7 +650,7 @@
         };
         let guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
         if (!guard.ok && !options.candidateContent) {
-          console.warn('[线下正文守卫] 缺长文正文，自动补写一次:', guard);
+          console.warn('[线下守卫] 三段不齐全，自动补写一次:', guard);
           const repaired = await sendToolAwareRequest({
             messages: [...messagesPayload,
               { role: 'assistant', content: aiResponseContent },
@@ -663,7 +663,7 @@
           guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
         }
         if (!guard.ok) {
-          throw new Error(`线下回复缺长文正文（只有状态卡/图片或正文太短），已拦截没有写入聊天，请重新生成一次。`);
+          throw new Error(`线下回复不齐全（缺 status/长文正文/图片），已拦截没有写入聊天，请重新生成一次。`);
         }
       }
 
@@ -719,7 +719,7 @@
       }
 
       // 线下回复不分段：所有文字段并成一条长条且永远排第一，状态卡/图片
-      // 只能作为附加元素排在正文之后，不再让状态卡占第一条。
+      // status 固定最前、正文居中、图片最后，三段齐全。
       const consolidatedMessages = chat.settings.isOfflineMode && !chat.isGroup
         && !messagesArray.some(message => message?.speakerType === 'pet')
         && window.OfflineReplyGuard

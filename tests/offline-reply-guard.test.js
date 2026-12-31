@@ -30,7 +30,7 @@ test('状态卡+图片没有正文会被守卫判缺正文', () => {
   assert.ok(result.bodyLength < result.threshold);
 });
 
-test('长文在前、状态卡和图片附加时通过，顺序归一为正文第一', () => {
+test('status+长文+图片三段齐全时通过，顺序归一为 status 在最前', () => {
   const { OfflineReplyGuard } = loadGuard();
   const messages = [
     { type: 'text', content: statusCard },
@@ -39,21 +39,21 @@ test('长文在前、状态卡和图片附加时通过，顺序归一为正文�
   ];
   assert.equal(OfflineReplyGuard.analyze(messages, chat).ok, true);
   const normalized = OfflineReplyGuard.normalize(messages, chat);
-  assert.equal(normalized[0].type, 'offline_text');
-  assert.match(normalized[0].content, /崔谨抬眼/);
-  assert.equal(normalized[0].heartfeltVoice, '心声');
-  assert.match(normalized[1].content, /日期/);
+  assert.match(normalized[0].content, /日期/);
+  assert.equal(normalized[1].type, 'offline_text');
+  assert.match(normalized[1].content, /崔谨抬眼/);
+  assert.equal(normalized[1].heartfeltVoice, '心声');
   assert.equal(normalized[2].type, 'modelscopeimag');
 });
 
-test('状态卡粘在长文开头时拆到正文后面', () => {
+test('状态卡粘在长文里时拎到最前面且原样保留', () => {
   const { OfflineReplyGuard } = loadGuard();
   const normalized = OfflineReplyGuard.normalize([
     { type: 'offline_text', content: statusCard + '\n' + longBody },
     { type: 'googleimag', prompt: 'scene' }
   ], chat);
-  assert.match(normalized[0].content, /^崔谨抬眼/);
-  assert.match(normalized[1].content, /日期/);
+  assert.match(normalized[0].content, /日期/);
+  assert.match(normalized[1].content, /^崔谨抬眼/);
   assert.equal(normalized[2].type, 'googleimag');
 });
 
@@ -71,27 +71,31 @@ test('截图式状态卡+嵌套HTML卡+括号状态没有叙事会被判缺正�
   assert.equal(result.bodyLength, 0);
 });
 
-test('长文纯文本在卡外时HTML卡不影响通过且归一拆卡到后面', () => {
+test('长文纯文本在卡外时HTML附加卡排正文后，status 仍在最前', () => {
   const { OfflineReplyGuard } = loadGuard();
   const messages = [
-    { type: 'offline_text', content: '<div class="card"><div>名册批注卡，里面的字不算正文</div></div>\n' + longBody },
+    { type: 'offline_text', content: statusCard + '\n<div class="card"><div>名册批注卡，里面的字不算正文</div></div>\n' + longBody },
     { type: 'modelscopeimag', prompt: 'scene' }
   ];
   assert.equal(OfflineReplyGuard.analyze(messages, chat).ok, true);
   const normalized = OfflineReplyGuard.normalize(messages, chat);
-  assert.match(normalized[0].content, /^崔谨抬眼/);
-  assert.doesNotMatch(normalized[0].content, /名册批注卡/);
-  assert.match(normalized[1].content, /名册批注卡/);
+  assert.match(normalized[0].content, /日期/);
+  assert.match(normalized[1].content, /^崔谨抬眼/);
+  assert.doesNotMatch(normalized[1].content, /名册批注卡/);
+  assert.match(normalized[2].content, /名册批注卡/);
+  assert.equal(normalized[3].type, 'modelscopeimag');
 });
 
-test('补写提示要求先长文、状态图片只能附加', () => {
+test('补写提示要求 status 在前、正文居中、图片最后', () => {
   const { OfflineReplyGuard, buildOfflineFormatReminder } = loadGuard();
-  const prompt = OfflineReplyGuard.repairPrompt(chat, { bodyLength: 12 });
-  assert.match(prompt, /直接重新输出纯文字小说体，不要 JSON/);
-  assert.match(prompt, /状态卡\/状况栏\/HTML卡只能排在正文写完之后附加、卡内文字不算正文/);
+  const prompt = OfflineReplyGuard.repairPrompt(chat, { bodyLength: 12, missing: ['status', 'body', 'image'] });
+  assert.match(prompt, /纯文字小说体、不要 JSON/);
+  assert.match(prompt, /缺：前面的 status 状态卡/);
+  assert.match(prompt, /最前面先输出 status/);
   const reminder = buildOfflineFormatReminder(chat);
-  assert.match(reminder, /先写 1500–2000 字完整长文正文/);
-  assert.match(reminder, /【绝对禁止】只给状态卡、HTML 卡或图片/);
+  assert.match(reminder, /最前面先输出 status 状态卡/);
+  assert.match(reminder, /紧接着写 1500–2000 字完整长文正文/);
+  assert.match(reminder, /只有正文没有前面的 status/);
 });
 
 test('主回复、推进、候选三条路径都接守卫，状况栏提醒排在线下自检之前', () => {
@@ -101,16 +105,16 @@ test('主回复、推进、候选三条路径都接守卫，状况栏提醒排�
   assert.match(frag, /OfflineReplyGuard\.normalize\(messagesArray, chat\)/);
   assert.ok(frag.indexOf('buildStatusBarReminder') < frag.indexOf('buildOfflineFormatReminder(chat)'));
   const propel = read('modules/ai/response-actions.js');
-  assert.match(propel, /推进线下同样守正文/);
+  assert.match(propel, /推进线下同样守三段齐全/);
   assert.match(propel, /OfflineReplyGuard\.normalize\(messagesArray, chat\)/);
   assert.ok(propel.indexOf('buildStatusBarReminder') < propel.indexOf('buildOfflineFormatReminder(chat)'));
-  assert.match(read('modules/ai/generation-adjustments.js'), /候选线下回复缺长文正文/);
-  assert.match(read('modules/settings/status-bar-presets.js'), /绝不能代替、挤掉或排在正文前面/);
+  assert.match(read('modules/ai/generation-adjustments.js'), /候选线下回复不齐全/);
+  assert.match(read('modules/settings/status-bar-presets.js'), /status 状况栏放在回复最前面/);
 });
 
 test('LEPhone式纯文本线下回复整段作正文，末行生图标记拆成图片', () => {
   const { OfflineReplyGuard } = loadGuard();
-  const actions = OfflineReplyGuard.parsePlain(longBody + '\n[生图: ancient couple by lamp, warm light]', chat);
+  const actions = OfflineReplyGuard.parsePlain('[时间: 酉时 | 地点: 岁寒斋 | 当前情绪: 宠溺]\n' + longBody + '\n[生图: ancient couple by lamp, warm light]', chat);
   assert.equal(actions[0].type, 'offline_text');
   assert.match(actions[0].content, /崔谨抬眼/);
   assert.doesNotMatch(actions[0].content, /生图/);
@@ -133,4 +137,43 @@ test('线下提示词是纯文字小说体不走JSON，括号状态可解析成�
   const element = read('modules/chat/message-element.js');
   assert.match(element, /'当前服装', '当前想法', '当前场景', '当前情绪'/);
   assert.match(element, /括号状态段/);
+});
+
+test('只有正文+图片缺前面的 status 会被判不齐全，补写提示点名 status', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const result = OfflineReplyGuard.analyze([
+    { type: 'offline_text', content: longBody },
+    { type: 'modelscopeimag', prompt: 'scene' }
+  ], chat);
+  assert.equal(result.ok, false);
+  assert.equal(result.missing.join(','), 'status');
+  assert.equal(result.hasStatus, false);
+  assert.match(OfflineReplyGuard.repairPrompt(chat, result), /缺：前面的 status 状态卡/);
+});
+
+test('<status> 标签段原样保留并归一到最前，不被正文清洗吞掉', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const status = '<status>\n时间: 酉时\n地点: 岁寒斋\n当前情绪: 宠溺\n</status>';
+  const messages = [
+    { type: 'offline_text', content: longBody + '\n' + status },
+    { type: 'modelscopeimag', prompt: 'scene' }
+  ];
+  assert.equal(OfflineReplyGuard.analyze(messages, chat).hasStatus, true);
+  const normalized = OfflineReplyGuard.normalize(messages, chat);
+  assert.equal(normalized[0].content, status);
+  assert.match(normalized[1].content, /^崔谨抬眼/);
+  assert.doesNotMatch(normalized[1].content, /<status>/);
+  assert.equal(normalized[2].type, 'modelscopeimag');
+});
+
+test('生图开启时缺图片判不齐全，关掉状况栏时不验 status', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const needImage = { settings: { ...chat.settings, offlineRequireImage: true } };
+  const noImage = OfflineReplyGuard.analyze([
+    { type: 'text', content: statusCard },
+    { type: 'offline_text', content: longBody }
+  ], needImage);
+  assert.equal(noImage.missing.join(','), 'image');
+  const statusOff = { settings: { ...chat.settings, statusBar: { enabled: false } } };
+  assert.equal(OfflineReplyGuard.analyze([{ type: 'offline_text', content: longBody }], statusOff).ok, true);
 });

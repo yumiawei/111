@@ -132,9 +132,10 @@ test('线下每轮末尾自检长文主体，禁止只出图不出字', () => {
   });
   assert.match(reminder, /本轮线下格式自检/);
   assert.match(reminder, /直接输出纯文字小说体/);
-  assert.match(reminder, /先写 1500–2000 字完整长文正文/);
-  assert.match(reminder, /只能排在长文正文全部写完之后附加/);
-  assert.match(reminder, /【绝对禁止】只给状态卡、HTML 卡或图片/);
+  assert.match(reminder, /最前面先输出 status 状态卡/);
+  assert.match(reminder, /紧接着写 1500–2000 字完整长文正文/);
+  assert.match(reminder, /status 不可省略、不可放到正文后面/);
+  assert.match(reminder, /只有正文没有前面的 status/);
   assert.match(reminder, /不要使用 JSON 格式/);
   // 没设字数时补默认 1500-2000；群聊每个发言角色都要长文
   assert.match(sandbox.window.buildOfflineFormatReminder({ settings: {} }), /1500–2000 字/);

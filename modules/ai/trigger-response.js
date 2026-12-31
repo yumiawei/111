@@ -1193,14 +1193,14 @@ ${rules}
 
           // 照 LEPhone 线下机制：纯文字小说体，不走 JSON 数组。JSON 强制
           // 时模型总把状态卡/图片塞满、正文丢掉；纯文本先写满长文，
-          // 状态附加在正文后，生图用末行 [生图: …] 标记，解析端拆分。
+          // 固定 status 在前、正文居中、生图末行，守卫三项都验。
           const formatRules = `
 # 【线下格式（最高优先级，覆盖前面一切 JSON 数组格式要求）】
 1. 直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 等字段名，不要用代码围栏包裹。
-2. 先写 ${minLength}–${maxLength} 字完整长文正文：第三人称，场景、动作、神态、心理与对白齐全，段落之间空一行；对话用中文引号「」或“ ”包裹，内心原话用星号包裹，如 *这到底是怎么回事？*。
-3. 状态卡/状况栏/HTML 卡如需给出，只能排在长文正文全部写完之后附加，卡内文字不算正文。
+2. 最前面先输出 status 状态卡（按状况栏预设/世界书注入的格式；没给格式就用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]），status 不可省略、不可放到正文后面。
+3. 紧接着写 ${minLength}–${maxLength} 字完整长文正文：第三人称，场景、动作、神态、心理与对白齐全，段落之间空一行；对话用中文引号「」或“ ”包裹，内心原话用星号包裹，如 *这到底是怎么回事？*。status/HTML 卡内文字不算正文，HTML 附加卡只能排在正文之后。
 ${imageGenEnabled ? `4. 本轮需要配图（${imageTypeName} 已开启）：正文与状态都写完后，在全文最后一行单独写一行 [生图: 画面描述]，详细描述主体、环境、构图、光线、风格与氛围。绝不能只给图片或用图片代替正文。` : '4. 不要输出图片对象或生图标记。'}
-5. 【绝对禁止】只给状态卡/HTML卡/图片，【绝对禁止】正文没写完先输出状态。
+5. 【绝对禁止】只有 status/HTML卡/图片没有正文，【绝对禁止】只有正文没有前面的 status。
 `;
 
           let systemPromptTemplate = window.getActiveChatPrompt ? window.getActiveChatPrompt('offline') : '';
@@ -2850,7 +2850,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         };
         let guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
         if (!guard.ok && !options.candidateContent) {
-          console.warn('[线下正文守卫] 缺长文正文，自动补写一次:', guard);
+          console.warn('[线下守卫] 三段不齐全，自动补写一次:', guard);
           const repaired = await sendToolAwareRequest({
             messages: [...messagesPayload,
               { role: 'assistant', content: aiResponseContent },
@@ -2863,7 +2863,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
           guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
         }
         if (!guard.ok) {
-          throw new Error(`线下回复缺长文正文（只有状态卡/图片或正文太短），已拦截没有写入聊天，请重新生成一次。`);
+          throw new Error(`线下回复不齐全（缺 status/长文正文/图片），已拦截没有写入聊天，请重新生成一次。`);
         }
       }
 
@@ -2919,7 +2919,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       }
 
       // 线下回复不分段：所有文字段并成一条长条且永远排第一，状态卡/图片
-      // 只能作为附加元素排在正文之后，不再让状态卡占第一条。
+      // status 固定最前、正文居中、图片最后，三段齐全。
       const consolidatedMessages = chat.settings.isOfflineMode && !chat.isGroup
         && !messagesArray.some(message => message?.speakerType === 'pet')
         && window.OfflineReplyGuard
