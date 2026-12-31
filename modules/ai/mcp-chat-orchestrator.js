@@ -61,10 +61,11 @@
     const maxCalls = Math.min(50, Math.max(1, Number(settings.maxCallsPerTurn) || 5));
     let callCount = 0;
 
-    // 模型分工（启用 MCP 专用 API 时）：第一轮和最终回复永远走聊天模型
-    // （options.send / options.finalSend）；专用模型（options.toolSend）只在
-    // 真的发生工具调用之后接管工具循环，不碰正常聊天；它一旦出错，立刻
-    // 退回聊天模型继续，绝不让整轮回复因此失败（用户主动中止除外）。
+    // 模型分工（启用 MCP 专用 API 时）：带工具目录的第一轮判断和之后的
+    // 工具循环全走专用模型（options.toolSend，额度多的那个），聊天模型
+    // 只在最后结合工具结果写回复（options.finalSend），不再替 MCP 付
+    // 工具目录的额度；专用模型一旦出错，立刻退回聊天模型继续，绝不让
+    // 整轮回复因此失败（用户主动中止除外）。
     const chatSend = options.send;
     const finalSend = typeof options.finalSend === 'function' ? options.finalSend : null;
     const toolSend = typeof options.toolSend === 'function' ? options.toolSend : null;
@@ -92,10 +93,9 @@
       }
     }
 
-    let isFirstCall = true;
     while (callCount < maxCalls) {
-      // 第一轮永远是聊天模型；之后若已发生工具调用且专用模型可用，工具循环交给它
-      const useToolSend = !isFirstCall && toolSend && !toolSendFailed;
+      // 专用模型可用时从第一轮工具判断就用它；没配专用模型才全程聊天模型
+      const useToolSend = !!(toolSend && !toolSendFailed);
       let response;
       try {
         response = await (useToolSend ? toolSend : chatSend)({
@@ -110,7 +110,6 @@
         toolSendFailed = true;
         continue;
       }
-      isFirstCall = false;
       const toolCalls = Array.isArray(response.toolCalls) ? response.toolCalls : [];
       if (!toolCalls.length) {
         // 专用模型给出最终文本时不作数，交回聊天模型结合完整上下文撰写最终回复；

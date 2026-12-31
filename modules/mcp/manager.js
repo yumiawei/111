@@ -123,16 +123,39 @@
     return String(value == null ? '' : value).trim().replace(/\/+$/, '').replace(/\/v1$/, '');
   }
 
-  function getDedicatedApiConfig() {
-    if (!state.settings.dedicatedApiEnabled) return null;
-    const proxyUrl = normalizeApiBaseUrl(state.settings.dedicatedApiUrl || '');
+  // MCP 专用模型配置：地址/Key 留空时沿用主 API 的，只换模型即可；
+  // 主 API 是 Gemini/Vertex 官方地址时不能沿用（专用通道走 OpenAI 兼容
+  // 接口），这时必须单独填一个兼容地址。状态函数给设置页把话说清，
+  // 不再配了一半却静默回退聊天模型、让人以为没生效。
+  function dedicatedApiStatus() {
+    const main = (window.state && window.state.apiConfig) || {};
+    const ownUrl = normalizeApiBaseUrl(state.settings.dedicatedApiUrl || '');
+    const mainUrl = normalizeApiBaseUrl(main.proxyUrl || '');
+    const mainIsOfficialGoogle = /generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com/i.test(mainUrl);
+    const proxyUrl = ownUrl || (mainIsOfficialGoogle ? '' : mainUrl);
+    const apiKey = String(state.settings.dedicatedApiKey || '').trim()
+      || (ownUrl ? '' : String(main.apiKey || '').trim());
     const model = String(state.settings.dedicatedApiModel || '').trim();
-    if (!proxyUrl || !model) return null;
+    const missing = [];
+    if (!proxyUrl) missing.push(mainIsOfficialGoogle && !ownUrl
+      ? 'API 地址（主 API 是 Gemini/Vertex 官方地址，不能沿用，请填 OpenAI 兼容地址）'
+      : 'API 地址');
+    if (!model) missing.push('模型');
     return {
+      enabled: !!state.settings.dedicatedApiEnabled,
+      ready: !!state.settings.dedicatedApiEnabled && !missing.length,
+      missing,
       proxyUrl,
-      apiKey: String(state.settings.dedicatedApiKey || '').trim(),
-      model
+      apiKey,
+      model,
+      inheritedUrl: !ownUrl && !!proxyUrl
     };
+  }
+
+  function getDedicatedApiConfig() {
+    const status = dedicatedApiStatus();
+    if (!status.ready) return null;
+    return { proxyUrl: status.proxyUrl, apiKey: status.apiKey, model: status.model };
   }
 
   function iconSvg(kind) {
@@ -410,21 +433,27 @@
       </div>
       <div class="mcp-section-title">MCP 专用模型</div>
       <div class="mcp-panel">
-        ${settingToggle('dedicatedApiEnabled', '使用 MCP 专用 API', '开启后，工具调用回合改用下方独立配置的 API 与模型（例如更便宜的模型），正常聊天仍用原来的聊天模型', state.settings.dedicatedApiEnabled)}
+        ${settingToggle('dedicatedApiEnabled', 'MCP 时自动用专用模型', '开启后，判断要不要用工具、以及整个工具调用循环都自动改用下方额度多的专用模型；最后写回复仍用原来的聊天模型，不用手动切换', state.settings.dedicatedApiEnabled)}
+        ${(() => {
+          const status = dedicatedApiStatus();
+          if (!status.enabled) return '<div class="mcp-inline-notice info" style="margin:10px 0 2px;">还没开启：现在 MCP 判断和工具循环都走聊天模型，比较费额度。</div>';
+          if (!status.ready) return `<div class="mcp-inline-notice warning" style="margin:10px 0 2px;">已开启但还不能用，缺：${escapeHtml(status.missing.join('、'))}。补齐前会暂时回退聊天模型。</div>`;
+          return `<div class="mcp-inline-notice info" style="margin:10px 0 2px;">已就绪：MCP 判断与工具循环用「${escapeHtml(status.model)}」${status.inheritedUrl ? '（地址沿用主 API）' : ''}，最终回复用原聊天模型。</div>`;
+        })()}
         <div class="mcp-field" style="margin-top:12px;">
           <label for="mcp-dedicated-url">API 地址</label>
           <input id="mcp-dedicated-url" type="url" inputmode="url" data-mcp-setting="dedicatedApiUrl" value="${escapeHtml(state.settings.dedicatedApiUrl || '')}" placeholder="https://example.com" autocomplete="off">
-          <span class="mcp-field-note">填反代地址即可，带不带 /v1 都行，保存时会自动归一化。</span>
+          <span class="mcp-field-note">填反代地址即可，带不带 /v1 都行；留空则沿用主 API 地址（主 API 是 Gemini/Vertex 官方地址时不能沿用）。</span>
         </div>
         <div class="mcp-field">
           <label for="mcp-dedicated-key">API Key</label>
-          <input id="mcp-dedicated-key" type="password" data-mcp-setting="dedicatedApiKey" value="${escapeHtml(state.settings.dedicatedApiKey || '')}" placeholder="sk-..." autocomplete="off">
+          <input id="mcp-dedicated-key" type="password" data-mcp-setting="dedicatedApiKey" value="${escapeHtml(state.settings.dedicatedApiKey || '')}" placeholder="留空沿用主 API Key" autocomplete="off">
         </div>
         <div class="mcp-field">
           <label for="mcp-dedicated-model">模型</label>
           <input id="mcp-dedicated-model" data-mcp-setting="dedicatedApiModel" list="mcp-dedicated-model-list" value="${escapeHtml(state.settings.dedicatedApiModel || '')}" placeholder="例如 gemini-2.0-flash" autocomplete="off">
           <datalist id="mcp-dedicated-model-list"></datalist>
-          <span class="mcp-field-note">可手动填写，或点「拉取模型」从上面的地址获取列表后选择。</span>
+          <span class="mcp-field-note">填额度多的那个模型。可手动填写，或点「拉取模型」获取列表后选择。</span>
         </div>
         <div style="display:flex;justify-content:flex-end;padding:2px 0 6px;">
           <button type="button" class="mcp-small-btn" data-mcp-action="fetch-dedicated-models">拉取模型</button>
@@ -1959,8 +1988,9 @@
     const keyInput = document.getElementById('mcp-dedicated-key');
     const modelInput = document.getElementById('mcp-dedicated-model');
     const list = document.getElementById('mcp-dedicated-model-list');
-    const proxyUrl = normalizeApiBaseUrl(urlInput ? urlInput.value : state.settings.dedicatedApiUrl);
-    const apiKey = String(keyInput ? keyInput.value : state.settings.dedicatedApiKey || '').trim();
+    const inherited = dedicatedApiStatus();
+    const proxyUrl = normalizeApiBaseUrl(urlInput ? urlInput.value : state.settings.dedicatedApiUrl) || inherited.proxyUrl;
+    const apiKey = String(keyInput ? keyInput.value : state.settings.dedicatedApiKey || '').trim() || inherited.apiKey;
     if (!proxyUrl) {
       await showCustomAlert('缺少 API 地址', '请先填写 MCP 专用 API 地址，再拉取模型。');
       return;
@@ -1975,9 +2005,11 @@
         .map(item => item && item.id)
         .filter(Boolean);
       if (!models.length) throw new Error('接口没有返回任何模型。');
-      state.settings.dedicatedApiUrl = proxyUrl;
-      state.settings.dedicatedApiKey = apiKey;
-      if (urlInput) urlInput.value = proxyUrl;
+      if (urlInput && String(urlInput.value || '').trim()) {
+        state.settings.dedicatedApiUrl = proxyUrl;
+        urlInput.value = proxyUrl;
+      }
+      if (keyInput && String(keyInput.value || '').trim()) state.settings.dedicatedApiKey = apiKey;
       if (list) list.innerHTML = models.map(id => `<option value="${escapeHtml(id)}"></option>`).join('');
       if (modelInput && !String(modelInput.value || '').trim()) {
         modelInput.value = models[0];
@@ -2001,6 +2033,7 @@
     if (name === 'dedicatedApiUrl') value = normalizeApiBaseUrl(value);
     state.settings[name] = value;
     await db.mcpSettings.put(state.settings);
+    if (state.activeTab === 'settings') renderSettings();
     showToast('MCP 设置已保存', 'success', 1600);
   }
 
@@ -2069,6 +2102,7 @@
     getToolsForChat,
     getChatSettings: getChatMcpSettings,
     getDedicatedApiConfig,
+    getDedicatedApiStatus: dedicatedApiStatus,
     renderPermissionEditor,
     readPermissionEditor,
     getConnections: () => state.connections.map(item => ({ ...item, secret: undefined, sessionId: undefined })),
