@@ -175,7 +175,21 @@
       }
       return `${scope} ${s}`;
     }).join(',');
-    const walk = text => {
+    // @media (hover:hover)/(pointer:fine) 里的 hover 规则，复制出的
+    // .rr-open 版若仍留在该 media 内，触屏不匹配、点了也不生效：
+    // tapped 版要剥掉 hover/pointer 条件（其余条件如 max-width 保留）。
+    const tappedPrelude = prelude => {
+      if (!/^@media\b/i.test(prelude.trim())) return prelude;
+      let cond = prelude.trim().replace(/^@media/i, '')
+        .replace(/\(\s*(?:hover|pointer)\s*:[^)]*\)/gi, '')
+        .replace(/\band\s+and\b/gi, 'and')
+        .replace(/^\s*and\b/i, '').replace(/\band\s*$/i, '')
+        .replace(/,\s*,/g, ',').replace(/^\s*,|,\s*$/g, '').trim();
+      if (/^(?:only\s+)?(?:screen|all)$/i.test(cond)) cond = '';
+      return cond ? `@media ${cond}` : '';
+    };
+    const tappedRules = [];
+    const walk = (text, stack = []) => {
       let out = '', i = 0;
       while (i < text.length) {
         const open = text.indexOf('{', i);
@@ -185,7 +199,7 @@
         while (j < text.length && depth) { if (text[j] === '{') depth++; else if (text[j] === '}') depth--; j++; }
         const inner = text.slice(open + 1, j - 1);
         const head = prelude.trim();
-        if (/^@(media|supports|layer)\b/i.test(head)) out += `${prelude}{${walk(inner)}}`;
+        if (/^@(media|supports|layer)\b/i.test(head)) out += `${prelude}{${walk(inner, [...stack, prelude])}}`;
         else if (/^@(-webkit-)?keyframes\b/i.test(head)) out += `${prelude}{${inner}}`;
         else if (head.startsWith('@')) { /* @font-face 等外部资源规则丢弃 */ }
         else if (head) {
@@ -196,17 +210,23 @@
             const tapped = head
               .replace(/:(?:hover|active|focus-within)\b/g, '.rr-open')
               .replace(/:target\b/g, '.rr-target');
-            out += `${scopeSelector(tapped)}{${cleanBody(inner)}}`;
+            let rule = `${scopeSelector(tapped)}{${cleanBody(inner)}}`;
+            for (let k = stack.length - 1; k >= 0; k--) {
+              const outer = tappedPrelude(stack[k]);
+              if (outer) rule = `${outer}{${rule}}`;
+            }
+            tappedRules.push(rule);
           }
         }
         i = j;
       }
       return out;
     };
-    return walk(String(css)
+    const scoped = walk(String(css)
       .replace(/@import[^;]+;/gi, '')
       .replace(/expression\s*\([^)]*\)/gi, '')
       .replace(/url\s*\(\s*['"]?\s*javascript:[^)]*\)/gi, 'none'));
+    return scoped + tappedRules.join('');
   }
 
   // 卡内 JS 永不执行，但「轻触弹开」这类展开全靠 onclick + <script> 函数
@@ -711,6 +731,11 @@
     // 给内存版 storage 与自引用 parent/top，酒馆常见 API 给空实现不报错。
     const shim = `<script>(function(){try{void window.localStorage}catch(e){var mem=function(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}};try{Object.defineProperty(window,'localStorage',{value:mem()})}catch(_){}try{Object.defineProperty(window,'sessionStorage',{value:mem()})}catch(_){}}var realParent=window.parent;window.__rrParent=realParent;var parentProxy=new Proxy({postMessage:function(){return realParent.postMessage.apply(realParent,arguments)},document:document,window:window,location:location},{get:function(t,k){return k in t?t[k]:window[k]},set:function(t,k,v){window[k]=v;return true}});try{Object.defineProperty(window,'parent',{get:function(){return parentProxy}})}catch(e){}try{Object.defineProperty(window,'top',{get:function(){return parentProxy}})}catch(e){}var noop=function(){};if(!window.toastr)window.toastr={info:noop,success:noop,warning:noop,error:noop};if(!window.eventSource)window.eventSource={on:noop,once:noop,emit:noop,removeListener:noop};if(!window.getVariables)window.getVariables=function(){return{}};if(!window.getAllVariables)window.getAllVariables=function(){return{}};if(!window.updateVariablesWith)window.updateVariablesWith=function(fn){return Promise.resolve(fn({})||{})};if(!window.getChatMessages)window.getChatMessages=function(){return Promise.resolve([])};if(!window.SillyTavern)window.SillyTavern={getContext:function(){return{chat:[],characters:[],name1:'',name2:'',eventSource:window.eventSource,eventTypes:{},extensionSettings:{},chatMetadata:{},variables:{global:{},local:{}}}}};})();<\/script>`;
     const base = `<style>*,*::before,*::after{box-sizing:border-box}html,body{margin:0;padding:0;background:transparent;min-height:0}body{font-family:inherit;color:inherit;overflow-x:hidden}img,video,canvas,svg,table{max-width:100%}img,video{height:auto}</style>`;
+    // 触屏没有 hover：整页/带脚本卡在隔离 iframe 里，:hover 模糊揭示
+    // （HOVER TO REVEAL）点不开。扫描样式表把 :hover/:active/:focus-within
+    // 克隆成 .rr-touch-open 版（剥掉 hover media 条件），点一下按 hover
+    // 基底选择器切换类、再点收起；onmouseenter/onmouseover 转点击触发。
+    const touch = `<script>(function(){var bases=[];var seen={};var styleEl=null;var collect=function(rules){if(!rules)return;for(var i=0;i<rules.length;i++){var r=rules[i];try{if(r.cssRules&&r.cssRules.length)collect(r.cssRules);if(!r.selectorText||!/:hover|:active|:focus-within/.test(r.selectorText))continue;var tapped=r.selectorText.replace(/:(?:hover|active|focus-within)\\b/g,'.rr-touch-open');var css=tapped+'{'+r.style.cssText+'}';if(seen[css])continue;seen[css]=1;if(!styleEl){styleEl=document.createElement('style');styleEl.id='rr-touch-open-style';(document.head||document.documentElement).appendChild(styleEl);}styleEl.appendChild(document.createTextNode(css));r.selectorText.split(',').forEach(function(sel){var m=/^([\\s\\S]*?):(?:hover|active|focus-within)\\b/.exec(sel.trim());var base=m?m[1].trim():'';if(base&&bases.indexOf(base)<0)bases.push(base);});}catch(e){}}};var scan=function(){try{for(var i=0;i<document.styleSheets.length;i++){var sh=document.styleSheets[i];if(styleEl&&sh.ownerNode===styleEl)continue;try{collect(sh.cssRules);}catch(e){}}}catch(e){}};var related=function(baseEl,target){if(!baseEl||!target)return false;if(baseEl===target||baseEl.contains(target))return true;var n=baseEl.nextElementSibling;if(n&&(n===target||n.contains(target)))return true;var p=baseEl.parentElement;return !!(p&&p.contains(target)&&target.closest&&false);};document.addEventListener('click',function(ev){scan();var target=ev.target;var toggled=false;bases.forEach(function(base){var els;try{els=document.querySelectorAll(base);}catch(e){return;}els.forEach(function(el){if(related(el,target)){el.classList.toggle('rr-touch-open');toggled=true;}});});if(!toggled&&target&&target.closest){var host=target.closest('[onmouseenter],[onmouseover]');if(host){try{host.dispatchEvent(new MouseEvent('mouseenter',{bubbles:true}));host.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));}catch(e){}}}});if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scan);window.addEventListener('load',scan);setTimeout(scan,400);setTimeout(scan,1500);})();<\/script>`;
     const resize = `<script>(function(){var last=0,timer=0;var measure=function(){try{var body=document.body;if(!body)return;var w=window.innerWidth||document.documentElement.clientWidth||0;var sw=Math.max(body.scrollWidth||0,document.documentElement.scrollWidth||0);if(w&&sw>w+2){var z=Math.max(.5,w/sw);if(Math.abs((parseFloat(document.documentElement.style.zoom)||1)-z)>.01)document.documentElement.style.zoom=z;}var h=0;for(var i=0;i<body.children.length;i++){var c=body.children[i];if(/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/.test(c.tagName))continue;var cs=getComputedStyle(c);if(cs.display==='none'||cs.position==='fixed')continue;var r=c.getBoundingClientRect();h=Math.max(h,r.bottom+(parseFloat(cs.marginBottom)||0));}if(h<=0)h=Math.max(body.scrollHeight||0,document.documentElement.scrollHeight||0);h=Math.ceil(h);if(h&&Math.abs(h-last)>=2){last=h;(window.__rrParent||parent).postMessage({type:'rr-card-height',id:'${id}',height:h},'*');}}catch(e){}};var send=function(){clearTimeout(timer);timer=setTimeout(measure,80)};window.addEventListener('load',send);window.addEventListener('resize',send);document.addEventListener('click',send);document.addEventListener('input',send);document.addEventListener('transitionend',send);document.addEventListener('animationend',send);[0,300,1200].forEach(function(t){setTimeout(measure,t)});try{if(window.ResizeObserver&&document.body)new ResizeObserver(send).observe(document.body)}catch(e){}try{if(window.MutationObserver&&document.body)new MutationObserver(send).observe(document.body,{childList:true,subtree:true,characterData:true})}catch(e){}})();<\/script>`;
     let doc;
     if (FULL_HTML_PATTERN.test(text)) {
@@ -720,12 +745,12 @@
       if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, m => m + shim + base);
       else if (/<html[^>]*>/i.test(doc)) doc = doc.replace(/<html[^>]*>/i, m => m + '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + shim + base + '</head>');
       else doc = doc.replace(/<!DOCTYPE[^>]*>/i, m => m + '<html><head><meta charset="utf-8">' + shim + base + '</head>');
-      doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, () => resize + '</body>') : doc + resize;
+      doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, () => touch + resize + '</body>') : doc + touch + resize;
     } else {
       // 片段模板：原样进 body，style/script/link 浏览器自行归位执行。
       doc = '<!DOCTYPE html><html><head><meta charset="utf-8">'
         + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        + shim + base + '</head><body>' + text + resize + '</body></html>';
+        + shim + base + '</head><body>' + text + touch + resize + '</body></html>';
     }
     const srcdoc = doc.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
     // 占位高度尽量贴近卡的 min-height，挂载/卸载时聊天不跳。
@@ -1302,17 +1327,26 @@
         }
         return;
       }
-      const hint = (trigger?.hasAttribute('data-rr-onclick-unknown') ? trigger : null)
-        || hintOf(event.target, scope);
-      if (hint && toggleHeuristic(hint, scope)) { event.preventDefault(); return; }
+      // :hover 展开优先于启发式：模糊区常带 cursor:pointer，启发式先截走
+      // 就轮不到 hover 切换（顾言 HOVER TO REVEAL 点不了就是这个）。
       if (scope.dataset.rrHover) {
-        // :hover 展开卡：点一下给祖先链加 .rr-open（复制的选择器生效），再点收起。
+        // 点一下给祖先链加 .rr-open（复制的选择器生效），再点收起；
+        // .a:hover + .b 这类兄弟选择器点 .b 时，.a 不在祖先链里，
+        // 把每层的前置兄弟也带上。
         const chain = [];
-        for (let el = event.target; el && el !== scope; el = el.parentElement) chain.push(el);
+        for (let el = event.target; el && el !== scope; el = el.parentElement) {
+          chain.push(el);
+          for (let sib = el.previousElementSibling; sib; sib = sib.previousElementSibling) chain.push(sib);
+        }
         const opening = !chain.some(el => el.classList?.contains('rr-open'));
         chain.forEach(el => el.classList?.toggle('rr-open', opening));
         syncModalScope(scope);
+        event.preventDefault();
+        return;
       }
+      const hint = (trigger?.hasAttribute('data-rr-onclick-unknown') ? trigger : null)
+        || hintOf(event.target, scope);
+      if (hint && toggleHeuristic(hint, scope)) { event.preventDefault(); return; }
     });
   }
 

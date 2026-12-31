@@ -104,6 +104,16 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
     sandboxed: [...host.querySelectorAll('iframe')].every(f => f.getAttribute('sandbox') === 'allow-scripts'),
     heights: [...host.querySelectorAll('iframe')].some(f => parseInt(f.style.height) > 0 && parseInt(f.style.height) !== 240)
   };
+  // hover 触屏点开：media(hover) 内规则、兄弟选择器、iframe 模糊揭示
+  const hoverStyle = add(R.sanitizeCardHtml('<style>@media (hover:hover) and (pointer:fine){.wrap:hover .secret{filter:none}} .secret{filter:blur(6px)}</style><div class="wrap"><div class="secret" style="cursor:pointer">秘密</div></div>'));
+  hoverStyle.querySelector('.secret').click();
+  const hoverMediaOk = getComputedStyle(hoverStyle.querySelector('.secret')).filter === 'none';
+  const siblingStyle = add(R.sanitizeCardHtml('<style>.a:hover + .b{opacity:1} .b{opacity:0}</style><div class="a">触发</div><div class="b">兄弟</div>'));
+  siblingStyle.querySelector('.b').click();
+  const hoverSiblingOk = getComputedStyle(siblingStyle.querySelector('.b')).opacity === '1';
+  const hoverFrame = add(R.sanitizeCardHtml('<html><head><style>@media (hover:hover){.box:hover .inner{filter:none}} .inner{filter:blur(6px)}</style></head><body><div class="box"><div class="inner">隐藏字</div></div><script>window.addEventListener("load",()=>setTimeout(()=>{document.querySelector(".inner").click();parent.postMessage({type:"tpl-ok",name:"hover-frame:"+getComputedStyle(document.querySelector(".inner")).filter},"*")},100))<\\/script></body></html>'));
+  const hf = hoverFrame.querySelector('iframe'); if (hf) R.mountCardFrame(hf);
+  await new Promise(r => setTimeout(r, 600));
   // 10 长聊天：30 张整页卡只挂近视口的，活着的封顶、其余占位
   const longBox = document.createElement('div');
   longBox.style.cssText = 'height:600px;overflow:auto';
@@ -119,6 +129,7 @@ const add = html => { const d = document.createElement('div'); d.innerHTML = htm
   checks.longCapped = longFrames.filter(f => f.hasAttribute('srcdoc')).length <= 14;
   checks.longDeferred = longFrames.filter(f => f.hasAttribute('data-rr-srcdoc')).length >= 16;
   checks.longVisibleRan = [...ok].some(name => name.startsWith('long:'));
+  checks.hoverMediaOk = hoverMediaOk; checks.hoverSiblingOk = hoverSiblingOk; checks.hoverFrameOk = ok.has('hover-frame:none');
   const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
   document.getElementById('result').textContent =
     (failed.length ? 'FAIL ' + failed.join(',') : 'PASS') + ' ' + JSON.stringify(checks) + ' ok=' + [...ok].join('|');
