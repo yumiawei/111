@@ -411,6 +411,41 @@
   function escapeOfflineRegExp(text) {
     return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
+  // 世界书自带思维链：卡要求模型先在 <!-- … -->（或 <thinking> 等）里
+  // 推演再写正文，酒馆靠 HTML 注释语义天然隐藏，EPhone 以前转义显示，
+  // 注释内容就整段露出来；正文清洗还会把 <!-- 当标签吃掉、只剩尾巴
+  // 和 -->。这里通用剥掉：完整注释、未闭合注释、thinking 类标签，
+  // 以及开头被吃掉只剩尾巴的孤儿 --> / </thinking>（前面整段是链尾）。
+  // 代码围栏里的示例原样保留，不误伤她贴的代码。
+  function stripHiddenThoughtText(text, options) {
+    const orphanTail = !options || options.orphanTail !== false;
+    const stripSegment = segment => {
+      let out = String(segment || '');
+      out = out.replace(/<!--[\s\S]*?(?:-->|--!>|$)/g, '\n');
+      out = out.replace(/<(thinking|think|reasoning|cot|thought|inner[_-]?thoughts?)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '\n');
+      out = out.replace(/【\s*(?:思维链|思考过程|内心推演)\s*】[\s\S]*?【\s*\/\s*(?:思维链|思考过程|内心推演)\s*】/g, '\n');
+      if (orphanTail) {
+        // 孤儿尾巴：开头没有 <!-- 却在靠前处出现独占一行的 -->，
+        // 它前面整段都是被吃掉开头的思维链尾巴，整段不要。
+        const hasCardTag = value => /<\/?(?:div|section|article|table|aside|details|figure|header|footer|main|nav|form|ul|ol|blockquote|pre|h[1-6]|top_status|bottom_status|status|状态栏)\b/i
+          .test(value.replace(/<\/?(?:user|char)>/gi, ''));
+        const orphan = out.match(/^[\s\S]*?\n[ \t]*-->[ \t]*\n/);
+        if (orphan && orphan[0].length <= 4000 && !hasCardTag(orphan[0])) {
+          out = out.slice(orphan[0].length);
+        }
+        const orphanTag = out.match(/^[\s\S]*?<\/\s*(?:thinking|think|reasoning|cot|thought)\s*>\s*\n?/i);
+        if (orphanTag && orphanTag[0].length <= 4000 && !hasCardTag(orphanTag[0])) {
+          out = out.slice(orphanTag[0].length);
+        }
+      }
+      return out;
+    };
+    const source = String(text ?? '');
+    if (!source.includes('```')) return stripSegment(source);
+    return source.split(/(```[\s\S]*?(?:```|$))/g)
+      .map(part => part.startsWith('```') ? part : stripSegment(part)).join('');
+  }
+  window.stripHiddenThoughtText = stripHiddenThoughtText;
   // HTML 卡（div/section/table 等块级元素，含嵌套卡）整块剥掉：卡里的
   // 标题、说明、批注、菜单等文字一律不算叙事正文。只有卡外纯文本算。
   const offlineHtmlBlockTags = new Set(['div','section','article','table','aside','details','figure','header','footer','main','nav','form','fieldset','ul','ol','dl','pre','blockquote','h1','h2','h3','h4','h5','h6']);
@@ -516,7 +551,7 @@
     return merged;
   }
   function extractOfflineStatus(text, chat) {
-    let rest = String(text || '');
+    let rest = stripHiddenThoughtText(String(text || ''));
     const statusTop = [];
     const statusBottom = [];
     const pushStatus = segment => {
@@ -595,7 +630,7 @@
     return { status: [...uniqueTop, ...uniqueBottom], statusTop: uniqueTop, statusBottom: uniqueBottom, cards: extraCards, rest };
   }
   function offlineNarrativeText(text, chat) {
-    const { rest } = extractOfflineStatus(text, chat);
+    const { rest } = extractOfflineStatus(stripHiddenThoughtText(String(text || '')), chat);
     return stripOfflineBracketStatus(rest)
       .replace(/<[^>]+>/g, '\n')
       .replace(/&nbsp;|&#160;/gi, ' ')
@@ -746,7 +781,7 @@
         if (Array.isArray(parsed) && parsed.some(row => row && typeof row === 'object')) return null;
       } catch (_) { /* 不是 JSON 数组，按纯文本长文处理 */ }
     }
-    let body = raw;
+    let body = stripHiddenThoughtText(raw);
     const actions = [];
     const imageMatch = body.match(/\n?\s*\[(?:生图|图片|image)\s*[:：]\s*([^\]]+)\]\s*$/i);
     if (imageMatch) {
@@ -769,6 +804,7 @@
     threshold: offlineBodyThreshold,
     repairPrompt: buildOfflineRepairPrompt,
     parsePlain: parseOfflinePlainReply,
+    stripHiddenThought: stripHiddenThoughtText,
     extractStatus: extractOfflineStatus,
     requirements: offlineRequirements,
     loadRules: loadOfflineRegexRules

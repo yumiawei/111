@@ -604,6 +604,13 @@
     // 显示前先把 {{user}}/{{char}} 换成当前人设名/角色名，存档原文不动。
     let rawContent = typeof msg.content === 'string'
       ? window.RemarkNames.expandMacros(chat, msg.content) : msg.content;
+    // 世界书自带思维链注释不显示（含旧消息开头被吃掉只剩尾巴+--> 的）；
+    // 整页卡模板里可能有脚本字符串，不在这里动，交给隔离 iframe 原样跑。
+    if (!isUser && typeof rawContent === 'string'
+      && typeof window.stripHiddenThoughtText === 'function'
+      && !window.RenderingRuleRuntime?.needsExecutableFrame?.(rawContent)) {
+      rawContent = window.stripHiddenThoughtText(rawContent);
+    }
     const ruleConfig = chatMessageRuleConfig(chat, msg, !chat.rrPhone && msg.type === 'offline_text' ? 'offline' : 'chat');
     const ruleMeta = {
       messageId: msg.id ?? msg.timestamp, timestamp: msg.timestamp,

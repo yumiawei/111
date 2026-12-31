@@ -190,7 +190,13 @@
    */
   function renderSafeRichText(rawText) {
     if (rawText === null || rawText === undefined) return '';
-    const normalized = String(rawText)
+    // 世界书思维链注释（<!-- … --> / <thinking>…）不显示：转义前先剥掉，
+    // 否则注释内容会被当纯文字整段露出来。孤儿尾巴只在角色消息处剥，
+    // 这里保留，避免误吃用户/日记正文里的 -->。
+    const withoutThought = typeof window.stripHiddenThoughtText === 'function'
+      ? window.stripHiddenThoughtText(String(rawText), { orphanTail: false })
+      : String(rawText).replace(/<!--[\s\S]*?(?:-->|$)/g, '\n');
+    const normalized = withoutThought
       .replace(/\r\n?/g, '\n')
       .replace(/[\u200B-\u200D\uFEFF]/g, '');
     const escaped = escapeRichTextHtml(normalized);

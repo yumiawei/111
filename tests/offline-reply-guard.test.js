@@ -254,3 +254,29 @@ test('整页 HTML 私家册模板走隔离 iframe 原样渲染，不剥 script �
   assert.doesNotMatch(runtime, /sandbox="allow-scripts allow-same-origin"/);
   assert.match(runtime, /rr-card-height/);
 });
+
+test('世界书思维链注释不显示：完整注释/thinking/孤儿尾巴都剥掉', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const chain = '<!--\n先判断阶段：崔谨对<user>是掌上明珠。\n- 最后承诺：正文不出现阶段、好感度等词语。\n-->\n';
+  const normalized = OfflineReplyGuard.normalize([
+    { type: 'offline_text', content: statusCard + '\n' + chain + longBody },
+    { type: 'modelscopeimag', prompt: 'scene' }
+  ], chat);
+  const body = normalized.find(row => row.type === 'offline_text').content;
+  assert.match(body, /^崔谨抬眼/);
+  assert.doesNotMatch(body, /最后承诺|-->|思维链/);
+  // 截图式旧消息：开头已被吃掉，只剩链尾 + 独占一行的 -->
+  const orphan = ', 对她是怎样感情，行为是否超出了该阶段的界线。\n- 最后承诺：我保证严格遵守。\n-->\n岁末的洛京刚落过一场薄雪。';
+  assert.equal(OfflineReplyGuard.stripHiddenThought(orphan), '岁末的洛京刚落过一场薄雪。');
+  assert.equal(
+    OfflineReplyGuard.stripHiddenThought('<thinking>推演中</thinking>\n正文开始'),
+    '\n\n正文开始');
+  // 代码围栏里的注释示例保留
+  const code = '```html\n<!-- 示例 -->\n```';
+  assert.equal(OfflineReplyGuard.stripHiddenThought(code), code);
+  // 显示层接线：富文本与角色消息都剥
+  const ui = read('modules/ui-loaders.js');
+  assert.match(ui, /stripHiddenThoughtText\(String\(rawText\), \{ orphanTail: false \}\)/);
+  const element = read('modules/chat/message-element.js');
+  assert.match(element, /window\.stripHiddenThoughtText\(rawContent\)/);
+});
