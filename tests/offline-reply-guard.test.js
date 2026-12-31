@@ -177,3 +177,35 @@ test('生图开启时缺图片判不齐全，关掉状况栏时不验 status', (
   const statusOff = { settings: { ...chat.settings, statusBar: { enabled: false } } };
   assert.equal(OfflineReplyGuard.analyze([{ type: 'offline_text', content: longBody }], statusOff).ok, true);
 });
+
+test('崔谨卡式 top_status/bottom_status 英文字段通用识别，首尾各回原位', () => {
+  const { OfflineReplyGuard, buildOfflineFormatReminder } = loadGuard();
+  const top = '<top_status>\n[Time|建武二十一年三月八日|酉时初(17:05)]\n[Location|洛京城-崇仁坊崔宅 岁寒斋]\n[Weather|暮云收尽·暗香浮窗]\n</top_status>';
+  const bottom = '<bottom_status>\n[Stage|阶段二|暗潮涌动]\n[Status|62|80|35]\n[Mind|这丫头一撒娇便心软]\n</bottom_status>';
+  const messages = [
+    { type: 'offline_text', content: top + '\n' + longBody + '\n' + bottom },
+    { type: 'modelscopeimag', prompt: 'scene' }
+  ];
+  const result = OfflineReplyGuard.analyze(messages, chat);
+  assert.equal(result.hasStatus, true);
+  assert.equal(result.ok, true);
+  const normalized = OfflineReplyGuard.normalize(messages, chat);
+  assert.equal(normalized[0].content, top);
+  assert.match(normalized[1].content, /^崔谨抬眼/);
+  assert.doesNotMatch(normalized[1].content, /top_status|bottom_status/);
+  assert.equal(normalized[2].content, bottom);
+  assert.equal(normalized[3].type, 'modelscopeimag');
+  assert.match(buildOfflineFormatReminder(chat), /卡内正则\/上一轮已有的 status 格式原样/);
+});
+
+test('裸英文字段 [Time|…][Location|…] 也认作 status，不靠世界书明写', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const messages = [
+    { type: 'offline_text', content: '[Time|建武二十一年三月八日|酉时初] [Location|洛京城-岁寒斋] [Weather|暮云收尽·暗香浮窗]\n' + longBody },
+    { type: 'modelscopeimag', prompt: 'scene' }
+  ];
+  assert.equal(OfflineReplyGuard.analyze(messages, chat).ok, true);
+  const normalized = OfflineReplyGuard.normalize(messages, chat);
+  assert.match(normalized[0].content, /\[Time\|/);
+  assert.match(normalized[1].content, /^崔谨抬眼/);
+});

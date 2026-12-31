@@ -383,7 +383,7 @@
     // 以前 status 写成“如需”又排正文之后，长文写完模型就漏掉它；
     // 现在 status 是必填项，守卫也会验，缺了自动补写。
     const imageEnabled = offlineImageGenerationEnabled();
-    return `[系统指令·本轮线下格式自检（最高优先级，覆盖前面一切 JSON 数组格式要求）：当前是线下模式，直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 之类的字段名。本轮必须三段齐全、顺序固定：①最前面先输出 status 状态卡（按本轮状况栏预设/世界书注入给的格式；没给格式就用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]），status 不可省略、不可放到正文后面；②紧接着写 ${minLength}–${maxLength} 字完整长文正文（场景、动作、神态、心理与对白，第三人称，段落之间空一行），紧接上一轮剧情并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写一行 [生图: 画面描述]，图片不可省略、不可代替正文' : '本轮不要输出生图标记'}。HTML 附加卡只能排在正文之后、生图之前。【绝对禁止】只有 status+图片没有正文，【绝对禁止】只有正文没有前面的 status。不要在回复里提及这条自检。]`;
+    return `[系统指令·本轮线下格式自检（最高优先级，覆盖前面一切 JSON 数组格式要求）：当前是线下模式，直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 之类的字段名。本轮必须三段齐全、顺序固定：①最前面先输出 status 状态卡：优先照这张卡/世界书/卡内正则/上一轮已有的 status 格式原样输出（例如 <top_status>…</top_status>、<bottom_status>…</bottom_status> 这类标签名和字段名别改名、别合并，卡里有首尾两个 status 就两个都给、各自放回原位置），其次按状况栏预设/世界书注入格式，完全没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]；status 不可省略；②紧接着写 ${minLength}–${maxLength} 字完整长文正文（场景、动作、神态、心理与对白，第三人称，段落之间空一行），紧接上一轮剧情并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写一行 [生图: 画面描述]，图片不可省略、不可代替正文' : '本轮不要输出生图标记'}。HTML 附加卡只能排在正文之后、生图之前。【绝对禁止】只有 status+图片没有正文，【绝对禁止】只有正文没有前面的 status。不要在回复里提及这条自检。]`;
   }
   window.buildOfflineFormatReminder = buildOfflineFormatReminder;
 
@@ -397,10 +397,17 @@
         .some(key => localStorage.getItem(key) === 'true');
     } catch (_) { return false; }
   }
+  const offlineStatusEnglishLabels = ['Time','Location','Weather','Stage','Sentence','Status','Mind','DesireMind','Journal','Storytelling','Audience','Date','Place','Mood','Emotion','Thought','Scene','Outfit','Favor','Affection'];
   function offlineStatusLabelHits(text) {
     const plain = String(text || '').replace(/<[^>]+>/g, ' ');
     const labels = offlineStatusLabels.split('|');
-    return labels.filter(label => plain.includes(label)).length;
+    return labels.filter(label => plain.includes(label)).length
+      + offlineStatusEnglishLabels.filter(label => new RegExp(`\\b${label}\\b`).test(plain)).length;
+  }
+  function offlineStatusPosition(nameOrText) {
+    const value = String(nameOrText || '');
+    if (/bottom|footer|tail|尾部|尾栏/i.test(value)) return 'bottom';
+    return 'top';
   }
   function escapeOfflineRegExp(text) {
     return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -469,39 +476,52 @@
   // 她看到的就是“前面的 status 没了”。
   function extractOfflineStatus(text, chat) {
     let rest = String(text || '');
-    const status = [];
+    const statusTop = [];
+    const statusBottom = [];
+    const pushStatus = segment => {
+      const value = String(segment || '').trim();
+      if (!value) return;
+      (offlineStatusPosition(value.slice(0, 80)) === 'bottom' ? statusBottom : statusTop).push(value);
+    };
     const sb = chat?.settings?.statusBar;
     const tagPairs = [];
     if (sb?.tagOpen && sb?.tagClose && sb.tagOpen !== '[时间:') tagPairs.push([sb.tagOpen, sb.tagClose]);
     tagPairs.push(['<status>', '</status>'], ['<状态>', '</状态>'], ['<状况栏>', '</状况栏>']);
     for (const [open, close] of tagPairs) {
       const re = new RegExp(escapeOfflineRegExp(open) + '[\\s\\S]*?' + escapeOfflineRegExp(close), 'gi');
-      rest = rest.replace(re, segment => { status.push(segment.trim()); return '\n'; });
+      rest = rest.replace(re, segment => { pushStatus(segment); return '\n'; });
     }
     // 其它自定义标签段：里面有至少两个状况字段就整段算 status，原样保留
     rest = rest.replace(/<([A-Za-z][\w-]*)>([\s\S]*?)<\/\1>/g, (segment, tag, inner) => {
       if (offlineHtmlBlockTags.has(tag.toLowerCase())) return segment;
-      if (offlineStatusLabelHits(inner) >= 2) { status.push(segment.trim()); return '\n'; }
+      // 卡内正则定义的状态标签（top_status/bottom_status/status_bar 等）
+      // 不靠世界书明写、也不看里面字段是中文还是英文，整段原样拎出，
+      // 交给卡的渲染正则去美化。连续中文标签（<位置>…<服装>…）同理。
+      if (/status|state|状态|状况/i.test(tag)
+        || offlineStatusLabels.split('|').includes(tag)
+        || offlineStatusLabelHits(inner) >= 2) { pushStatus(segment); return '\n'; }
       return segment;
     });
     const { plain, cards } = splitOfflineHtmlCards(rest);
     const extraCards = [];
     for (const card of cards) {
-      if (offlineStatusLabelHits(card) >= 2) status.push(card.trim());
+      if (offlineStatusLabelHits(card) >= 2) pushStatus(card);
       else extraCards.push(card.trim());
     }
     rest = plain;
     rest = rest.replace(/\[[^\]]{0,2000}\]/g, segment => {
       const labelHits = (segment.match(new RegExp(`(?:${offlineStatusLabels})\\s*[:：]`, 'g')) || []).length;
-      if (labelHits >= 2 || (labelHits >= 1 && segment.includes('|'))) {
-        status.push(segment.trim());
+      const englishField = new RegExp(`^\\[(?:${offlineStatusEnglishLabels.join('|')})\\|`).test(segment);
+      if (englishField || labelHits >= 2 || (labelHits >= 1 && segment.includes('|'))) {
+        if (/^\[(?:Stage|Sentence|Status|Mind|DesireMind|Journal|Storytelling|Audience)\|/.test(segment)) statusBottom.push(segment.trim());
+        else pushStatus(segment);
         return '\n';
       }
       return segment;
     });
     rest = rest.replace(/【[^】]{0,2000}】/g, segment => {
       const labelHits = (segment.match(new RegExp(`(?:${offlineStatusLabels})\\s*[:：]`, 'g')) || []).length;
-      if (labelHits >= 2) { status.push(segment.trim()); return '\n'; }
+      if (labelHits >= 2) { pushStatus(segment); return '\n'; }
       return segment;
     });
     // 纯文字标签行（日期 xxx / 时刻 xxx / 地点 xxx…）：至少两行才算
@@ -510,10 +530,12 @@
     const labelLine = new RegExp(`^\\s*(?:${offlineStatusLabels})\\s*[:： ]\\s*\\S`);
     const labelLines = lines.filter(line => labelLine.test(line) && line.trim().length <= 120);
     if (labelLines.length >= 2) {
-      status.push(labelLines.map(line => line.trim()).join('\n'));
+      pushStatus(labelLines.map(line => line.trim()).join('\n'));
       rest = lines.filter(line => !(labelLine.test(line) && line.trim().length <= 120)).join('\n');
     }
-    return { status: [...new Set(status.filter(Boolean))], cards: extraCards, rest };
+    const uniqueTop = [...new Set(statusTop.filter(Boolean))];
+    const uniqueBottom = [...new Set(statusBottom.filter(Boolean))];
+    return { status: [...uniqueTop, ...uniqueBottom], statusTop: uniqueTop, statusBottom: uniqueBottom, cards: extraCards, rest };
   }
   function offlineNarrativeText(text, chat) {
     const { rest } = extractOfflineStatus(text, chat);
@@ -581,14 +603,15 @@
       hasStatus
     };
   }
-  // 单聊线下归一，固定顺序：status 在最前面 → 长文正文 → HTML 附加卡
-  // → 图片最后。status 无论模型放在哪都拎到最前且原样保留，不再被
+  // 单聊线下归一，固定顺序：首部 status → 长文正文 → HTML 附加卡
+  // → 尾部 status → 图片最后（卡里首尾两个 status 各回原位）。status 无论模型放在哪都拎到最前且原样保留，不再被
   // 正文清洗吞掉。群聊保持原顺序只做校验。
   function normalizeOfflineReply(messages, chat) {
     const rows = Array.isArray(messages) ? messages : [];
     if (chat?.isGroup) return rows;
     const bodyParts = [];
-    const statusParts = [];
+    const statusTopParts = [];
+    const statusBottomParts = [];
     const cardParts = [];
     const extras = [];
     const extraFields = {};
@@ -597,7 +620,8 @@
       const text = offlineActionText(action);
       if (text) {
         const split = extractOfflineStatus(text, chat);
-        statusParts.push(...split.status);
+        statusTopParts.push(...(split.statusTop || split.status));
+        statusBottomParts.push(...(split.statusBottom || []));
         cardParts.push(...split.cards);
         const narrative = offlineNarrativeText(text, chat);
         if (narrative.replace(/\s/g, '').length >= 80) {
@@ -613,10 +637,12 @@
     }
     if (!bodyParts.length) return rows;
     const normalized = [];
-    const uniqueStatus = [...new Set(statusParts.filter(Boolean))];
-    if (uniqueStatus.length) normalized.push({ type: 'text', content: uniqueStatus.join('\n') });
+    const uniqueTop = [...new Set(statusTopParts.filter(Boolean))];
+    const uniqueBottom = [...new Set(statusBottomParts.filter(Boolean))];
+    if (uniqueTop.length) normalized.push({ type: 'text', content: uniqueTop.join('\n') });
     normalized.push({ type: 'offline_text', content: bodyParts.join('\n\n'), ...extraFields });
     if (cardParts.length) normalized.push({ type: 'text', content: [...new Set(cardParts)].join('\n') });
+    if (uniqueBottom.length) normalized.push({ type: 'text', content: uniqueBottom.join('\n') });
     return normalized.concat(extras);
   }
   function buildOfflineRepairPrompt(chat, analysis) {
@@ -627,7 +653,7 @@
     const missing = (analysis?.missing?.length ? analysis.missing : ['body'])
       .map(key => missingNames[key] || key).join('、');
     const imageEnabled = offlineRequirements(chat).image;
-    return `[系统指令·线下补写：你上一条回复不合格，缺：${missing}。现在直接重新输出完整一轮，纯文字小说体、不要 JSON，顺序固定三段齐全：①最前面先输出 status 状态卡（按本轮状况栏预设/世界书注入给的格式；没给格式就用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]），不可省略；②紧接着写 ${minLength}–${maxLength} 字完整长文正文，紧接上一轮剧情，包含场景、动作、神态、心理与对白，并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写 [生图: 画面描述]，不可省略' : '不要输出生图标记'}。上一条已有的 status 时间地点、正文剧情和图片意图保留并补齐缺项，不要只补缺的那一段就交差。不要解释、不要道歉、不要提及补写。]`;
+    return `[系统指令·线下补写：你上一条回复不合格，缺：${missing}。现在直接重新输出完整一轮，纯文字小说体、不要 JSON，顺序固定三段齐全：①最前面先输出 status 状态卡（优先照卡/世界书/卡内正则/上一轮已有的 status 格式原样，如 <top_status>/<bottom_status> 标签字段别改名别合并、首尾两个都给；没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]），不可省略；②紧接着写 ${minLength}–${maxLength} 字完整长文正文，紧接上一轮剧情，包含场景、动作、神态、心理与对白，并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写 [生图: 画面描述]，不可省略' : '不要输出生图标记'}。上一条已有的 status 时间地点、正文剧情和图片意图保留并补齐缺项，不要只补缺的那一段就交差。不要解释、不要道歉、不要提及补写。]`;
   }
   // LEPhone 式纯文本线下回复解析：整段就是长文，末尾 [生图: …] 拆成
   // 图片行动；模型若仍回 JSON 数组则返回 null 交回原解析器兼容。
