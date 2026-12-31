@@ -329,7 +329,7 @@
           let message = `已有角色「${existing.name}」已按新卡更新，开场白也换成新版啦，没有重复建卡。`;
           if (result.book) message += `\n\n世界书 ${result.book.content.length} 条已更新并关联。`;
           if (result.regexCount > 0) message += `\n\n卡内 ${result.regexCount} 条正则也已更新。`;
-          if (result.greetingCount > 1) message += `\n\n共 ${result.greetingCount} 条开场白，可在"聊天设置"中切换。`;
+          if (result.greetingCount > 1) message += `\n\n共 ${result.greetingCount} 条开场白，可在"聊天设置"中发送续上或切换。`;
           await showCustomAlert('更新完成！', message);
         }
         return result.chat;
@@ -389,11 +389,40 @@
       let successMessage = `角色 "${newChat.name}" 已成功导入！`;
       if (book) successMessage += `\n\n其专属的"世界书"（${book.content.length} 条）也已自动创建并关联。`;
       if (importedRegexCount > 0) successMessage += `\n\n卡内 ${importedRegexCount} 条正则也已导入并绑定本角色（状态栏等将自动渲染）。`;
-      if (alternateGreetings.length > 1) successMessage += `\n\n检测到 ${alternateGreetings.length} 条开场白，可在"聊天设置"中切换。`;
+      if (alternateGreetings.length > 1) successMessage += `\n\n检测到 ${alternateGreetings.length} 条开场白，可在"聊天设置"中发送续上或切换。`;
       await showCustomAlert('导入成功！', successMessage);
     }
     return newChat;
   }
+
+  // ========== 发送开场白（续上插入 / 清空重开） ==========
+  // 纯逻辑：mode='append' 把开场白作为一条新消息发到当前聊天最后面，
+  // 原记录全部保留，不同阶段直接续上；mode='replace' 才是旧行为，
+  // 清空记录只留这条开场白。返回插入的消息，chat.history 原地更新。
+  function applyGreetingToChat(chat, greetingText, mode, now) {
+    if (!chat || typeof greetingText !== 'string') return null;
+    if (!Array.isArray(chat.history)) chat.history = [];
+    const last = chat.history[chat.history.length - 1];
+    const baseTime = typeof now === 'number' ? now : Date.now();
+    // 时间戳保证排在最后一条之后，续上的新阶段不会串到旧记录中间
+    const timestamp = last && typeof last.timestamp === 'number' && last.timestamp >= baseTime
+      ? last.timestamp + 1
+      : baseTime;
+    const message = {
+      role: 'assistant',
+      senderName: chat.originalName,
+      content: greetingText,
+      timestamp
+    };
+    if (mode === 'append') {
+      message.insertedGreeting = true;
+      chat.history.push(message);
+    } else {
+      chat.history = [message];
+    }
+    return message;
+  }
+  // ========== 发送开场白结束 ==========
 
   async function handleSwitchGreeting() {
     console.log("点击了切换开场按钮");
@@ -421,39 +450,47 @@
 
 
     const selectedIndex = await showChoiceModal('选择一个开场白', options);
+    if (selectedIndex === null || selectedIndex === undefined) return;
 
+    const historyCount = Array.isArray(chat.history) ? chat.history.length : 0;
+    const mode = await showChoiceModal(`开场 ${selectedIndex + 1} 怎么发？`, [
+      {
+        text: `🎀 续上当前聊天（推荐）<br><small>把这条开场白发到聊天最后面，前面 ${historyCount} 条记录全部保留、不清空，不同阶段直接续上接着聊</small>`,
+        value: 'append'
+      },
+      {
+        text: `⚠️ 清空重开<br><small>删掉当前全部 ${historyCount} 条记录，只留这条开场白，像重新开始一样</small>`,
+        value: 'replace'
+      }
+    ]);
+    if (mode !== 'append' && mode !== 'replace') return;
 
-    if (selectedIndex !== null) {
-      const confirmed = await showCustomConfirm(
-        '⚠️ 警告：确认切换？',
-        '切换开场白将会【清空并替换】当前所有的聊天记录，就像重新开始一样。\n\n确定要继续吗？', {
+    const confirmed = mode === 'append'
+      ? await showCustomConfirm(
+        '🎀 确认续上插入？',
+        `将把「开场 ${selectedIndex + 1}」作为新消息发到当前聊天最后面。<br><br>前面 ${historyCount} 条聊天记录【全部保留，不会清空】，之后就会接着这个新阶段往下聊。<br><br>确定插入吗？`, {
+        confirmText: '插入续上'
+      }
+      )
+      : await showCustomConfirm(
+        '⚠️ 警告：确认清空重开？',
+        `将会【清空并替换】当前全部 ${historyCount} 条聊天记录，只留「开场 ${selectedIndex + 1}」，就像重新开始一样，此操作不可恢复。<br><br>如果只是想换个阶段接着聊，请取消后选「续上当前聊天」。<br><br>确定要清空吗？`, {
         confirmButtonClass: 'btn-danger',
-        confirmText: '确定切换'
+        confirmText: '确定清空重开'
       }
       );
 
-      if (confirmed) {
-        const newGreetingText = greetings[selectedIndex];
+    if (!confirmed) return;
 
+    applyGreetingToChat(chat, greetings[selectedIndex], mode);
 
-        const newMessage = {
-          role: 'assistant',
-          senderName: chat.originalName,
-          content: newGreetingText,
-          timestamp: Date.now()
-        };
+    await db.chats.put(chat);
 
-        chat.history = [newMessage];
+    renderChatInterface(chat.id);
 
-
-        await db.chats.put(chat);
-
-
-        renderChatInterface(chat.id);
-
-        await showCustomAlert('成功', '已切换到新的开场故事！\n点击左上角返回即可开始对话。');
-      }
-    }
+    await showCustomAlert('成功', mode === 'append'
+      ? '已把开场白续上当前聊天啦，原记录都保留着。\n点击左上角返回，就能接着新阶段聊。'
+      : '已切换到新的开场故事！\n点击左上角返回即可开始对话。');
   }
 
   // ========== 全局暴露 ==========
@@ -468,5 +505,6 @@
   window.handleCardImport = handleCardImport;
   window.handleCharacterFileImport = handleCharacterFileImport;
   window.handleSwitchGreeting = handleSwitchGreeting;
+  window.applyGreetingToChat = applyGreetingToChat;
   window.cancelBatchImport = cancelBatchImport;
   window.confirmBatchImport = confirmBatchImport;
