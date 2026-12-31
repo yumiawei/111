@@ -30,8 +30,8 @@
   // 只在规则没产出 HTML 时用，不盖卡自带样式；至少 3 个状态键才成卡，普通聊天不误伤。
   // 复合键排前面：当前时间/内心想法 这类写法里基础键前面不是分隔符，
   // 只认基础键会整段解析不到、其他卡的状态栏就进不了重组兜底。
-  const STATUS_KEYS = ['当前时间', '当前地点', '当前状态', '内心想法', '身体状态', '好感等级', '关系阶段', '服装穿着', '关注', '粉丝', '好感度', '好感', '亲密度', '羁绊', '时间', '日期', '星期', '季节', '天气', '温度', '地点', '位置', '场景', '心声', '心情', '状态', '想法', '内心', '独白', '动作', '表情', '服装', '穿着', '身份', '称号', '关系', '阶段', '健康', '体力', '精力', '金钱', '余额', '人气', '热度', '等级', '经验', '任务', '目标', '剧情', '章节', '在场', '备注', '提示', '欲望', '饥饿', '疲劳', '昵称', '年龄', '职业', '身高', '体重', '血量', '蓝量', '金币', '积分', '声望', '魅力', '智力', '力量', '敏捷', '幸运', '心情值', '黑化值', '病娇值', '占有欲', '安全感', '信任度', '依赖度'];
-  const STATUS_LONG_KEYS = new Set(['心声', '想法', '内心', '独白', '备注', '提示', '动作', '剧情', '内心想法']);
+  const STATUS_KEYS = ['当前时间', '当前地点', '当前状态', '当前服装', '当前想法', '当前场景', '当前情绪', '当前心情', '内心想法', '身体状态', '时刻', '天候', '好感等级', '关系阶段', '服装穿着', '关注', '粉丝', '好感度', '好感', '亲密度', '羁绊', '时间', '日期', '星期', '季节', '天气', '温度', '地点', '位置', '场景', '心声', '心情', '状态', '想法', '内心', '独白', '动作', '表情', '服装', '穿着', '身份', '称号', '关系', '阶段', '健康', '体力', '精力', '金钱', '余额', '人气', '热度', '等级', '经验', '任务', '目标', '剧情', '章节', '在场', '备注', '提示', '欲望', '饥饿', '疲劳', '昵称', '年龄', '职业', '身高', '体重', '血量', '蓝量', '金币', '积分', '声望', '魅力', '智力', '力量', '敏捷', '幸运', '心情值', '黑化值', '病娇值', '占有欲', '安全感', '信任度', '依赖度'];
+  const STATUS_LONG_KEYS = new Set(['心声', '想法', '内心', '独白', '备注', '提示', '动作', '剧情', '内心想法', '当前想法', '当前场景']);
   function parsePlainStatus(text) {
     const source = String(text || '');
     // 两种写法都认：键: 值，以及 【键】值 / [键] 值（其他卡常用后者）。
@@ -55,7 +55,7 @@
       return { key: hit.key, value };
     });
     if (items.some(item => !item.value)) return null;
-    if (items.some(item => !STATUS_LONG_KEYS.has(item.key) && item.value.length > 60)) return null;
+    if (items.some(item => item.value.length > (STATUS_LONG_KEYS.has(item.key) ? 400 : 60))) return null;
     return { prefix: source.slice(0, hits[0].keyStart).replace(/[【[]\s*$/, '').trim(), items };
   }
   // 管道段状态栏（京明远这类卡）：[Basic|日期|时间|地点|天气|服装]
@@ -685,6 +685,13 @@
           contentHtml = (rebuiltOfflineStatus.prefix ? richBase(rebuiltOfflineStatus.prefix) : '')
             + rebuiltOfflineStatus.html
             + (rebuiltOfflineStatus.suffix ? richBase(rebuiltOfflineStatus.suffix) : '');
+          bubble.classList.add('is-card-like');
+        } else if (!isUser && renderPlainStatusCard(combinedText, value => typeof window.renderSafeRichText === 'function'
+            ? window.renderSafeRichText(value) : parseMarkdown(value).replace(/\n/g, '<br>'))) {
+          // 括号状态段（[时间: …|当前想法: …]）卡规则没命中时也结构化成
+          // 状态卡，别把原始括号文字整段甩出来（线下不渲染就是这个）。
+          contentHtml = renderPlainStatusCard(combinedText, value => typeof window.renderSafeRichText === 'function'
+            ? window.renderSafeRichText(value) : parseMarkdown(value).replace(/\n/g, '<br>'));
           bubble.classList.add('is-card-like');
         } else if (useContinuousLayout) {
           // 连续排版模式：整体渲染，对话部分只加样式不拆段

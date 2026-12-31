@@ -87,11 +87,11 @@ test('长文纯文本在卡外时HTML卡不影响通过且归一拆卡到后面'
 test('补写提示要求先长文、状态图片只能附加', () => {
   const { OfflineReplyGuard, buildOfflineFormatReminder } = loadGuard();
   const prompt = OfflineReplyGuard.repairPrompt(chat, { bodyLength: 12 });
-  assert.match(prompt, /第一个元素必须是 type 为 "offline_text" 的长篇叙事正文/);
-  assert.match(prompt, /状态卡\/状况栏\/HTML卡只能作为正文之后的附加元素、卡内文字不算正文，图片只能排在最后；正文必须是卡外纯文本叙事/);
+  assert.match(prompt, /直接重新输出纯文字小说体，不要 JSON/);
+  assert.match(prompt, /状态卡\/状况栏\/HTML卡只能排在正文写完之后附加、卡内文字不算正文/);
   const reminder = buildOfflineFormatReminder(chat);
-  assert.match(reminder, /顺序必须是长文正文在前、状态卡其次、图片最后/);
-  assert.match(reminder, /【绝对禁止】只返回图片或状态卡\+图片/);
+  assert.match(reminder, /先写 1500–2000 字完整长文正文/);
+  assert.match(reminder, /【绝对禁止】只给状态卡、HTML 卡或图片/);
 });
 
 test('主回复、推进、候选三条路径都接守卫，状况栏提醒排在线下自检之前', () => {
@@ -106,4 +106,31 @@ test('主回复、推进、候选三条路径都接守卫，状况栏提醒排�
   assert.ok(propel.indexOf('buildStatusBarReminder') < propel.indexOf('buildOfflineFormatReminder(chat)'));
   assert.match(read('modules/ai/generation-adjustments.js'), /候选线下回复缺长文正文/);
   assert.match(read('modules/settings/status-bar-presets.js'), /绝不能代替、挤掉或排在正文前面/);
+});
+
+test('LEPhone式纯文本线下回复整段作正文，末行生图标记拆成图片', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const actions = OfflineReplyGuard.parsePlain(longBody + '\n[生图: ancient couple by lamp, warm light]', chat);
+  assert.equal(actions[0].type, 'offline_text');
+  assert.match(actions[0].content, /崔谨抬眼/);
+  assert.doesNotMatch(actions[0].content, /生图/);
+  assert.equal(actions[1].prompt, 'ancient couple by lamp, warm light');
+  assert.equal(OfflineReplyGuard.analyze(actions, chat).ok, true);
+  // 模型仍回 JSON 数组时交回原解析器
+  assert.equal(OfflineReplyGuard.parsePlain('[{"type":"offline_text","content":"x"}]', chat), null);
+  // 纯文本只有括号状态没有正文仍判缺正文
+  const onlyStatus = OfflineReplyGuard.parsePlain('[时间: 酉时 | 地点: 岁寒斋 | 当前想法: 她一撒娇便心软 | 当前情绪: 宠溺]', chat);
+  assert.equal(OfflineReplyGuard.analyze(onlyStatus, chat).ok, false);
+});
+
+test('线下提示词是纯文字小说体不走JSON，括号状态可解析成卡', () => {
+  const { buildOfflineFormatReminder } = loadGuard();
+  const reminder = buildOfflineFormatReminder(chat);
+  assert.match(reminder, /纯文字小说体/);
+  assert.match(reminder, /不要使用 JSON/);
+  const trigger = read('modules/ai/trigger-response.js');
+  assert.match(trigger, /照 LEPhone 线下机制：纯文字小说体/);
+  const element = read('modules/chat/message-element.js');
+  assert.match(element, /'当前服装', '当前想法', '当前场景', '当前情绪'/);
+  assert.match(element, /括号状态段/);
 });

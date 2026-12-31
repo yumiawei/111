@@ -131,15 +131,15 @@ test('线下每轮末尾自检长文主体，禁止只出图不出字', () => {
     settings: { offlineMinLength: 1500, offlineMaxLength: 2000 }
   });
   assert.match(reminder, /本轮线下格式自检/);
-  assert.match(reminder, /第一个元素必须是 offline_text 长篇叙事正文/);
-  assert.match(reminder, /正文 1500–2000 字/);
-  assert.match(reminder, /图片.*只能作为长文之后的附加元素/);
-  assert.match(reminder, /【绝对禁止】只返回图片/);
-  assert.match(reminder, /没有 offline_text 长文就不合格/);
+  assert.match(reminder, /直接输出纯文字小说体/);
+  assert.match(reminder, /先写 1500–2000 字完整长文正文/);
+  assert.match(reminder, /只能排在长文正文全部写完之后附加/);
+  assert.match(reminder, /【绝对禁止】只给状态卡、HTML 卡或图片/);
+  assert.match(reminder, /不要使用 JSON 格式/);
   // 没设字数时补默认 1500-2000；群聊每个发言角色都要长文
   assert.match(sandbox.window.buildOfflineFormatReminder({ settings: {} }), /1500–2000 字/);
   assert.match(sandbox.window.buildOfflineFormatReminder({ isGroup: true, settings: {} }),
-    /每个发言角色都必须先给出自己的 offline_text/);
+    /每个发言角色先给出自己的 offline_text/);
   // 正常生成与推进两条路径都只在线下注入、且不存历史
   assert.match(read('src/js-bundles/trigger-response/todo-diary-and-album-context.jsfrag'),
     /else if \(chat\.settings\.isOfflineMode && window\.buildOfflineFormatReminder\) \{\s+messagesPayload\.push/);

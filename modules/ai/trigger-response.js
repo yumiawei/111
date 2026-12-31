@@ -1191,63 +1191,17 @@ ${rules}
           const maxLength = chat.settings.offlineMaxLength || 2000;
           const myNickname = chat.settings.myNickname || '我';
 
-          let formatRules;
-          if (imageGenEnabled) {
-
-            formatRules = `
-# 【格式铁律 (最高优先级：${imageTypeName} 开启模式)】
-1.  **【格式】**: 你的回复【必须】是一个JSON数组，且数组中【必须包含】以下两个元素（若另有状态卡/状况栏，只能作为正文之后、图片之前的第三个附加元素，绝不能占第一个），【严格按照】以下顺序:
-    1.  第一个元素：一个 \`offline_text\` 对象，包含场景和对话。
-    2.  第二个元素：一个 \`${imageType}\` 对象，用于生成该场景的图片。
-2.  **【【【绝对禁止】】】**: 
-    -   【绝对禁止】只返回一个 \`offline_text\` 元素。
-    -   【绝对禁止】只返回一个 \`${imageType}\` 元素。
-    -   【绝对禁止】返回任何其他组合。你【必须】同时返回文字和图片。
-3.  **【输出示例 (必须遵守)】**:
-    \`\`\`json
-    [
-      {
-        "type": "offline_text",
-        "content": "「这是对话内容」... (这里是动作和环境描写)..."
-      },
-      {
-        "type": "${imageType}",
-        "prompt": "${imageType === 'naiimag' ? '1girl, solo, detailed anime art style, (smiling:1.2), sitting in a cafe, looking at viewer, masterpiece, best quality, ... (根据上面的文字内容生成详细的英文prompt)' : (imageType === 'googleimag' ? 'A detailed photorealistic scene based on the text content above, high quality, 4K...' : '根据上面的文字内容，详细描述主体、环境、构图、光线、风格和氛围...')}"
-      }
-    ]
-    \`\`\`
-4.  **【内容风格 (offline_text)】**: 
-    -   在 \`content\` 字段中，角色的对话【必须】使用中文引号「」或“ ”包裹。
-    -   所有在引号之外的文字都将被视为动作/环境描写。
-    -   **内心独白语法**: 角色的内心原话用星号包裹，例如 \`*这到底是怎么回事？*\`。
-
-                            `;
-          } else {
-            // 规则 2: 禁用生图，只返回 text
-            formatRules = `
-# 【格式铁律 (最高优先级：常规模式)】
-1.  **【格式】**: 你的回复【必须】是一个JSON数组，且数组中第一个元素【永远只能是】\`offline_text\` 长文对象；若另有状态卡/状况栏，只能排在长文之后附加。
-2.  **【【【绝对禁止】】】**: 
-    -   【绝对禁止】返回 "naiimag"、"googleimag"、"openaiimag" 或 "modelscopeimag" 对象。
-    -   【绝对禁止】返回纯文本（即没有JSON包装的文字）。
-    -   【绝对禁止】在JSON数组前后添加任何 markdown 标记 (如 \`\`\`json)。
-3.  **【输出示例 (必须遵守)】**:
-    \`\`\`json
-    [
-      {
-        "type": "offline_text",
-        "content": "「这是对话内容」... (这里是动作和环境描写)..."
-      }
-    ]
-    \`\`\`
-4.  **【内容风格 (offline_text)】**: 
-    -   在 \`content\` 字段中，角色的对话【必须】使用中文引号「」或“ ”包裹。
-    -   所有在引号之外的文字都将被视为动作/环境描写。
-    -   **内心独白语法**: 角色的内心原话用星号包裹，例如 \`*这到底是怎么回事？*\`。
-
-                            `;
-          }
-
+          // 照 LEPhone 线下机制：纯文字小说体，不走 JSON 数组。JSON 强制
+          // 时模型总把状态卡/图片塞满、正文丢掉；纯文本先写满长文，
+          // 状态附加在正文后，生图用末行 [生图: …] 标记，解析端拆分。
+          const formatRules = `
+# 【线下格式（最高优先级，覆盖前面一切 JSON 数组格式要求）】
+1. 直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 等字段名，不要用代码围栏包裹。
+2. 先写 ${minLength}–${maxLength} 字完整长文正文：第三人称，场景、动作、神态、心理与对白齐全，段落之间空一行；对话用中文引号「」或“ ”包裹，内心原话用星号包裹，如 *这到底是怎么回事？*。
+3. 状态卡/状况栏/HTML 卡如需给出，只能排在长文正文全部写完之后附加，卡内文字不算正文。
+${imageGenEnabled ? `4. 本轮需要配图（${imageTypeName} 已开启）：正文与状态都写完后，在全文最后一行单独写一行 [生图: 画面描述]，详细描述主体、环境、构图、光线、风格与氛围。绝不能只给图片或用图片代替正文。` : '4. 不要输出图片对象或生图标记。'}
+5. 【绝对禁止】只给状态卡/HTML卡/图片，【绝对禁止】正文没写完先输出状态。
+`;
 
           let systemPromptTemplate = window.getActiveChatPrompt ? window.getActiveChatPrompt('offline') : '';
           
@@ -2890,7 +2844,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       if (chat.settings.isOfflineMode && window.OfflineReplyGuard) {
         const parseForGuard = content => {
           const group = chat.isGroup && !options.candidateContent ? parseGroupChatReply(content, chat) : null;
-          return (group ? group.messages : parseAiResponse(content))
+          return (group ? group.messages
+            : (chat.settings.isOfflineMode && window.OfflineReplyGuard?.parsePlain?.(content, chat)) || parseAiResponse(content))
             .filter(message => message?.type !== 'character_todo');
         };
         let guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
@@ -2956,7 +2911,8 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       lastResponseTimestamps = [];
       chat.history = chat.history.filter(msg => !msg.isTemporary);
       const groupReply = chat.isGroup && !options.candidateContent ? parseGroupChatReply(aiResponseContent, chat) : null;
-      const parsedMessages = groupReply ? groupReply.messages : parseAiResponse(aiResponseContent);
+      const parsedMessages = groupReply ? groupReply.messages
+        : (chat.settings.isOfflineMode && window.OfflineReplyGuard?.parsePlain?.(aiResponseContent, chat)) || parseAiResponse(aiResponseContent);
       const messagesArray = parsedMessages.filter(message => message?.type !== 'character_todo');
       if (replyGuardianTaskId && window.ReplyTaskStore) {
         window.ReplyTaskStore.setStage(replyGuardianTaskId, 'applying', '正在写入聊天').catch(() => {});

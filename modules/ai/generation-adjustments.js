@@ -382,7 +382,7 @@
   }
   function validateCandidate(content, chat) {
     if (!content?.trim()) throw new Error('模型没有返回候选内容。');
-    const actions = parseAiResponse(content);
+    const actions = (chat.settings?.isOfflineMode && window.OfflineReplyGuard?.parsePlain?.(content, chat)) || parseAiResponse(content);
     const allowed = new Set([...editable, 'sticker', 'narration']);
     if (!actions.length || actions.some(a => !a || !allowed.has(a.type))) {
       throw new Error('候选包含非回复行动或不支持的格式，未执行任何行动。请要求模型只调整文字回复后重试。');

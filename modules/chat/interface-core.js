@@ -376,10 +376,13 @@
     const settings = chat?.settings || {};
     const minLength = Number(settings.offlineMinLength) > 0 ? Number(settings.offlineMinLength) : 1500;
     const maxLength = Number(settings.offlineMaxLength) > 0 ? Number(settings.offlineMaxLength) : 2000;
-    const subject = chat?.isGroup
-      ? '每个发言角色都必须先给出自己的 offline_text 长篇叙事（带 name）'
-      : '第一个元素必须是 offline_text 长篇叙事正文';
-    return `[系统指令·本轮线下格式自检（最高优先级，输出前逐项核对）：当前是线下模式，${subject}，正文 ${minLength}–${maxLength} 字，包含场景、动作、神态、心理与对白。状态卡/状况栏/HTML 和图片（naiimag/googleimag/openaiimag/modelscopeimag/ai_image 等）都只能作为长文之后的附加元素，顺序必须是长文正文在前、状态卡其次、图片最后；若同时有状态卡和图片，允许三个元素，先前“只能两个元素”的说法不适用于这种组合。【绝对禁止】把状态卡塞进第一个 offline_text 冒充正文，【绝对禁止】只给状态卡+HTML卡（卡内标题批注菜单文字不算正文，正文必须是卡外纯文本长篇叙事），【绝对禁止】只返回图片或状态卡+图片，【绝对禁止】用图片 prompt/图片说明代替正文；就算要生图，也必须先把完整长文写完再附状态和图。输出前检查：没有 offline_text 长文就不合格，第一个元素若不是含场景动作对白的长文也不合格，先补齐长文再输出。不要在回复里提及这条自检。]`;
+    if (chat?.isGroup) {
+      return `[系统指令·本轮线下格式自检（最高优先级）：当前是群聊线下，每个发言角色先给出自己的 offline_text 长篇叙事（带 name），正文合计 ${minLength}–${maxLength} 字；状态卡/图片只能附加在长文之后，绝不能代替正文。不要提及这条自检。]`;
+    }
+    // 照 LEPhone 线下机制：纯文字小说体，不走 JSON。以前强制 JSON 数组
+    // 时模型总把状态卡/图片塞满数组、正文反而丢了；纯文本先写满长文，
+    // 状态与生图只作正文之后的附加标记，解析端再拆。
+    return `[系统指令·本轮线下格式自检（最高优先级，覆盖前面一切 JSON 数组格式要求）：当前是线下模式，直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 之类的字段名。先写 ${minLength}–${maxLength} 字完整长文正文（场景、动作、神态、心理与对白，第三人称，段落之间空一行），紧接上一轮剧情并回应对方刚才的话。状态卡/状况栏/HTML 卡如需给出，只能排在长文正文全部写完之后附加，卡内文字不算正文；如需生图，在全文最后一行单独写一行 [生图: 画面描述]，不要用图片代替正文。【绝对禁止】只给状态卡、HTML 卡或图片，【绝对禁止】正文没写完就先输出状态。不要在回复里提及这条自检。]`;
   }
   window.buildOfflineFormatReminder = buildOfflineFormatReminder;
 
@@ -537,14 +540,43 @@
     const settings = chat?.settings || {};
     const minLength = Number(settings.offlineMinLength) > 0 ? Number(settings.offlineMinLength) : 1500;
     const maxLength = Number(settings.offlineMaxLength) > 0 ? Number(settings.offlineMaxLength) : 2000;
-    return `[系统指令·线下补写：你上一条回复不合格——只有状态卡/图片或正文太短（有效叙事约 ${analysis?.bodyLength || 0} 字），缺线下长文主体。现在重新输出完整 JSON 数组：第一个元素必须是 type 为 "offline_text" 的长篇叙事正文，${minLength}–${maxLength} 字，紧接上一轮剧情，包含场景、动作、神态、心理与对白，并回应对方刚才的话。状态卡/状况栏/HTML卡只能作为正文之后的附加元素、卡内文字不算正文，图片只能排在最后；正文必须是卡外纯文本叙事；保留上一条状态卡的时间地点与图片 prompt 意图即可，不要让它们代替或挤掉正文。不要解释、不要道歉、不要提及补写。]`;
+    return `[系统指令·线下补写：你上一条回复不合格——只有状态卡/图片或正文太短（有效叙事约 ${analysis?.bodyLength || 0} 字），缺线下长文主体。现在直接重新输出纯文字小说体，不要 JSON：先写 ${minLength}–${maxLength} 字完整长文正文，紧接上一轮剧情，包含场景、动作、神态、心理与对白，并回应对方刚才的话。状态卡/状况栏/HTML卡只能排在正文写完之后附加、卡内文字不算正文；如需生图在最后一行单独写 [生图: 画面描述]。保留上一条状态卡的时间地点与图片意图即可，不要让它们代替或挤掉正文。不要解释、不要道歉、不要提及补写。]`;
+  }
+  // LEPhone 式纯文本线下回复解析：整段就是长文，末尾 [生图: …] 拆成
+  // 图片行动；模型若仍回 JSON 数组则返回 null 交回原解析器兼容。
+  function parseOfflinePlainReply(content, chat) {
+    const raw = String(content || '').trim();
+    if (!raw || chat?.isGroup) return null;
+    const unfenced = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    if (unfenced.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(unfenced);
+        if (Array.isArray(parsed) && parsed.some(row => row && typeof row === 'object')) return null;
+      } catch (_) { /* 不是 JSON 数组，按纯文本长文处理 */ }
+    }
+    let body = raw;
+    const actions = [];
+    const imageMatch = body.match(/\n?\s*\[(?:生图|图片|image)\s*[:：]\s*([^\]]+)\]\s*$/i);
+    if (imageMatch) {
+      body = body.slice(0, imageMatch.index).trim();
+      let imageType = 'modelscopeimag';
+      try {
+        if (localStorage.getItem('novelai-enabled') === 'true') imageType = 'naiimag';
+        else if (localStorage.getItem('google-imagen-enabled') === 'true') imageType = 'googleimag';
+        else if (localStorage.getItem('openai-image-enabled') === 'true') imageType = 'openaiimag';
+      } catch (_) {}
+      actions.push({ type: imageType, prompt: imageMatch[1].trim() });
+    }
+    if (!body) return actions.length ? actions : null;
+    return [{ type: 'offline_text', content: body }, ...actions];
   }
   window.OfflineReplyGuard = {
     analyze: analyzeOfflineReply,
     normalize: normalizeOfflineReply,
     narrativeText: offlineNarrativeText,
     threshold: offlineBodyThreshold,
-    repairPrompt: buildOfflineRepairPrompt
+    repairPrompt: buildOfflineRepairPrompt,
+    parsePlain: parseOfflinePlainReply
   };
 
   function autoOfflineMessageText(message) {

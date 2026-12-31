@@ -370,17 +370,17 @@ ${linkedContents}
       let aiResponseContent = await requestPropel(messagesForApi);
       // 推进线下同样守正文：只有状态卡/图片就自动补写一次，仍缺则拦截。
       if (chat.settings.isOfflineMode && window.OfflineReplyGuard) {
-        let guard = window.OfflineReplyGuard.analyze(parseAiResponse(aiResponseContent), chat);
+        let guard = window.OfflineReplyGuard.analyze(window.OfflineReplyGuard.parsePlain?.(aiResponseContent, chat) || parseAiResponse(aiResponseContent), chat);
         if (!guard.ok) {
           aiResponseContent = await requestPropel([...messagesForApi,
             { role: 'assistant', content: aiResponseContent },
             { role: 'user', content: window.OfflineReplyGuard.repairPrompt(chat, guard) }]);
-          guard = window.OfflineReplyGuard.analyze(parseAiResponse(aiResponseContent), chat);
+          guard = window.OfflineReplyGuard.analyze(window.OfflineReplyGuard.parsePlain?.(aiResponseContent, chat) || parseAiResponse(aiResponseContent), chat);
         }
         if (!guard.ok) throw new Error('线下推进缺长文正文（只有状态卡/图片或正文太短），已拦截没有写入聊天，请再推进一次。');
       }
 
-      const messagesArray = parseAiResponse(aiResponseContent);
+      const messagesArray = (chat.settings.isOfflineMode && window.OfflineReplyGuard?.parsePlain?.(aiResponseContent, chat)) || parseAiResponse(aiResponseContent);
       const processedActions = [];
       const propelActions = chat.settings.isOfflineMode && !chat.isGroup && window.OfflineReplyGuard
         ? window.OfflineReplyGuard.normalize(messagesArray, chat)

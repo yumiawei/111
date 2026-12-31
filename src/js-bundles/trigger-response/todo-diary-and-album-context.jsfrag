@@ -644,7 +644,8 @@
       if (chat.settings.isOfflineMode && window.OfflineReplyGuard) {
         const parseForGuard = content => {
           const group = chat.isGroup && !options.candidateContent ? parseGroupChatReply(content, chat) : null;
-          return (group ? group.messages : parseAiResponse(content))
+          return (group ? group.messages
+            : (chat.settings.isOfflineMode && window.OfflineReplyGuard?.parsePlain?.(content, chat)) || parseAiResponse(content))
             .filter(message => message?.type !== 'character_todo');
         };
         let guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
@@ -710,7 +711,8 @@
       lastResponseTimestamps = [];
       chat.history = chat.history.filter(msg => !msg.isTemporary);
       const groupReply = chat.isGroup && !options.candidateContent ? parseGroupChatReply(aiResponseContent, chat) : null;
-      const parsedMessages = groupReply ? groupReply.messages : parseAiResponse(aiResponseContent);
+      const parsedMessages = groupReply ? groupReply.messages
+        : (chat.settings.isOfflineMode && window.OfflineReplyGuard?.parsePlain?.(aiResponseContent, chat)) || parseAiResponse(aiResponseContent);
       const messagesArray = parsedMessages.filter(message => message?.type !== 'character_todo');
       if (replyGuardianTaskId && window.ReplyTaskStore) {
         window.ReplyTaskStore.setStage(replyGuardianTaskId, 'applying', '正在写入聊天').catch(() => {});
