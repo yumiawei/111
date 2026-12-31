@@ -178,6 +178,34 @@
     return { prefix: parsed.prefix, block: `<STATUS>\n${lines.join('\n')}\n</STATUS>` };
   }
   window.__rebuildPlainStatusBlock = rebuildPlainStatusBlock;
+  // 分节状态块（【天气预报】时间：…【OOTD】当前：a|b|c【吃瓜群众】名：话…）：
+  // 键值解析认不出（地点值后面拖着整段分节），卡的 find 又常因模型把
+  // 「港媒辣评：」的值写到下一行、或漏掉结尾标签（世界书甚至拿开标签
+  // <status> 当结尾）而整条匹配不上。通用候选：原样重包一遍，再把
+  // 「标签：\n值」拼回同一行、补齐闭标签，逐个试卡规则；哪种产出
+  // HTML 用哪种，普通消息没有状态标签不会走到这里。
+  function statusBlockCandidates(text) {
+    const raw = String(text || '');
+    const open = /<((?:[a-zA-Z_][\w-]*)?(?:status|状态栏)[\w-]*)>/i.exec(raw);
+    if (!open) return null;
+    const tag = open[1];
+    const innerStart = open.index + open[0].length;
+    const rest = raw.slice(innerStart);
+    const close = new RegExp('</?' + tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '>', 'i').exec(rest);
+    const inner = (close ? rest.slice(0, close.index) : rest).trim();
+    const suffix = close ? rest.slice(close.index + close[0].length).trim() : '';
+    // 至少像状态块：有【分节】，或三行以上「标签：值」。
+    const labelLines = (inner.match(/^[^\n：:]{1,24}[：:]/gm) || []).length;
+    if (!/【[^】\n]+】/.test(inner) && labelLines < 3) return null;
+    const joined = inner.replace(/^([^\n：:]{1,24}[：:])[ \t]*\n[ \t]*(?![【\[])([^\n]+)$/gm, '$1$2');
+    const candidates = [];
+    for (const body of [inner, joined]) {
+      candidates.push(`<${tag}>\n${body}\n</${tag}>`);
+      if (!/^status$/i.test(tag)) candidates.push(`<status>\n${body}\n</status>`);
+    }
+    return { prefix: raw.slice(0, open.index).trim(), suffix, candidates: [...new Set(candidates)] };
+  }
+  window.__statusBlockCandidates = statusBlockCandidates;
   async function tryRebuiltStatusRules(text, chatId, ruleMeta) {
     const raw = String(text || '');
     // 带标签的新消息也要走这里：AI 常写全角冒号/小写标签/字段间多空格，
@@ -198,7 +226,8 @@
     // 连续标签状态段（<位置>…<服装>…，AI 常只写开标签不写闭标签）：
     // 对整条原文解析，重组补齐闭标签——卡的 find 带闭标签时只有这样才匹配得上。
     const taggedStatus = rebuildTaggedStatusBlock(raw);
-    if (!rebuilt && !pipe && !taggedStatus) return null;
+    const statusBlock = statusBlockCandidates(raw);
+    if (!rebuilt && !pipe && !taggedStatus && !statusBlock) return null;
     const prefix = taggedStatus
       ? taggedStatus.prefix
       : [tagged ? raw.slice(0, tagged.index).trim() : '',
@@ -211,27 +240,36 @@
     // 依次试裸管道段、<STATUS> 包裹、原标签包裹、段名键值化——卡的 find 究竟
     // 期望哪种包裹未知，哪种能匹配产出 HTML 就用哪种，不只认一种写法。
     const candidates = [];
-    if (taggedStatus) {
-      candidates.push(taggedStatus.block);
-      candidates.push('<STATUS>\n' + taggedStatus.items
-        .map(item => `${item.key}: ${item.value.replace(/\s*\n\s*/g, ' ')}`).join('\n') + '\n</STATUS>');
+    // 分节状态块原样/拼接候选最忠实原文，先试；正文前后缀用它自己的。
+    if (statusBlock) {
+      for (const block of statusBlock.candidates) {
+        candidates.push({ block, prefix: statusBlock.prefix, suffix: statusBlock.suffix });
+      }
     }
-    if (rebuilt) candidates.push(rebuilt.block);
+    if (taggedStatus) {
+      candidates.push({ block: taggedStatus.block, prefix, suffix });
+      candidates.push({ block: '<STATUS>\n' + taggedStatus.items
+        .map(item => `${item.key}: ${item.value.replace(/\s*\n\s*/g, ' ')}`).join('\n') + '\n</STATUS>', prefix, suffix });
+    }
+    if (rebuilt) candidates.push({ block: rebuilt.block, prefix, suffix });
     if (pipe) {
       const pipeBlock = pipe.sections
         .map(section => `[${section.name}|${section.fields.join('|')}]`).join('\n');
-      candidates.push(pipeBlock, `<STATUS>\n${pipeBlock}\n</STATUS>`);
+      candidates.push({ block: pipeBlock, prefix, suffix }, { block: `<STATUS>\n${pipeBlock}\n</STATUS>`, prefix, suffix });
       const tagName = tagged && tagged.length > 2 ? tagged[1] : '';
       if (tagName && !/^status$/i.test(tagName)) {
-        candidates.push(`<${tagName}>\n${pipeBlock}\n</${tagName}>`);
+        candidates.push({ block: `<${tagName}>\n${pipeBlock}\n</${tagName}>`, prefix, suffix });
       }
-      candidates.push('<STATUS>\n' + pipe.sections
-        .map(section => `${section.name}: ${section.fields.join(' | ')}`).join('\n') + '\n</STATUS>');
+      candidates.push({ block: '<STATUS>\n' + pipe.sections
+        .map(section => `${section.name}: ${section.fields.join(' | ')}`).join('\n') + '\n</STATUS>', prefix, suffix });
     }
-    for (const block of [...new Set(candidates)]) {
+    const seenBlocks = new Set();
+    for (const { block, prefix: blockPrefix, suffix: blockSuffix } of candidates) {
+      if (seenBlocks.has(block)) continue;
+      seenBlocks.add(block);
       const ruled = await applyRenderingRulesDetailed(block, chatId, ruleMeta);
       if (ruled?.isHtml && ruled.content !== block) {
-        return { prefix, suffix, html: ruled.content, excluded: ruled.excluded };
+        return { prefix: blockPrefix, suffix: blockSuffix, html: ruled.content, excluded: ruled.excluded };
       }
       // 正常筛选没命中（规则绑别的聊天/角色、targets 没勾普通聊天、来源缺标记等）时，
       // 粉色兜底前再放宽试一遍所有启用的酒馆导入规则：状态格式够 specific，
@@ -239,7 +277,7 @@
       const fallback = await applyRenderingRulesDetailed(block, chatId,
         { ...(ruleMeta || {}), rrStatusFallback: true });
       if (fallback?.isHtml && fallback.content !== block) {
-        return { prefix, suffix, html: fallback.content, excluded: fallback.excluded };
+        return { prefix: blockPrefix, suffix: blockSuffix, html: fallback.content, excluded: fallback.excluded };
       }
     }
     return null;

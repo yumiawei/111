@@ -277,3 +277,126 @@ const checks = {};
     chrome.kill();
   }
 });
+
+test('钟弋庭 status 半山快报真模板：320px 显示全、折叠可点、辣评换行变体可救', async () => {
+  const candidates = [process.env.CHROME_PATH, '/usr/bin/chromium', '/usr/bin/google-chrome'];
+  try {
+    const cache = path.join(os.homedir(), '.cache/ms-playwright');
+    for (const dir of fs.readdirSync(cache)) candidates.push(path.join(cache, dir, 'chrome-linux64/chrome'));
+  } catch (_) {}
+  const browser = candidates.find(file => file && fs.existsSync(file));
+  if (!browser) return;
+  // 半山快报真模板形态：@import 字体 + details 默认展开 + 跑马灯 +
+  // 两列天气格 + OOTD flex + 爆字角标溢出 + 三层缩进评论。
+  const bskTemplate = '<div class="bsk"><style>@import url("https://fontsapi.zeoseven.com/273/main/result.css");'
+    + '.bsk{max-width:460px;margin:10px auto;font-family:serif;color:#1a1a1a;line-height:1.6}'
+    + '.bsk *{box-sizing:border-box;margin:0;padding:0}'
+    + '.bsk-card{position:relative;background:#f4ecd4;border:3px solid #1a1a1a;box-shadow:5px 5px 0 #1a1a1a}'
+    + '.bsk-head{display:block;position:relative;list-style:none;cursor:pointer;background:#d91a1a;padding:18px 92px 14px 18px}'
+    + '.bsk-head::-webkit-details-marker{display:none}'
+    + '.bsk-title{font:900 33px/1.2 sans-serif;letter-spacing:3px;color:#fff}'
+    + '.bsk-sub{margin-top:13px;font-size:12px;letter-spacing:2px;color:#fff}'
+    + '.bsk-off{display:none}.bsk-card:not([open]) .bsk-on{display:none}.bsk-card:not([open]) .bsk-off{display:inline}'
+    + '.bsk-burst{position:absolute;right:10px;top:8px;width:70px;height:70px;background:#ffd93d;display:flex;align-items:center;justify-content:center}'
+    + '.bsk-ticker{background:#1a1a1a;color:#fff;overflow:hidden;white-space:nowrap;height:28px;line-height:28px}'
+    + '.bsk-track{display:inline-block;animation:bsk-run 30s linear infinite}@keyframes bsk-run{from{transform:translateX(0)}to{transform:translateX(-50%)}}'
+    + '.bsk-body{padding:16px 16px 12px}.bsk-sec{margin-bottom:22px}'
+    + '.bsk-tag{display:inline-block;background:#1a1a1a;color:#fff;font:800 14px/1 sans-serif;letter-spacing:3px;padding:7px 14px;transform:skewX(-10deg);margin-bottom:12px}'
+    + '.bsk-wx{border:2px dashed #1a1a1a;padding:13px 15px 15px}'
+    + '.bsk-grid{display:grid;grid-template-columns:1fr 1.25fr;gap:8px 16px}'
+    + '.bsk-val{font:700 15px/1.7 serif;overflow-wrap:anywhere}'
+    + '.bsk-ootd{display:flex;gap:14px}.bsk-photo{flex:none;width:92px;height:106px;border:3px solid #1a1a1a;display:flex;align-items:center;justify-content:center}'
+    + '.bsk-info{flex:1;min-width:0}'
+    + '.bsk-hot{position:relative;margin-right:6px;background:#ffd93d;border:3px solid #1a1a1a;padding:15px 16px 13px}'
+    + '.bsk-bang{position:absolute;top:-24px;right:-22px;width:56px;height:56px;background:#c1121f;display:flex;align-items:center;justify-content:center;color:#ffd93d}'
+    + '.bsk-hl{font:900 22px/1.55 sans-serif;color:#d91a1a;overflow-wrap:anywhere}'
+    + '.bsk-cm{position:relative;display:flex;gap:9px;margin-bottom:14px}.bsk-l1{padding-left:20px}.bsk-l2{padding-left:40px}'
+    + '.bsk-av{flex:none;width:32px;height:32px;border-radius:50%;border:2.5px solid #1a1a1a;background:#fff;display:flex;align-items:center;justify-content:center}'
+    + '.bsk-bub{flex:1;min-width:0;background:#fff;border:2px solid #1a1a1a;padding:9px 13px 10px}</style>'
+    + '<details class="bsk-card" open><summary class="bsk-head"><div class="bsk-title">半山快報</div>'
+    + '<div class="bsk-sub">港幣 12 蚊 · 豪門內幕一手爆 · <span class="bsk-on">▼點我收埋</span><span class="bsk-off">▶點我展開</span></div>'
+    + '<div class="bsk-burst"><span>獨家<br>速報</span></div></summary>'
+    + '<div class="bsk-ticker"><div class="bsk-track"><span>【號外】豪門鐵樹開花？全城都睇住</span></div></div>'
+    + '<div class="bsk-body">'
+    + '<div class="bsk-sec"><div class="bsk-tag">天氣預報</div><div class="bsk-wx"><div>🕰️ $1</div>'
+    + '<div class="bsk-grid"><div><div>天氣</div><div class="bsk-val">$2</div></div>'
+    + '<div><div>地點 · 狗仔蹲點</div><div class="bsk-val">📍 $3</div></div></div></div></div>'
+    + '<div class="bsk-sec"><div class="bsk-tag">今日穿搭</div><div class="bsk-ootd"><div class="bsk-photo">📸</div>'
+    + '<div class="bsk-info"><div><b>圖：</b>$4</div><div><b>姿態：</b>$5</div><div>$6</div></div></div></div>'
+    + '<div class="bsk-sec"><div class="bsk-tag">獨家熱門</div><div class="bsk-hot"><div class="bsk-bang"><span>爆</span></div>'
+    + '<div class="bsk-hl">$7</div><div>本報記者 · 港媒辣評</div></div></div>'
+    + '<div class="bsk-sec"><div class="bsk-tag">吃瓜群眾</div>'
+    + '<div class="bsk-cm"><div class="bsk-av">🍉</div><div class="bsk-bub"><div>$8</div><div>$9</div></div></div>'
+    + '<div class="bsk-cm bsk-l1"><div class="bsk-av">🧋</div><div class="bsk-bub"><div>$10</div><div>$11</div></div></div>'
+    + '<div class="bsk-cm bsk-l2"><div class="bsk-av">🥟</div><div class="bsk-bub"><div>$12</div><div>$13</div></div></div>'
+    + '</div></div></details></div>';
+  const bskRegex = '/<status>\\s*(?:```(?:json)?)?\\s*【[^】\\n]*】\\s*[^\\n：:]*[：:][ \\t]*([^\\n]*?)[ \\t]*\\n\\s*[^\\n：:]*[：:][ \\t]*([^\\n]*?)[ \\t]*\\n\\s*[^\\n：:]*[：:][ \\t]*([^\\n]*?)[ \\t]*\\n\\s*【[^】\\n]*】\\s*[^\\n：:]*[：:][ \\t]*([^|｜\\n]*?)[ \\t]*[|｜][ \\t]*([^|｜\\n]*?)[ \\t]*[|｜][ \\t]*([^\\n]*?)[ \\t]*\\n\\s*【[^】\\n]*】\\s*[^\\n：:]*[：:][ \\t]*([^\\n]*?)[ \\t]*\\n\\s*【[^】\\n]*】\\s*([^\\n：:]+)[：:][ \\t]*([^\\n]*?)[ \\t]*\\n\\s*([^\\n：:]+)[：:][ \\t]*([^\\n]*?)[ \\t]*\\n\\s*([^\\n：:]+)[：:][ \\t]*([^\\n]*?)[ \\t]*\\n?\\s*(?:```)?\\s*<\\/?status>/gs';
+  const bskStatus = '<status>\n```json\n【天气预报】\n时间：2026年12月31日-周四-13:37\n天气：晴，微冷\n地点：深水湾书房窗边\n\n【OOTD】\n当前：深灰色定制西装|靠窗站着看手机|ദ്ദി(˶>𖥦<˶)✧\n\n【独家热门】\n港媒辣评：鐵樹開花，半山有戲睇\n\n【吃瓜群众】\nAAA：真係假㗎？\nmomo：樓上唔好亂講啦\n士多俾梨：等睇好戲囉\n```\n<status>';
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ephone-bsk-card-'));
+  const page = `<!doctype html><meta charset="utf-8"><body><div id="host" style="width:320px"></div><div id="direct" style="width:320px"></div><pre id="result">pending</pre>
+<script>${read('modules/rendering-rule-engine.js').replace(/<\/script/gi, '<\\/script')}</script>
+<script>${read('modules/rendering-rule-runtime.js').replace(/<\/script/gi, '<\\/script')}</script>
+<script>${read('modules/chat/message-element.js').replace(/<\/script/gi, '<\\/script')}</script>
+<script>
+(async () => {
+  const R = window.RenderingRuleRuntime;
+  const rule = { id: 'bsk', sourceKind: 'tavern-card-regex', chatId: ['global'],
+    regex: ${JSON.stringify(bskRegex)}, template: ${JSON.stringify(bskTemplate)},
+    options: { stages: ['display'] } };
+  const status = ${JSON.stringify(bskStatus)};
+  const checks = {};
+  const out = await R.run(status, [rule], 'global', { role: 'assistant', rrStatusFallback: true });
+  const host = document.getElementById('host');
+  host.innerHTML = out.content;
+  const frame = host.querySelector('iframe');
+  if (frame) R.mountCardFrame(frame);
+  await new Promise(r => setTimeout(r, 2500));
+  const src = frame ? (frame.getAttribute('srcdoc') || frame.getAttribute('data-rr-srcdoc') || '') : out.content;
+  checks.bskFrame = !!frame;
+  checks.bskHeight = frame ? parseInt(frame.style.height) > 600 : false;
+  checks.bskValues = src.includes('半山快報') && src.includes('2026年12月31日')
+    && src.includes('鐵樹開花') && src.includes('士多俾梨') && src.includes('等睇好戲');
+  checks.bskNoLeftover = !/\\$1[0-3]\\b|\\$[1-9]\\b/.test(src);
+  checks.bskNoRawStatus = !out.content.includes('【天气预报】');
+  // 模型把辣评值写到下一行：真正则直跑匹配不上，候选拼接后要能救回。
+  const variant = status.replace('港媒辣评：鐵樹', '港媒辣评：\\n鐵樹');
+  const direct = await R.run(variant, [rule], 'global', { role: 'assistant', rrStatusFallback: true });
+  checks.bskVariantDirectMisses = !direct.content.includes('半山快報');
+  let rescued = '';
+  const block = window.__statusBlockCandidates('正文一段。\\n' + variant);
+  for (const candidate of (block ? block.candidates : [])) {
+    const ruled = await R.run(candidate, [rule], 'global', { role: 'assistant', rrStatusFallback: true });
+    if (ruled.isHtml && ruled.content.includes('半山快報')) { rescued = ruled.content; break; }
+  }
+  checks.bskVariantRescued = !!rescued && block.prefix === '正文一段。';
+  // 漏结尾标签同样靠候选补齐。
+  const noClose = window.__statusBlockCandidates(status.replace(/\\n<status>$/, ''));
+  checks.bskNoCloseCandidate = !!noClose && noClose.candidates.some(c => c.endsWith('</status>'));
+  // 直接排版量宽：320px 不横向溢出，summary 点一下收起再点展开。
+  const values = ['2026年12月31日-周四-13:37', '晴，微冷', '深水湾书房窗边', '深灰色定制西装',
+    '靠窗站着看手机', 'ദ്ദി(˶>𖥦<˶)✧', '鐵樹開花，半山有戲睇', 'AAA', '真係假㗎？',
+    'momo', '樓上唔好亂講啦', '士多俾梨', '等睇好戲囉'];
+  let directHtml = ${JSON.stringify(bskTemplate)}.replace(/@import[^;]+;/, '');
+  values.forEach((value, i) => { directHtml = directHtml.split('$' + (i + 1)).join(value); });
+  const directHost = document.getElementById('direct');
+  directHost.innerHTML = directHtml;
+  const card = directHost.querySelector('.bsk-card');
+  checks.bskDirectFits = directHost.scrollWidth <= 325 && card.getBoundingClientRect().width <= 320;
+  checks.bskDirectOpen = card.open === true;
+  directHost.querySelector('summary').click();
+  checks.bskDirectCollapse = card.open === false;
+  directHost.querySelector('summary').click();
+  checks.bskDirectExpand = card.open === true;
+  const failed = Object.entries(checks).filter(([, v]) => v !== true).map(([k]) => k);
+  document.getElementById('result').textContent =
+    (failed.length ? 'FAIL ' + failed.join(',') : 'PASS') + ' ' + JSON.stringify(checks);
+})().catch(e => { document.getElementById('result').textContent = 'FAIL ' + e.stack; });
+</script></body>`;
+  const file = path.join(folder, 'test.html');
+  fs.writeFileSync(file, page);
+  const run = spawnSync(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run',
+    '--disable-background-networking', `--user-data-dir=${path.join(folder, 'profile')}`,
+    '--dump-dom', '--virtual-time-budget=60000', 'file://' + file],
+    { encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
+  assert.match(run.stdout, /<pre id="result">PASS/, (run.stdout.match(/<pre id="result">[\s\S]*?<\/pre>/) || ['no-result'])[0]);
+});
