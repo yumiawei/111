@@ -50,27 +50,7 @@
             };
             break;
           case 'quote_reply': {
-            let originalMessage = null;
-
-
-            if (msgData.target_content) {
-              originalMessage = [...chat.history].reverse().find(m =>
-                !m.isHidden &&
-                (
-                  m.content === msgData.target_content ||
-                  (typeof m.content === 'string' && m.content.trim() === msgData.target_content.trim())
-                )
-              );
-
-              if (!originalMessage) {
-                console.warn(`[本轮引用失败] AI ${msgData.name} 尝试引用内容 "${(msgData.target_content || '').substring(0, 20)}..."，但在本轮历史中未找到。`);
-              }
-            }
-
-
-            else if (msgData.target_timestamp) {
-              originalMessage = chat.history.find(m => m.timestamp === msgData.target_timestamp);
-            }
+            const originalMessage = window.QuoteResolver?.resolve(chat.history, msgData) || null;
 
 
             if (originalMessage) {

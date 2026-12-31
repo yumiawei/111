@@ -413,7 +413,7 @@ ${linkedContents}
             break;
           case 'quote_reply':
 
-            const originalMessage = chat.history.find(m => m.timestamp === msgData.target_timestamp);
+            const originalMessage = window.QuoteResolver?.resolve(chat.history, msgData) || null;
             if (originalMessage) {
               aiMessage = {
                 ...baseMessage,

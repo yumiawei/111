@@ -2072,27 +2072,8 @@
           continue;
         }
         case 'quote_reply': { // 这是在 saveEditedAiResponse() 函数中的
-          let originalMessage = null;
+          const originalMessage = window.QuoteResolver?.resolve(chat.history, msgData) || null;
           let quoteContext = null;
-
-
-          if (msgData.target_content) {
-            originalMessage = [...chat.history].reverse().find(m =>
-              !m.isHidden &&
-              (
-                m.content === msgData.target_content ||
-                (typeof m.content === 'string' && m.content.trim() === msgData.target_content.trim())
-              )
-            );
-            if (!originalMessage) {
-              console.warn(`[导演模式保存失败] 尝试引用内容 "${(msgData.target_content || '').substring(0, 20)}..."，但在历史中未找到。`);
-            }
-          }
-
-
-          else if (msgData.target_timestamp) {
-            originalMessage = chat.history.find(m => m.timestamp === msgData.target_timestamp);
-          }
 
 
           if (originalMessage) {

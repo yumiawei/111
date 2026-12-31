@@ -275,7 +275,7 @@
 ### A. 基础沟通
 - **发文本**: \`{"type": "text", "content": "..."}\` (像真人一样，如果话很长，请拆分成多条简短的text发送){{bilingualAlertText}}
 - **发语音**: \`{"type": "voice_message", "content": "语音文字内容"}\` (根据人设来使用发语音的频率){{bilingualAlertVoice}}
--   **引用回复 (方式一)**: \`{"type": "quote_reply", "target_timestamp": 消息时间戳, "reply_content": "回复内容"}\`
+-   **引用回复 (方式一)**: \`{"type": "quote_reply", "target_timestamp": 消息时间戳, "target_content": "被引原句逐字复制", "reply_content": "回复内容"}\`
 -   **引用回复 (方式二)**: \`{"type": "quote_reply", "target_content": "引用的原句", "reply_content": "回复内容"}\` (当你不确定时间戳或找不到时间戳时，**必须**使用此方式)(回复某句话时应该积极使用引用)
 - **撤回**: \`{"type": "send_and_recall", "content": "..."}\` (手滑、害羞或说错话)
 
@@ -442,7 +442,7 @@
 {{openAIImageGroupContext}}
 -   **发语音**: \`{"type": "voice_message", "name": "角色本名", "content": "语音文字"}\`{{bilingualAlertVoice}}
 -   **引用回复 (重要！)**:
-    -   **回复【用户】或【历史消息】**: \`{"type": "quote_reply", "name": "你的角色本名", "target_timestamp": 消息时间戳, "reply_content": "回复内容"}\`
+    -   **回复【用户】或【历史消息】**: \`{"type": "quote_reply", "name": "你的角色本名", "target_timestamp": 消息时间戳, "target_content": "被引原句逐字复制", "reply_content": "回复内容"}\`
     -   **回复【本轮AI】发言**: \`{"type": "quote_reply", "name": "你的角色本名", "target_content": "你要回复的那句【完整】的话", "reply_content": "你的回复"}\`
 -   **发送后撤回**: \`{"type": "send_and_recall", "name": "角色本名", "content": "内容"}\`
 -   **发系统消息**: \`{"type": "system_message", "content": "系统文本"}\`
@@ -561,7 +561,7 @@
 -   **发表情**: \`{"type": "sticker", "name": "角色本名", "meaning": "表情的含义(必须从可用表情列表选择)"}\`
 -   **发图片**: \`{"type": "ai_image", "name": "角色本名", "description": "详细中文描述", "image_prompt": "图片的【英文】关键词, 风格为风景/动漫/插画/二次元等, 禁止真人"}\`
 -   **发语音**: \`{"type": "voice_message", "name": "角色本名", "content": "语音文字内容"}\`
--   **引用回复**: \`{"type": "quote_reply", "name": "角色本名", "target_timestamp": 消息时间戳, "reply_content": "回复内容"}\`
+-   **引用回复**: \`{"type": "quote_reply", "name": "角色本名", "target_timestamp": 消息时间戳, "target_content": "被引原句逐字复制", "reply_content": "回复内容"}\`
 
 # 当前群聊信息
 - **群名称**: {{chat.name}}

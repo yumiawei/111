@@ -365,7 +365,7 @@ ${qzoneOnly ? `
         -如何正确使用"引用回复"功能：
 - 当你想明确地针对群内【任何成员】（包括用户或其他AI角色）之前的某一句具体的话进行回复时，你就应该使用这个功能。
 - 这会让你的回复上方出现一个灰色的小框，里面是被你引用的那句话，这样对话就不会乱了。
-- 指令格式: '{"type": "quote_reply", "target_timestamp": (你想引用的那句话的时间戳), "reply_content": "你的回复内容"}'
+- 指令格式: '{"type": "quote_reply", "target_timestamp": (你想引用的那句话的时间戳), "target_content": "被引原句逐字复制", "reply_content": "你的回复内容"}'
 `}
 
         # 当前群聊信息
@@ -624,27 +624,7 @@ ${qzoneOnly ? `
                 || !await window.ChatFiles.storeAssistantFile(chat, aiMessage)) continue;
             break;
           case 'quote_reply': {
-            let originalMessage = null;
-
-
-            if (msgData.target_content) {
-              originalMessage = [...chat.history].reverse().find(m =>
-                !m.isHidden &&
-                (
-                  m.content === msgData.target_content ||
-                  (typeof m.content === 'string' && m.content.trim() === msgData.target_content.trim())
-                )
-              );
-
-              if (!originalMessage) {
-                console.warn(`[本轮引用失败] AI ${msgData.name} 尝试引用内容 "${(msgData.target_content || '').substring(0, 20)}..."，但在本轮历史中未找到。`);
-              }
-            }
-
-
-            else if (msgData.target_timestamp) {
-              originalMessage = chat.history.find(m => m.timestamp === msgData.target_timestamp);
-            }
+            const originalMessage = window.QuoteResolver?.resolve(chat.history, msgData) || null;
 
 
             if (originalMessage) {
