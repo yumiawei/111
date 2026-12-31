@@ -57,11 +57,38 @@ test('状态卡粘在长文开头时拆到正文后面', () => {
   assert.equal(normalized[2].type, 'googleimag');
 });
 
+
+test('截图式状态卡+嵌套HTML卡+括号状态没有叙事会被判缺正文', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const htmlCard = '<div class="card"><div>📜 镇纸下的世家名册 朱批</div><p>寿山石镇纸压着一角折痕，墨迹未干。点击翻看相爷方才划掉的批注：</p><div class="menu"><div>🍲 崔府小厨房 · 晚膳改单 ♨</div><p>崔安一路小跑传来的新谕，原单已被相爷打回重拟：</p></div></div>'
+    + '[时间: 建武二十一年三月八日 酉时初(17:05) | 地点: 洛京城·崇仁坊崔宅·岁寒斋 | 当前服装: 素白中衣外罩月白色暗纹对襟长衫，乌木簪束发 | 当前想法: 这丫头一进门扯着袖子软声撒娇，便把我攒了一下午的郁气揉散了大半；外头那些毛头小子也配拿几句酸诗凑到她跟前，且先不动声色敲打一番，晚膳再多添几样她爱吃的菜哄她高兴 | 当前场景: 暮色染窗、烛火初明的岁寒斋罗汉榻旁，案头寿山石镇纸压着合上的世家名册，沉水香与苦茶气交织 | 当前情绪: 郁气渐消、宠溺纵容中藏着几分不动声色的护短与隐晦醋意]';
+  const result = OfflineReplyGuard.analyze([
+    { type: 'offline_text', content: statusCard },
+    { type: 'text', content: htmlCard },
+    { type: 'modelscopeimag', prompt: 'ancient couple' }
+  ], chat);
+  assert.equal(result.ok, false);
+  assert.equal(result.bodyLength, 0);
+});
+
+test('长文纯文本在卡外时HTML卡不影响通过且归一拆卡到后面', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const messages = [
+    { type: 'offline_text', content: '<div class="card"><div>名册批注卡，里面的字不算正文</div></div>\n' + longBody },
+    { type: 'modelscopeimag', prompt: 'scene' }
+  ];
+  assert.equal(OfflineReplyGuard.analyze(messages, chat).ok, true);
+  const normalized = OfflineReplyGuard.normalize(messages, chat);
+  assert.match(normalized[0].content, /^崔谨抬眼/);
+  assert.doesNotMatch(normalized[0].content, /名册批注卡/);
+  assert.match(normalized[1].content, /名册批注卡/);
+});
+
 test('补写提示要求先长文、状态图片只能附加', () => {
   const { OfflineReplyGuard, buildOfflineFormatReminder } = loadGuard();
   const prompt = OfflineReplyGuard.repairPrompt(chat, { bodyLength: 12 });
   assert.match(prompt, /第一个元素必须是 type 为 "offline_text" 的长篇叙事正文/);
-  assert.match(prompt, /状态卡\/状况栏只能作为正文之后的附加元素，图片只能排在最后/);
+  assert.match(prompt, /状态卡\/状况栏\/HTML卡只能作为正文之后的附加元素、卡内文字不算正文，图片只能排在最后；正文必须是卡外纯文本叙事/);
   const reminder = buildOfflineFormatReminder(chat);
   assert.match(reminder, /顺序必须是长文正文在前、状态卡其次、图片最后/);
   assert.match(reminder, /【绝对禁止】只返回图片或状态卡\+图片/);

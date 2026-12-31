@@ -379,18 +379,75 @@
     const subject = chat?.isGroup
       ? '每个发言角色都必须先给出自己的 offline_text 长篇叙事（带 name）'
       : '第一个元素必须是 offline_text 长篇叙事正文';
-    return `[系统指令·本轮线下格式自检（最高优先级，输出前逐项核对）：当前是线下模式，${subject}，正文 ${minLength}–${maxLength} 字，包含场景、动作、神态、心理与对白。状态卡/状况栏/HTML 和图片（naiimag/googleimag/openaiimag/modelscopeimag/ai_image 等）都只能作为长文之后的附加元素，顺序必须是长文正文在前、状态卡其次、图片最后；若同时有状态卡和图片，允许三个元素，先前“只能两个元素”的说法不适用于这种组合。【绝对禁止】把状态卡塞进第一个 offline_text 冒充正文，【绝对禁止】只返回图片或状态卡+图片，【绝对禁止】用图片 prompt/图片说明代替正文；就算要生图，也必须先把完整长文写完再附状态和图。输出前检查：没有 offline_text 长文就不合格，第一个元素若不是含场景动作对白的长文也不合格，先补齐长文再输出。不要在回复里提及这条自检。]`;
+    return `[系统指令·本轮线下格式自检（最高优先级，输出前逐项核对）：当前是线下模式，${subject}，正文 ${minLength}–${maxLength} 字，包含场景、动作、神态、心理与对白。状态卡/状况栏/HTML 和图片（naiimag/googleimag/openaiimag/modelscopeimag/ai_image 等）都只能作为长文之后的附加元素，顺序必须是长文正文在前、状态卡其次、图片最后；若同时有状态卡和图片，允许三个元素，先前“只能两个元素”的说法不适用于这种组合。【绝对禁止】把状态卡塞进第一个 offline_text 冒充正文，【绝对禁止】只给状态卡+HTML卡（卡内标题批注菜单文字不算正文，正文必须是卡外纯文本长篇叙事），【绝对禁止】只返回图片或状态卡+图片，【绝对禁止】用图片 prompt/图片说明代替正文；就算要生图，也必须先把完整长文写完再附状态和图。输出前检查：没有 offline_text 长文就不合格，第一个元素若不是含场景动作对白的长文也不合格，先补齐长文再输出。不要在回复里提及这条自检。]`;
   }
   window.buildOfflineFormatReminder = buildOfflineFormatReminder;
 
   // 线下正文守卫：提示词提醒挡不住模型把状态卡当第一条、再附一张图
   // 就收工。解析后在这里验真：剥掉状态卡/HTML/标签行后剩下的叙事
   // 不够长，就判定缺正文，由调用方自动补写重试，仍不合格则拦截不落库。
-  const offlineStatusLabels = '日期|时刻|时间|地点|天候|天气|场景|状态|状况|好感度|克制|亲密度|心情|服装|衣着|位置|阶段|回合|开局|返回主页';
-  function offlineNarrativeText(text) {
-    return String(text || '')
+  const offlineStatusLabels = '日期|时刻|时间|地点|天候|天气|场景|状态|状况|好感度|克制|亲密度|心情|服装|衣着|当前服装|当前想法|当前场景|当前情绪|想法|情绪|位置|阶段|回合|开局|返回主页';
+  // HTML 卡（div/section/table 等块级元素，含嵌套卡）整块剥掉：卡里的
+  // 标题、说明、批注、菜单等文字一律不算叙事正文。只有卡外纯文本算。
+  const offlineHtmlBlockTags = new Set(['div','section','article','table','aside','details','figure','header','footer','main','nav','form','fieldset','ul','ol','dl','pre','blockquote','h1','h2','h3','h4','h5','h6']);
+  function splitOfflineHtmlCards(text) {
+    const source = String(text || '')
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '\n')
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '\n')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '\n');
+    const plain = [];
+    const cards = [];
+    const tagRe = /<\/?([a-zA-Z][\w-]*)\b[^>]*?\/?>/g;
+    let last = 0;
+    let depth = 0;
+    let cardStart = -1;
+    let match;
+    while ((match = tagRe.exec(source))) {
+      const tag = match[1].toLowerCase();
+      const closing = match[0].startsWith('</');
+      const selfClosing = /\/>$/.test(match[0]);
+      if (!offlineHtmlBlockTags.has(tag)) continue;
+      if (!closing && !selfClosing) {
+        if (depth === 0) {
+          plain.push(source.slice(last, match.index));
+          cardStart = match.index;
+        }
+        depth += 1;
+      } else if (closing && depth > 0) {
+        depth -= 1;
+        if (depth === 0) {
+          cards.push(source.slice(cardStart, tagRe.lastIndex));
+          last = tagRe.lastIndex;
+          cardStart = -1;
+        }
+      }
+    }
+    if (depth > 0 && cardStart >= 0) {
+      // 未闭合的 HTML 卡残段也整段算卡，不让里面的字冒充正文
+      cards.push(source.slice(cardStart));
+    } else {
+      plain.push(source.slice(last));
+    }
+    return { plain: plain.join('\n'), cards };
+  }
+  function stripOfflineBracketStatus(text) {
+    // [时间: … | 地点: … | 当前想法: …] 这类整段括号状态（含长想法/场景
+    // 描述）整段剥掉；一行里多个「标签: 值 | 标签: 值」同样整行剥掉。
+    let out = String(text || '').replace(/\[[^\]]{0,2000}\]/g, segment => {
+      const labelHits = (segment.match(new RegExp(`(?:${offlineStatusLabels})\\s*[:：]`, 'g')) || []).length;
+      return labelHits >= 2 || (labelHits >= 1 && segment.includes('|')) ? '\n' : segment;
+    });
+    out = out.replace(/【[^】]{0,2000}】/g, segment => {
+      const labelHits = (segment.match(new RegExp(`(?:${offlineStatusLabels})\\s*[:：]`, 'g')) || []).length;
+      return labelHits >= 2 ? '\n' : segment;
+    });
+    return out.split(/\r?\n/).filter(line => {
+      const labelHits = (line.match(new RegExp(`(?:${offlineStatusLabels})\\s*[:：]`, 'g')) || []).length;
+      return !(labelHits >= 2 && line.includes('|'));
+    }).join('\n');
+  }
+  function offlineNarrativeText(text) {
+    const { plain } = splitOfflineHtmlCards(text);
+    return stripOfflineBracketStatus(plain)
       .replace(/<[^>]+>/g, '\n')
       .replace(/&nbsp;|&#160;/gi, ' ')
       .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
@@ -420,25 +477,15 @@
     return !action.type && !!offlineActionText(action);
   }
   function splitLeadingOfflineStatus(text) {
-    let rest = String(text || '').trim();
-    const status = [];
-    for (let guard = 0; guard < 8 && rest; guard++) {
-      const html = rest.match(/^<(div|section|article|table|aside)\b[^>]*>[\s\S]*?<\/\1>\s*/i);
-      if (html && offlineNarrativeText(html[0]).length < 120) {
-        status.push(html[0].trim());
-        rest = rest.slice(html[0].length).trim();
-        continue;
-      }
-      const lines = rest.split(/\r?\n/);
-      const first = (lines[0] || '').trim();
-      if (first && !offlineNarrativeText(first)) {
-        status.push(first);
-        rest = lines.slice(1).join('\n').trim();
-        continue;
-      }
-      break;
+    const { plain, cards } = splitOfflineHtmlCards(text);
+    const body = stripOfflineBracketStatus(plain).trim();
+    const bracket = String(plain).match(/\[[^\]]{0,2000}\]/g) || [];
+    const status = [...cards];
+    for (const segment of bracket) {
+      const labelHits = (segment.match(new RegExp(`(?:${offlineStatusLabels})\\s*[:：]`, 'g')) || []).length;
+      if (labelHits >= 2 || (labelHits >= 1 && segment.includes('|'))) status.push(segment);
     }
-    return { status, body: rest };
+    return { status, body };
   }
   function analyzeOfflineReply(messages, chat) {
     const rows = Array.isArray(messages) ? messages : [];
@@ -469,11 +516,10 @@
       const text = offlineActionText(action);
       if (text) {
         const split = splitLeadingOfflineStatus(text);
-        if (split.body && offlineNarrativeText(split.body).replace(/\s/g, '').length >= 80) {
+        if (offlineNarrativeText(text).replace(/\s/g, '').length >= 80) {
+          // 正文只取卡外纯文本，HTML 卡/括号状态拆到正文之后
           statusParts.push(...split.status);
-          bodyParts.push(split.body);
-        } else if (offlineNarrativeText(text).replace(/\s/g, '').length >= 80) {
-          bodyParts.push(text);
+          bodyParts.push(offlineNarrativeText(text));
         } else {
           statusParts.push(text);
         }
@@ -491,7 +537,7 @@
     const settings = chat?.settings || {};
     const minLength = Number(settings.offlineMinLength) > 0 ? Number(settings.offlineMinLength) : 1500;
     const maxLength = Number(settings.offlineMaxLength) > 0 ? Number(settings.offlineMaxLength) : 2000;
-    return `[系统指令·线下补写：你上一条回复不合格——只有状态卡/图片或正文太短（有效叙事约 ${analysis?.bodyLength || 0} 字），缺线下长文主体。现在重新输出完整 JSON 数组：第一个元素必须是 type 为 "offline_text" 的长篇叙事正文，${minLength}–${maxLength} 字，紧接上一轮剧情，包含场景、动作、神态、心理与对白，并回应对方刚才的话。状态卡/状况栏只能作为正文之后的附加元素，图片只能排在最后；保留上一条状态卡的时间地点与图片 prompt 意图即可，不要让它们代替或挤掉正文。不要解释、不要道歉、不要提及补写。]`;
+    return `[系统指令·线下补写：你上一条回复不合格——只有状态卡/图片或正文太短（有效叙事约 ${analysis?.bodyLength || 0} 字），缺线下长文主体。现在重新输出完整 JSON 数组：第一个元素必须是 type 为 "offline_text" 的长篇叙事正文，${minLength}–${maxLength} 字，紧接上一轮剧情，包含场景、动作、神态、心理与对白，并回应对方刚才的话。状态卡/状况栏/HTML卡只能作为正文之后的附加元素、卡内文字不算正文，图片只能排在最后；正文必须是卡外纯文本叙事；保留上一条状态卡的时间地点与图片 prompt 意图即可，不要让它们代替或挤掉正文。不要解释、不要道歉、不要提及补写。]`;
   }
   window.OfflineReplyGuard = {
     analyze: analyzeOfflineReply,
