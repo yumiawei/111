@@ -1,8 +1,8 @@
 // 一次安装对应一套完整、校验过的发布资源。活动页面不自动切换版本。
-// 【本部署调整】本站通过 GitHub 网页端直接推送文件、没有构建步骤，发布清单
-// (generated/pwa-assets.js) 的哈希与被改过的文件必然对不上，原版“整表校验+
-// 只读缓存”会让已激活的浏览器永远停在第一次安装的版本。故本文件改为：
-// 安装尽力而为不因校验失败中断、安装后立即接管、发布资源网络优先。
+// 【本部署调整】每次部署都跑构建，发布版本号是全部资源的哈希，?v= 与当前
+// 版本一致的请求内容必然一致，直接走本地缓存不再联网——以前 424 个资源
+// 每次打开全部 no-store 走网络重下（约 14MB），是打开卡的主因。?v= 对不上
+// （旧页面/旧缓存）才网络优先拿最新版，不会停在旧代码。
 // 只动 Cache Storage，不碰 IndexedDB / localStorage（聊天与设置都在那边）。
 importScripts('./generated/pwa-assets.js');
 const RELEASE = self.__EPHONE_RELEASE;
@@ -11,20 +11,32 @@ const MEDIA_CACHE_NAME = 'ephone-media-cache';
 const byPath = new Map(RELEASE.assets.map(asset => [new URL(asset.path, self.registration.scope).pathname, asset]));
 const assetUrl = asset => new URL(asset.url, self.registration.scope).href;
 
+async function assetHash(asset, response) {
+  let bytes = await response.clone().arrayBuffer();
+  // 与构建端一致保留 UTF-8 BOM，仅统一换行。
+  if (/\.(?:js|css|html|json)$/.test(asset.path)) bytes = new TextEncoder().encode(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes).replace(/\r\n/g, '\n'));
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function fetchAsset(asset) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
     const response = await fetch(assetUrl(asset), { cache: 'no-store', signal: controller.signal });
     if (!response.ok || response.type === 'opaque') throw new Error(`资源加载失败: ${asset.path}`);
-    let bytes = await response.clone().arrayBuffer();
-    // 与构建端一致保留 UTF-8 BOM，仅统一换行。
-    if (/\.(?:js|css|html|json)$/.test(asset.path)) bytes = new TextEncoder().encode(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes).replace(/\r\n/g, '\n'));
-    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('');
-    if (hash !== asset.sha256) throw new Error(`发布文件尚未一致: ${asset.path}`);
+    if (await assetHash(asset, response) !== asset.sha256) throw new Error(`发布文件尚未一致: ${asset.path}`);
     return response;
   } finally { clearTimeout(timer); }
 }
+
+// 用到才加载的大文件不预缓存，省每次更新后台重下约 3MB；
+// 真用到时 fetch 处理会顺手存进缓存，下次本地直出。
+const LAZY_ASSETS = new Set([
+  'modules/vendor/libarchive-local.js',
+  'modules/vendor/pdf.min.js',
+  'modules/vendor/pdf.worker.min.js',
+  'archive/330--main/index.html'
+]);
 
 self.addEventListener('install', event => {
   // 【本部署调整】立即接管，不再等待页面发 ACTIVATE_UPDATE；预缓存改为尽力
@@ -33,13 +45,29 @@ self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
+    // 上一版缓存里没变过的文件直接搬过来（哈希对上才搬），
+    // 每次部署只联网下真正改动的那几个，不再整包重下。
+    const oldCaches = [];
+    for (const name of await caches.keys()) {
+      if (name.startsWith('ephone-cache-') && name !== CACHE_NAME) oldCaches.push(await caches.open(name));
+    }
+    const copyFromOld = async asset => {
+      for (const old of oldCaches) {
+        const hit = await old.match(assetUrl(asset), { ignoreSearch: true });
+        if (hit && await assetHash(asset, hit) === asset.sha256) return hit;
+      }
+      return null;
+    };
     let next = 0;
     // 限流，避免移动端同时下载数百个文件；安装不阻塞当前页面使用。
     await Promise.all(Array.from({ length: 4 }, async () => {
       while (next < RELEASE.assets.length) {
         const asset = RELEASE.assets[next++];
+        if (LAZY_ASSETS.has(asset.path)) continue;
         try {
-          if (!await cache.match(assetUrl(asset))) await cache.put(assetUrl(asset), await fetchAsset(asset));
+          if (!await cache.match(assetUrl(asset))) {
+            await cache.put(assetUrl(asset), await copyFromOld(asset) || await fetchAsset(asset));
+          }
         } catch (error) { /* 校验未通过：跳过预缓存，运行时网络优先。 */ }
       }
     }));
@@ -64,10 +92,23 @@ self.addEventListener('fetch', event => {
   const asset = own ? byPath.get(url.pathname) : null;
   if (asset) {
     event.respondWith((async () => {
-      // 【本部署调整】网络优先：页面里的 ?v= 是冻结的旧版本标记，服务器按路径
-      // 返回当前文件，所以始终先取线上最新版，成功后顺手刷新缓存；断网时才
-      // 回退缓存。原版的“只读缓存、永不校验网络”正是旧代码赖着不走的原因。
       const cache = await caches.open(CACHE_NAME);
+      // ?v= 与当前发布版本一致 = 内容被版本号哈希锁定，本地缓存直出零联网；
+      // 对不上（旧页面）才走下面网络优先拿最新版，旧代码赖不走。
+      if (url.searchParams.get('v') === RELEASE.version) {
+        const cached = await cache.match(assetUrl(asset));
+        if (cached) return cached;
+      }
+      // 没带 ?v= 的（懒加载大库等）：先给缓存、后台悄悄更新，下次就是新版。
+      if (!url.searchParams.has('v')) {
+        const cached = await cache.match(assetUrl(asset));
+        if (cached) {
+          event.waitUntil(fetch(event.request, { cache: 'no-store' })
+            .then(response => response.ok && cache.put(assetUrl(asset), response))
+            .catch(() => {}));
+          return cached;
+        }
+      }
       try {
         // no-store: Via/HTTP cache must not hand back a stale script when
         // the ?v= release marker has not changed in a cached index.

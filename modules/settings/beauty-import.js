@@ -59,7 +59,22 @@
     };
   }
 
+  // 解压库约 1.4MB，第一次导入压缩包时才加载，不拖开机。
+  let archiveSourcePromise = null;
+  function loadArchiveSource() {
+    if (window.EPhoneArchiveSource) return Promise.resolve();
+    archiveSourcePromise ??= new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'modules/vendor/libarchive-local.js';
+      script.onload = () => window.EPhoneArchiveSource ? resolve() : reject(Error('无法启动解压工具。'));
+      script.onerror = () => { archiveSourcePromise = null; reject(Error('无法启动解压工具。')); };
+      document.head.appendChild(script);
+    });
+    return archiveSourcePromise;
+  }
+
   async function extract(file, word, budget) {
+    await loadArchiveSource();
     const src = new Blob([...window.EPhoneArchiveSource(), '(', archiveWorker.toString(), ')()'], { type:'text/javascript' });
     const url = URL.createObjectURL(src);
     let worker, timer;

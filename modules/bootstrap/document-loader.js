@@ -12,7 +12,7 @@
     return htmlParts.length;
   };
   window.__EPHONE_HTML_PARTS = htmlParts;
-  const concurrency = 4;
+  const concurrency = 8;
   const maxAttempts = 2;
   let nextFragmentIndex = 0;
   let completedFragments = 0;

@@ -44,7 +44,9 @@ const rawFragments = fragments.map(fragment => {
 const embeddedAssets = ['update-log.html', 'modules/rendering-rule-worker.js', 'modules/rendering-rule-engine.js', 'archive/330--main/index.html', 'tutorial.html',
   // 魔改：woff2 字体与 icons 下两张 png 是二进制，GitHub 快照推送推不了，未登记进发布清单（字体回退系统字体、图标缺图不影响功能）。
   // 魔改：PDF 抽字懒加载的 pdf.js 及其 worker，登记进发布清单走预缓存/网络优先。
-  'modules/vendor/pdf.min.js', 'modules/vendor/pdf.worker.min.js'];
+  'modules/vendor/pdf.min.js', 'modules/vendor/pdf.worker.min.js',
+  // 魔改：解压库懒加载（约 1.4MB 不再开机加载），登记进清单供 SW 缓存。
+  'modules/vendor/libarchive-local.js'];
 const localAssets = Array.from(rawFragments.join('').matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/gi), match => match[1])
   .filter(asset => !/^(?:https?:)?\/\//i.test(asset))
   .map(asset => asset.replace(/^\.\//, '').split(/[?#]/, 1)[0]).filter(Boolean);
