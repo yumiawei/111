@@ -758,3 +758,93 @@
   }
 
 
+
+  // ========== 一键删除当前聊天图片（人物设置） ==========
+
+  const CHAT_IMAGE_MESSAGE_TYPES = ['naiimag', 'googleimag', 'openaiimag', 'modelscopeimag', 'user_photo', 'ai_image'];
+
+  function isChatStickerMessage(msg) {
+    return !!msg && (msg.type === 'sticker' || (!!msg.meaning && typeof msg.content === 'string' && /^(data:image|https?:\/\/)/.test(msg.content)));
+  }
+
+  // 只统计不修改：返回 { images, stickers, messages, bytes }
+  function countChatImages(history) {
+    const stats = { images: 0, stickers: 0, messages: 0, bytes: 0 };
+    if (!Array.isArray(history)) return stats;
+    for (const msg of history) {
+      if (!msg || typeof msg !== 'object') continue;
+      if (isChatStickerMessage(msg)) {
+        stats.stickers++;
+        if (typeof msg.content === 'string') stats.bytes += msg.content.length;
+        stats.messages++;
+        continue;
+      }
+      let found = 0;
+      if (Array.isArray(msg.images)) {
+        for (const img of msg.images) {
+          if (typeof img === 'string' && img) { found++; stats.bytes += img.length; }
+        }
+      }
+      if (Array.isArray(msg.content)) {
+        for (const part of msg.content) {
+          const url = part && part.type === 'image_url' && part.image_url && part.image_url.url;
+          if (typeof url === 'string' && url) { found++; stats.bytes += url.length; }
+        }
+      }
+      if (CHAT_IMAGE_MESSAGE_TYPES.includes(msg.type) && (msg.imageUrl || msg.image_prompt)) {
+        found++;
+        if (typeof msg.imageUrl === 'string') stats.bytes += msg.imageUrl.length;
+      }
+      if (found) { stats.images += found; stats.messages++; }
+    }
+    return stats;
+  }
+
+  // 只删图片不删文字：文字部分原样保留；纯图片消息留「［图片已删除］」占位，不删整条
+  function stripChatImages(history) {
+    const stats = { images: 0, stickers: 0, messages: 0, bytes: 0 };
+    if (!Array.isArray(history)) return stats;
+    for (const msg of history) {
+      if (!msg || typeof msg !== 'object') continue;
+      if (isChatStickerMessage(msg)) {
+        stats.stickers++;
+        if (typeof msg.content === 'string') stats.bytes += msg.content.length;
+        msg.content = '［表情已删除］';
+        delete msg.meaning;
+        if (msg.type === 'sticker') msg.type = 'text';
+        stats.messages++;
+        continue;
+      }
+      let found = 0;
+      if (Array.isArray(msg.images) && msg.images.length) {
+        for (const img of msg.images) {
+          if (typeof img === 'string' && img) { found++; stats.bytes += img.length; }
+        }
+        msg.images = [];
+      }
+      if (Array.isArray(msg.content)) {
+        const kept = [];
+        for (const part of msg.content) {
+          const url = part && part.type === 'image_url' && part.image_url && part.image_url.url;
+          if (typeof url === 'string' && url) { found++; stats.bytes += url.length; }
+          else kept.push(part);
+        }
+        if (found) {
+          msg.content = kept.length ? kept : '［图片已删除］';
+          delete msg.imageProcessed;
+          delete msg.imageDescription;
+        }
+      }
+      if (CHAT_IMAGE_MESSAGE_TYPES.includes(msg.type) && (msg.imageUrl || msg.image_prompt)) {
+        found++;
+        if (typeof msg.imageUrl === 'string') stats.bytes += msg.imageUrl.length;
+        delete msg.imageUrl;
+        delete msg.image_prompt;
+        if (typeof msg.content !== 'string' || !msg.content.trim()) msg.content = '［图片已删除］';
+        msg.type = 'text';
+      }
+      if (found) { stats.images += found; stats.messages++; }
+    }
+    return stats;
+  }
+  // ========== 一键删除当前聊天图片结束 ==========

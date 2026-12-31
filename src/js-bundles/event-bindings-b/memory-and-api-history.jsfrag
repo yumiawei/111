@@ -1873,6 +1873,35 @@ window.initEventBindingsB = function(state, db) {
       if (chatSettingsModal) chatSettingsModal.classList.remove('visible');
     });
 
+    document.getElementById('clear-chat-images-btn')?.addEventListener('click', async () => {
+      if (!state.activeChatId) return;
+      const chat = state.chats[state.activeChatId];
+      if (!chat) return;
+      const stats = countChatImages(chat.history || []);
+      const total = stats.images + stats.stickers;
+      if (!total) {
+        await showCustomAlert('一键删除聊天图片', '本聊天没有图片，不用删。');
+        return;
+      }
+      const sizeMB = (stats.bytes / 1024 / 1024).toFixed(2);
+      const detail = `本聊天共 ${total} 张图片（上传/生成图片 ${stats.images} 张、表情 ${stats.stickers} 张，涉及 ${stats.messages} 条消息，约占 ${sizeMB} MB）。`;
+      const first = await showCustomConfirm('一键删除聊天图片？',
+        `${detail}<br><br>只删图片，文字聊天记录全部保留；纯图片消息会变成「［图片已删除］」占位。<br><br><strong>删除后不可恢复</strong>，其他聊天不受影响。`,
+        { confirmButtonClass: 'btn-danger', confirmText: '继续', cancelText: '取消' });
+      if (!first) return;
+      const second = await showCustomConfirm('再确认一次',
+        `真的要删除本聊天的 ${total} 张图片吗？<br><br>删掉就找不回来了，文字会保留。`,
+        { confirmButtonClass: 'btn-danger', confirmText: `确认删除 ${total} 张`, cancelText: '先不删' });
+      if (!second) return;
+      const done = stripChatImages(chat.history || []);
+      await db.chats.put(chat);
+      renderChatInterface(state.activeChatId);
+      renderChatList();
+      const chatSettingsModal = document.getElementById('chat-settings-modal');
+      if (chatSettingsModal) chatSettingsModal.classList.remove('visible');
+      await showCustomAlert('删除完成', `已删除 ${done.images + done.stickers} 张图片（上传/生成 ${done.images} 张、表情 ${done.stickers} 张），文字记录全部保留。`);
+    });
+
     const setupFileUpload = (inputId, callback) => {
       document.getElementById(inputId).addEventListener('change', async (event) => {
         const file = event.target.files[0];
