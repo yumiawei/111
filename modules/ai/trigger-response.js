@@ -2842,6 +2842,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       // 线下正文守卫：状态卡+图片、或只有短状态没有长文时，不落库，
       // 先自动补写一次；补写仍缺正文就拦截报错，免得她收到空气泡。
       if (chat.settings.isOfflineMode && window.OfflineReplyGuard) {
+        await window.OfflineReplyGuard.loadRules?.(chat);
         const parseForGuard = content => {
           const group = chat.isGroup && !options.candidateContent ? parseGroupChatReply(content, chat) : null;
           return (group ? group.messages

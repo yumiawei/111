@@ -474,6 +474,48 @@
   // 标签、<status>、括号状况栏、日期/时刻/地点式 HTML 卡、纯文字标签行
   // 都认。以前只认 HTML 卡和括号段，<status> 里的字段行被正文清洗滤掉，
   // 她看到的就是“前面的 status 没了”。
+  // 照 LEPhone 正则识别：全局正则 + 这条聊天的局部（卡内）正则一起用，
+  // 按 placement/启停筛选，卡正则命中的段原样保留交给渲染，不靠世界书
+  // 明写 status 格式。规则异步从 db.renderingRules 加载后缓存到 WeakMap，
+  // 不写进 chat 对象（免得落库）。
+  const offlineRegexRulesByChat = new WeakMap();
+  function compileOfflineRegexRule(rule) {
+    let source = String(rule?.regex ?? rule?.findRegex ?? rule?.find_regex ?? '').trim();
+    if (!source) return null;
+    let flags = 'g';
+    const wrapped = source.match(/^\/(.*)\/([a-z]*)$/s);
+    if (wrapped) { source = wrapped[1]; flags = wrapped[2].includes('g') ? wrapped[2] : wrapped[2] + 'g'; }
+    try { return new RegExp(source, flags); } catch (_) { return null; }
+  }
+  function offlineRuleIsStatusLike(rule) {
+    const hay = [rule?.name, rule?.scriptName, rule?.regex, rule?.findRegex, rule?.template, rule?.replaceString]
+      .filter(Boolean).join(' ');
+    return rule?.sourceKind === 'tavern-card-regex'
+      || rule?.sourceKind === 'status-bar-preset'
+      || /status|state|状态|状况/i.test(hay);
+  }
+  async function loadOfflineRegexRules(chat) {
+    if (!chat || chat.isGroup) return [];
+    let rules = [];
+    try {
+      if (typeof db !== 'undefined' && db?.renderingRules) {
+        const all = await db.renderingRules.toArray();
+        rules = all.filter(rule => rule
+          && rule.isEnabled !== false && rule.enabled !== false && !rule.disabled
+          && !(rule.promptOnly && !rule.markdownOnly)
+          && (!Array.isArray(rule.chatId) || !rule.chatId.length
+            || rule.chatId.includes('global') || rule.chatId.map(String).includes(String(chat.id))));
+      }
+    } catch (_) { rules = []; }
+    const local = [...(Array.isArray(chat.regex_scripts) ? chat.regex_scripts : []),
+      ...(Array.isArray(chat.settings?.regexScripts) ? chat.settings.regexScripts : [])]
+      .filter(rule => rule && !rule.disabled && !(rule.promptOnly && !rule.markdownOnly));
+    // 全局规则只取状态类/酒馆卡规则；局部卡正则照 LEPhone 全用
+    const merged = [...rules.filter(offlineRuleIsStatusLike), ...local]
+      .sort((a, b) => (a.executionOrder ?? a.options?.order ?? 0) - (b.executionOrder ?? b.options?.order ?? 0));
+    offlineRegexRulesByChat.set(chat, merged);
+    return merged;
+  }
   function extractOfflineStatus(text, chat) {
     let rest = String(text || '');
     const statusTop = [];
@@ -483,6 +525,22 @@
       if (!value) return;
       (offlineStatusPosition(value.slice(0, 80)) === 'bottom' ? statusBottom : statusTop).push(value);
     };
+    // 先跑卡正则（LEPhone 式全局+局部）：命中段原样拎出，不改写，
+    // 渲染时卡的 find 才能匹配上。过宽的匹配（吞大半正文）不拎。
+    const ruleList = (chat && offlineRegexRulesByChat.get(chat)) || [
+      ...(Array.isArray(chat?.regex_scripts) ? chat.regex_scripts : []),
+      ...(Array.isArray(chat?.settings?.regexScripts) ? chat.settings.regexScripts : [])
+    ].filter(rule => rule && !rule.disabled);
+    for (const rule of ruleList) {
+      const re = compileOfflineRegexRule(rule);
+      if (!re) continue;
+      rest = rest.replace(re, segment => {
+        if (!segment.trim() || segment.length > 3000 || segment.length > rest.length * 0.7) return segment;
+        if (/bottom|footer|tail|尾部|尾栏/i.test(String(rule.name || rule.scriptName || ''))) statusBottom.push(segment.trim());
+        else pushStatus(segment);
+        return '\n';
+      });
+    }
     const sb = chat?.settings?.statusBar;
     const tagPairs = [];
     if (sb?.tagOpen && sb?.tagClose && sb.tagOpen !== '[时间:') tagPairs.push([sb.tagOpen, sb.tagClose]);
@@ -691,7 +749,8 @@
     repairPrompt: buildOfflineRepairPrompt,
     parsePlain: parseOfflinePlainReply,
     extractStatus: extractOfflineStatus,
-    requirements: offlineRequirements
+    requirements: offlineRequirements,
+    loadRules: loadOfflineRegexRules
   };
 
   function autoOfflineMessageText(message) {

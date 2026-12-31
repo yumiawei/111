@@ -209,3 +209,23 @@ test('裸英文字段 [Time|…][Location|…] 也认作 status，不靠世界�
   assert.match(normalized[0].content, /\[Time\|/);
   assert.match(normalized[1].content, /^崔谨抬眼/);
 });
+
+test('照LEPhone卡正则识别：未知自定义标签靠局部正则命中原样保留', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const cardChat = { settings: { ...chat.settings }, regex_scripts: [
+    { scriptName: '尾部心情卡', findRegex: '/<mood_card>([\\s\\S]*?)<\\/mood_card>/i', replaceString: '<div>$1</div>', placement: [2] },
+    { scriptName: '首部天气卡', findRegex: '<sky>([\\s\\S]*?)</sky>', replaceString: '<div>$1</div>', placement: [2] }
+  ] };
+  const top = '<sky>暮云收尽，暗香浮窗</sky>';
+  const bottom = '<mood_card>宠溺纵容，暗藏醋意</mood_card>';
+  const messages = [
+    { type: 'offline_text', content: top + '\n' + longBody + '\n' + bottom },
+    { type: 'modelscopeimag', prompt: 'scene' }
+  ];
+  assert.equal(OfflineReplyGuard.analyze(messages, cardChat).ok, true);
+  const normalized = OfflineReplyGuard.normalize(messages, cardChat);
+  assert.equal(normalized[0].content, top);
+  assert.match(normalized[1].content, /^崔谨抬眼/);
+  assert.equal(normalized[2].content, bottom);
+  assert.equal(normalized[3].type, 'modelscopeimag');
+});

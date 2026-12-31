@@ -370,6 +370,7 @@ ${linkedContents}
       let aiResponseContent = await requestPropel(messagesForApi);
       // 推进线下同样守三段齐全：缺 status/正文/图片就自动补写一次，仍缺则拦截。
       if (chat.settings.isOfflineMode && window.OfflineReplyGuard) {
+        await window.OfflineReplyGuard.loadRules?.(chat);
         let guard = window.OfflineReplyGuard.analyze(window.OfflineReplyGuard.parsePlain?.(aiResponseContent, chat) || parseAiResponse(aiResponseContent), chat);
         if (!guard.ok) {
           aiResponseContent = await requestPropel([...messagesForApi,
