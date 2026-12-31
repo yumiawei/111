@@ -434,11 +434,12 @@ ${qzoneOnly ? `
       const fileContext = !qzoneOnly && await window.ChatFiles?.modelMessage(chat, filteredHistory);
       const permitsFiles = window.ChatFiles?.enabled(chat) && !qzoneOnly && !isBackgroundQzoneOnly(chat);
       if (permitsFiles) systemPrompt += window.ChatFiles.prompt(chat);
-      const messagesPayload = [{
+      let messagesPayload = [{
         role: 'user',
         content: systemPrompt
       }];
       if (fileContext && permitsFiles) messagesPayload.push(fileContext);
+      [systemPrompt, messagesPayload] = window.RemarkNames.expandPayload(chat, systemPrompt, messagesPayload);
       let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload);
 

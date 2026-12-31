@@ -198,6 +198,7 @@ ${linkedContents}
 
       let isGemini = isGeminiNativeUrl(proxyUrl);
       systemPrompt = window.PromptMacros?.autoGeminiHead?.(systemPrompt, model, isGemini) ?? systemPrompt;
+      [systemPrompt, messagesPayload] = window.RemarkNames.expandPayload(chat, systemPrompt, messagesPayload);
       let response;
 
       const apiTrace = globalThis.ApiCallInspector?.step(null, "让围观群继续发言", { path: "聊天 → 围观群聊", chat, trigger: '手动操作', message: chat.history?.findLast(message => !message.isHidden) });

@@ -331,6 +331,7 @@ ${linkedContents}
         if (fileContext && window.ChatFiles.enabled(chat)) messagesForApi.unshift(fileContext);
       }
       systemPrompt = window.PromptMacros?.autoGeminiHead?.(systemPrompt, model, isGemini) ?? systemPrompt;
+      [systemPrompt, messagesForApi] = window.RemarkNames.expandPayload(chat, systemPrompt, messagesForApi);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
 
       let reqBody = {

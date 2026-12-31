@@ -573,7 +573,7 @@ ${qzoneOnly ? '' : `
       const fileContext = !qzoneOnly && await window.ChatFiles?.modelMessage(chat, filteredHistory);
       const permitsFiles = window.ChatFiles?.enabled(chat) && !qzoneOnly && !isBackgroundQzoneOnly(chat);
       if (permitsFiles) systemPrompt += window.ChatFiles.prompt(chat);
-      const messagesPayload = [{
+      let messagesPayload = [{
         role: 'user',
         content: `${systemPrompt}\n\n[系统指令：请根据你在上面读到的规则和以下最新信息，开始你的独立行动。]\n${dynamicContext}`
       }];
@@ -581,6 +581,7 @@ ${qzoneOnly ? '' : `
 
       console.log(`正在为后台活动发送API请求 ("${chat.name}")`);
 
+      [systemPrompt, messagesPayload] = window.RemarkNames.expandPayload(chat, systemPrompt, messagesPayload);
       let isGemini = isGeminiNativeUrl(proxyUrl);
       let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload);
 

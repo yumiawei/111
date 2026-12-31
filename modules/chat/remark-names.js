@@ -89,6 +89,44 @@
     return `${character}拒绝了${user ? `${user}的` : ''}${kind}通话请求。`;
   }
 
+  // 酒馆宏 {{user}}/{{char}} 的展开名：真名优先，其次当前昵称/人设名，
+  // 再其次动态昵称；都没有时用“你”，绝不把占位符原样留给她看或喂给模型。
+  function macroNames(chat) {
+    const user = realName(chat?.settings?.myRealName)
+      || realName(chat?.settings?.myNickname)
+      || realName(typeof state !== 'undefined' ? state.qzoneSettings?.nickname : '')
+      || '你';
+    const character = realName(chat?.originalName) || (chat?.isGroup ? '' : realName(chat?.name));
+    return { user, character };
+  }
+
+  function expandMacros(chat, content) {
+    if (typeof content !== 'string' || !content.includes('{{')) return content;
+    const names = macroNames(chat);
+    return content.replace(/\{\{\s*(user|char)\s*\}\}/gi, (token, role) =>
+      (role.toLowerCase() === 'user' ? names.user : names.character) || token);
+  }
+
+  // 生成请求发出前的最后一道：系统提示与历史消息里的宏全部展开，
+  // 世界书/人设/开场白里写的 {{user}} 不再原样进上下文被模型抄回来。
+  function expandPayload(chat, systemPrompt, messages) {
+    const expandContent = content => {
+      if (typeof content === 'string') return expandMacros(chat, content);
+      if (Array.isArray(content)) {
+        return content.map(part => part && typeof part.text === 'string'
+          ? { ...part, text: expandMacros(chat, part.text) } : part);
+      }
+      return content;
+    };
+    return [
+      typeof systemPrompt === 'string' ? expandMacros(chat, systemPrompt) : systemPrompt,
+      Array.isArray(messages)
+        ? messages.map(message => message && 'content' in message
+          ? { ...message, content: expandContent(message.content) } : message)
+        : messages
+    ];
+  }
+
   function generatedNarration(chat, content) {
     if (typeof content !== 'string' || !content.trim()) return '';
     const names = participantNames(chat);
@@ -97,7 +135,11 @@
   }
 
   function displayNarration(message, chat, formatName = name => name) {
-    if (chat.isGroup || typeof message.content !== 'string') return message.content;
+    if (typeof message.content !== 'string') return message.content;
+    if (chat.isGroup) {
+      const source = typeof message.narrationTemplate === 'string' ? message.narrationTemplate : message.content;
+      return expandMacros(chat, source);
+    }
     const source = typeof message.narrationTemplate === 'string' ? message.narrationTemplate : message.content;
     const names = participantNames(chat);
     return source.replace(/\{\{\s*(user|char)\s*\}\}/gi, (token, role) =>
@@ -206,5 +248,5 @@
     return '\n\n' + lines.join('\n');
   }
 
-  window.RemarkNames = { getEvent, getCurrentChange, recordChange, formatMemoryEvent, buildContext, participantNames, userNameNotice, eventName, narrationGuidance, generatedNarration, displayNarration, callDeclined, displayNotice };
+  window.RemarkNames = { getEvent, getCurrentChange, recordChange, formatMemoryEvent, buildContext, participantNames, macroNames, expandMacros, expandPayload, userNameNotice, eventName, narrationGuidance, generatedNarration, displayNarration, callDeclined, displayNotice };
 })();

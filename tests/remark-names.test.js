@@ -319,3 +319,37 @@ test('四种实际记忆格式化入口明确保留系统事件修改者和旧�
     assert.match(result, /\[系统事件；时间戳：2\] 林晓将白的聊天备注从 "狐狸" 修改为 "用户备注"/);
   }
 });
+
+test('{{user}}/{{char}} 宏展开成当前人设名与角色名，显示和上下文都换', () => {
+  const { chat, context, names } = fixture();
+  // 真名优先
+  assert.equal(names.expandMacros(chat, '{{user}}提着裙角，{{char}}看着她。'), '林晓提着裙角，白看着她。');
+  // 没填真名时用当前昵称/人设名
+  chat.settings.myRealName = '';
+  chat.settings.myNickname = '顾予安';
+  assert.equal(names.expandMacros(chat, '{{user}}提着裙角下了车。'), '顾予安提着裙角下了车。');
+  assert.equal(names.expandMacros(chat, '{{ user }}和{{CHAR}}'), '顾予安和白');
+  // 昵称是占位/代词时退到动态昵称，再没有就用“你”，不留占位符
+  chat.settings.myNickname = '我';
+  assert.equal(names.expandMacros(chat, '{{user}}来了'), '林晓来了');
+  context.state.qzoneSettings.nickname = '{{user}}';
+  assert.equal(names.expandMacros(chat, '{{user}}来了'), '你来了');
+  // 群聊旁白也展开
+  chat.settings.myNickname = '顾予安';
+  assert.equal(names.displayNarration({ content: '{{user}}走到门边。' }, { ...chat, isGroup: true }), '顾予安走到门边。');
+  // 上下文：系统提示、历史消息、图文 parts 里的宏都展开，原文不被改
+  const history = [{ role: 'assistant', content: '{{user}}提着裙角。' },
+    { role: 'user', content: [{ type: 'text', text: '我是{{user}}' }, { type: 'image_url', image_url: { url: 'x' } }] }];
+  const [prompt, messages] = names.expandPayload(chat, '世界书：{{user}}是崔府小姐，{{char}}是相爷。', history);
+  assert.equal(prompt, '世界书：顾予安是崔府小姐，白是相爷。');
+  assert.equal(messages[0].content, '顾予安提着裙角。');
+  assert.equal(messages[1].content[0].text, '我是顾予安');
+  assert.equal(history[0].content, '{{user}}提着裙角。');
+  // 显示与各生成路径都接了展开
+  assert.match(source('modules/chat/message-element.js'), /expandMacros\(chat, msg\.content\)/);
+  for (const file of ['src/js-bundles/trigger-response/todo-diary-and-album-context.jsfrag',
+    'modules/ai/response-actions.js', 'modules/ai/group-actions.js',
+    'modules/ai/inactive-character-actions.js', 'modules/ai/spectator-group.js']) {
+    assert.match(source(file), /expandPayload\(chat, systemPrompt,/, file);
+  }
+});

@@ -625,7 +625,16 @@ ${requirement}
       if (k === 'user_name') return contextMap['user_name'] !== undefined ? contextMap['user_name'] : match;
       if (k === 'user_nickname') return contextMap['user_nickname'] !== undefined ? contextMap['user_nickname'] : match;
       if (k.includes('myNickname')) return contextMap['myNickname'] !== undefined ? contextMap['myNickname'] : match;
-      
+      // 酒馆宏：{{user}} 是当前人设名，{{char}} 是角色本名。
+      if (k === 'user' || k === 'char') {
+        const candidates = k === 'user'
+          ? [contextMap['user'], contextMap['myNickname'], contextMap['user_name'], contextMap['user_nickname']]
+          : [contextMap['char'], contextMap['char_name'], contextMap['chat.originalName'], contextMap['chat.name']];
+        const name = candidates.find(value => typeof value === 'string' && value.trim()
+          && !/^(?:用户|玩家|角色|对方|自己|我|你|他|她|TA|user|assistant|\{\{\s*(?:user|char)\s*\}\})$/i.test(value.trim()));
+        return name ? name.trim() : (k === 'user' ? '你' : match);
+      }
+
       return match;
     });
   }

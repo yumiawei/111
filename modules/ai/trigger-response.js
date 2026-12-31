@@ -2520,6 +2520,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         }
         systemPrompt = window.PromptMacros?.autoGeminiHead?.(systemPrompt, model, isGemini) ?? systemPrompt;
       }
+      [systemPrompt, messagesPayload] = window.RemarkNames.expandPayload(chat, systemPrompt, messagesPayload);
       let geminiConfig = options.candidateContent ? null : toGeminiRequestData(model, apiKey, systemPrompt, messagesPayload)
 
       // 创建新的 AbortController

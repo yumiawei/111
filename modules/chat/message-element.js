@@ -451,7 +451,7 @@
       const bubble = document.createElement('div');
       bubble.className = 'message-bubble post-deleted-placeholder';
       bubble.dataset.postId = msg.postId;
-      bubble.textContent = msg.content;
+      bubble.textContent = window.RemarkNames.expandMacros(chat, msg.content);
       wrapper.appendChild(bubble);
       addLongPressListener(wrapper, () => showMessageActions(msg.timestamp));
       wrapper.addEventListener('click', () => {
@@ -580,8 +580,9 @@
     let contentHtml;
     let quoteHtml = '';
     if (msg.quote) {
-      const quotedSenderDisplayName = getDisplayNameInGroup(chat, msg.quote.senderName, msg.quote.senderId);
-      const fullQuotedContent = String(msg.quote.content || '');
+      const quotedSenderDisplayName = window.RemarkNames.expandMacros(chat,
+        getDisplayNameInGroup(chat, msg.quote.senderName, msg.quote.senderId));
+      const fullQuotedContent = window.RemarkNames.expandMacros(chat, String(msg.quote.content || ''));
       quoteHtml = `
                     <div class="quoted-message" data-original-timestamp="${msg.quote.timestamp}" style="cursor: pointer;">
                         <div class="quoted-sender">回复 ${quotedSenderDisplayName}:</div>
@@ -595,7 +596,9 @@
 
 
 
-    let rawContent = msg.content;
+    // 显示前先把 {{user}}/{{char}} 换成当前人设名/角色名，存档原文不动。
+    let rawContent = typeof msg.content === 'string'
+      ? window.RemarkNames.expandMacros(chat, msg.content) : msg.content;
     const ruleConfig = chatMessageRuleConfig(chat, msg, !chat.rrPhone && msg.type === 'offline_text' ? 'offline' : 'chat');
     const ruleMeta = {
       messageId: msg.id ?? msg.timestamp, timestamp: msg.timestamp,
@@ -655,7 +658,8 @@
 
       if (msg.type === 'offline_text') {
 
-        const originalText = msg.content || `${msg.dialogue || ''} ${msg.description || ''}`.trim();
+        const originalText = rawContent || window.RemarkNames.expandMacros(chat,
+          `${msg.dialogue || ''} ${msg.description || ''}`.trim());
         const renderedOfflineText = await applyRenderingRulesDetailed(originalText, chat.id, ruleMeta);
         const combinedText = renderedOfflineText.content;
         if (renderedOfflineText.excluded) wrapper.hidden = true;
@@ -791,7 +795,7 @@
         }
 
         const mapAreaStyle = `style="background-image: url('${finalImageUrl}');"`;
-        contentHtml = `<div class="location-share-card"><div class="card-text-area"><div class="card-text-primary">${msg.content}</div><div class="card-text-secondary">位置分享</div></div><div class="card-map-area" ${mapAreaStyle}><div class="card-pin-icon"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M12 11.5C11.1716 11.5 10.5 10.8284 10.5 10C10.5 9.17157 11.1716 8.5 12 8.5C12.8284 8.5 13.5 9.17157 13.5 10C13.5 10.8284 12.8284 11.5 12 11.5Z"></path><path d="M12 2C7.92134 2 4.5 5.42134 4.5 9.5C4.5 14.5312 11.2188 21.4375 11.5938 21.8125C11.7954 22.014 12.2046 22.014 12.4062 21.8125C12.7812 21.4375 19.5 14.5312 19.5 9.5C19.5 5.42134 16.0787 2 12 2ZM12 12.5C10.6193 12.5 9.5 11.3807 9.5 10C9.5 8.61929 10.6193 7.5 12 7.5C13.3807 7.5 14.5 8.61929 14.5 10C14.5 11.3807 13.3807 12.5 12 12.5Z"></path></svg></div></div></div>`;
+        contentHtml = `<div class="location-share-card"><div class="card-text-area"><div class="card-text-primary">${rawContent}</div><div class="card-text-secondary">位置分享</div></div><div class="card-map-area" ${mapAreaStyle}><div class="card-pin-icon"><svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M12 11.5C11.1716 11.5 10.5 10.8284 10.5 10C10.5 9.17157 11.1716 8.5 12 8.5C12.8284 8.5 13.5 9.17157 13.5 10C13.5 10.8284 12.8284 11.5 12 11.5Z"></path><path d="M12 2C7.92134 2 4.5 5.42134 4.5 9.5C4.5 14.5312 11.2188 21.4375 11.5938 21.8125C11.7954 22.014 12.2046 22.014 12.4062 21.8125C12.7812 21.4375 19.5 14.5312 19.5 9.5C19.5 5.42134 16.0787 2 12 2ZM12 12.5C10.6193 12.5 9.5 11.3807 9.5 10C9.5 8.61929 10.6193 7.5 12 7.5C13.3807 7.5 14.5 8.61929 14.5 10C14.5 11.3807 13.3807 12.5 12 12.5Z"></path></svg></div></div></div>`;
       } else if (msg.type === 'user_photo' || msg.type === 'ai_image') {
         bubble.classList.add('is-ai-image', 'is-card-like');
         const altText = msg.type === 'user_photo' ? "用户描述的照片" : "AI生成的图片";
@@ -802,7 +806,7 @@
           'https://i.postimg.cc/KYr2qRCK/1.jpg';
 
 
-        contentHtml = `<img src="${imageUrl}" class="ai-generated-image" alt="${altText}" data-description="${msg.content}">`;
+        contentHtml = `<img src="${imageUrl}" class="ai-generated-image" alt="${altText}" data-description="${rawContent}">`;
       } else if (msg.type === 'user_file') {
         bubble.classList.add('is-user-file', 'is-card-like');
         const fileBytes = msg.fileSize || 0;
@@ -934,7 +938,7 @@
         bubble.classList.add('is-voice-message', 'is-card-like');
 
         // 【双语模式语音处理】如果启用了双语模式且是AI消息
-        let voiceContent = msg.content;
+        let voiceContent = rawContent;
         let voicePlayContent = voiceContent;  // 用于播放的内容
         
         if (!isUser && chat.settings.enableBilingualMode) {
@@ -965,7 +969,7 @@
           const audioMimeAttr = msg.audioMimeType ? `data-audio-mime="${msg.audioMimeType}"` : '';
 
           contentHtml = `
-            <div class="voice-message-body" data-text="${encodeURIComponent(msg.content)}" ${audioDataAttr} ${audioMimeAttr}>
+            <div class="voice-message-body" data-text="${encodeURIComponent(rawContent)}" ${audioDataAttr} ${audioMimeAttr}>
                 <div class="voice-waveform">${waveformHTML}</div>
                 <span class="voice-duration">${durationFormatted}</span>
             </div>
@@ -1122,7 +1126,7 @@
         contentHtml = `<div class="red-packet-card ${cardClass}"><div class="rp-header"><img src="https://files.catbox.moe/lo9xhc.png" class="rp-icon"><span class="rp-greeting">${msg.greeting || '恭喜发财，大吉大利！'}</span></div><div class="rp-type">${typeText}</div>${claimedInfoHtml}</div>`;
       } else if (msg.type === 'poll') {
         bubble.classList.add('is-poll', 'is-card-like');
-        const pollQuestionText = msg.question || msg.content || '(无标题投票)';
+        const pollQuestionText = msg.question || rawContent || '(无标题投票)';
         let totalVotes = 0;
         const voteCounts = {};
         for (const option in msg.votes) {
@@ -1333,8 +1337,8 @@
             <div class="thought-chain-content">
                 ${parseMarkdown(processMentions(
                   typeof ThoughtChainManager !== 'undefined'
-                    ? ThoughtChainManager.escapeHtml(String(msg.content))
-                    : String(msg.content).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+                    ? ThoughtChainManager.escapeHtml(String(rawContent))
+                    : String(rawContent).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
                   chat
                 )).replace(/\n/g, '<br>')}
             </div>
