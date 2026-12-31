@@ -1196,7 +1196,7 @@ ${rules}
 
             formatRules = `
 # 【格式铁律 (最高优先级：${imageTypeName} 开启模式)】
-1.  **【格式】**: 你的回复【必须】是一个JSON数组，且数组中【必须包含且只能包含两个】元素，【严格按照】以下顺序:
+1.  **【格式】**: 你的回复【必须】是一个JSON数组，且数组中【必须包含】以下两个元素（若另有状态卡/状况栏，只能作为正文之后、图片之前的第三个附加元素，绝不能占第一个），【严格按照】以下顺序:
     1.  第一个元素：一个 \`offline_text\` 对象，包含场景和对话。
     2.  第二个元素：一个 \`${imageType}\` 对象，用于生成该场景的图片。
 2.  **【【【绝对禁止】】】**: 
@@ -1226,7 +1226,7 @@ ${rules}
             // 规则 2: 禁用生图，只返回 text
             formatRules = `
 # 【格式铁律 (最高优先级：常规模式)】
-1.  **【格式】**: 你的回复【必须】是一个JSON数组，且数组中【永远只能包含一个】元素，即 \`offline_text\` 对象。
+1.  **【格式】**: 你的回复【必须】是一个JSON数组，且数组中第一个元素【永远只能是】\`offline_text\` 长文对象；若另有状态卡/状况栏，只能排在长文之后附加。
 2.  **【【【绝对禁止】】】**: 
     -   【绝对禁止】返回 "naiimag"、"googleimag"、"openaiimag" 或 "modelscopeimag" 对象。
     -   【绝对禁止】返回纯文本（即没有JSON包装的文字）。
@@ -2474,15 +2474,15 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
       // 每轮在消息最末尾钉格式自检，只进本次请求不存历史：
       // 线上查 HTML 个数/引用/状态栏/心声；线下查长文主体，
       // 免得模型只回生图对象、整段正文全丢。
-      if (!chat.settings.isOfflineMode && window.buildOnlineFormatReminder) {
-        messagesPayload.push({ role: 'user', content: window.buildOnlineFormatReminder(systemPrompt) });
-      } else if (chat.settings.isOfflineMode && window.buildOfflineFormatReminder) {
-        messagesPayload.push({ role: 'user', content: window.buildOfflineFormatReminder(chat) });
-      }
       // 状况栏预设：这条线选了就每轮末尾钉一遍要求，不存历史。
       const statusBarReminder = window.buildStatusBarReminder?.(chat);
       if (statusBarReminder) {
         messagesPayload.push({ role: 'user', content: statusBarReminder });
+      }
+      if (!chat.settings.isOfflineMode && window.buildOnlineFormatReminder) {
+        messagesPayload.push({ role: 'user', content: window.buildOnlineFormatReminder(systemPrompt) });
+      } else if (chat.settings.isOfflineMode && window.buildOfflineFormatReminder) {
+        messagesPayload.push({ role: 'user', content: window.buildOfflineFormatReminder(chat) });
       }
 
       if (window.GenerationAdjustments && !options.candidateContent && !options.wechatProfile) {
@@ -2885,6 +2885,33 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         });
       }
 
+      // 线下正文守卫：状态卡+图片、或只有短状态没有长文时，不落库，
+      // 先自动补写一次；补写仍缺正文就拦截报错，免得她收到空气泡。
+      if (chat.settings.isOfflineMode && window.OfflineReplyGuard) {
+        const parseForGuard = content => {
+          const group = chat.isGroup && !options.candidateContent ? parseGroupChatReply(content, chat) : null;
+          return (group ? group.messages : parseAiResponse(content))
+            .filter(message => message?.type !== 'character_todo');
+        };
+        let guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
+        if (!guard.ok && !options.candidateContent) {
+          console.warn('[线下正文守卫] 缺长文正文，自动补写一次:', guard);
+          const repaired = await sendToolAwareRequest({
+            messages: [...messagesPayload,
+              { role: 'assistant', content: aiResponseContent },
+              { role: 'user', content: window.OfflineReplyGuard.repairPrompt(chat, guard) }],
+            tools: [],
+            forceFinal: true,
+            signal: isPreview ? options.signal : currentApiController.signal
+          });
+          if (repaired?.text) aiResponseContent = repaired.text;
+          guard = window.OfflineReplyGuard.analyze(parseForGuard(aiResponseContent), chat);
+        }
+        if (!guard.ok) {
+          throw new Error(`线下回复缺长文正文（只有状态卡/图片或正文太短），已拦截没有写入聊天，请重新生成一次。`);
+        }
+      }
+
       if (isPreview) return aiResponseContent;
 
       if (replyGuardianTaskId && window.ReplyTaskStore) {
@@ -2935,52 +2962,13 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         window.ReplyTaskStore.setStage(replyGuardianTaskId, 'applying', '正在写入聊天').catch(() => {});
       }
 
-      let consolidatedMessages = [];
-      if (chat.settings.isOfflineMode && !chat.isGroup && !messagesArray.some(message => message?.speakerType === 'pet')) {
-        // 线下回复不分段：模型常把长篇拆成好几个 text/offline_text 气泡，
-        // 以前只合并 offline_text，普通 text 段和被心声/动作隔开的段仍会
-        // 一条条蹦出来。现在所有文字段（text/offline_text/旁白/引用）按
-        // 原顺序并成一条 offline_text 长条；图片、转账等非文字动作保留，
-        // 但不再把长条切断，合并后的长条放在第一段文字的位置。
-        const offlineTextParts = [];
-        const offlineExtraFields = {};
-        const isOfflineTextPart = msgData => {
-          if (!msgData || typeof msgData !== 'object') return false;
-          if (msgData.type === 'offline_text' || msgData.type === 'text' || msgData.type === 'narration' || msgData.type === 'quote_reply') return true;
-          return !msgData.type && (typeof msgData.content === 'string' || typeof msgData.message === 'string');
-        };
-        for (const msgData of messagesArray) {
-          if (!isOfflineTextPart(msgData)) continue;
-          const part = [msgData.content, msgData.message, msgData.dialogue, msgData.description]
-            .filter(value => typeof value === 'string' && value.trim())
-            .map(value => value.trim())
-            .join('\n');
-          if (part) offlineTextParts.push(part);
-          // 心声等附带字段别在合并时丢掉，取最后一段带的值。
-          for (const field of ['heartfeltVoice', 'randomJottings', 'customThoughts', 'thoughts']) {
-            if (msgData[field] != null && msgData[field] !== '') offlineExtraFields[field] = msgData[field];
-          }
-        }
-        let offlineMergedInserted = false;
-        for (const msgData of messagesArray) {
-          if (isOfflineTextPart(msgData)) {
-            if (!offlineMergedInserted && offlineTextParts.length) {
-              consolidatedMessages.push({
-                type: 'offline_text',
-                content: offlineTextParts.join('\n\n'),
-                ...offlineExtraFields
-              });
-              offlineMergedInserted = true;
-            }
-            continue;
-          }
-          consolidatedMessages.push(msgData);
-        }
-      } else {
-        consolidatedMessages = messagesArray;
-      }
-
-
+      // 线下回复不分段：所有文字段并成一条长条且永远排第一，状态卡/图片
+      // 只能作为附加元素排在正文之后，不再让状态卡占第一条。
+      const consolidatedMessages = chat.settings.isOfflineMode && !chat.isGroup
+        && !messagesArray.some(message => message?.speakerType === 'pet')
+        && window.OfflineReplyGuard
+        ? window.OfflineReplyGuard.normalize(messagesArray, chat)
+        : messagesArray;
 
       const lastUserMessage = chat.history.filter(m => m.role === 'user' && !m.isHidden).pop();
       const firstTextResponse = messagesArray.find(msg => msg?.type === 'text' && !groupReply?.pending.has(msg));

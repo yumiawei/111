@@ -101,8 +101,8 @@ test('连发多段合并识别，线索在前面几段也不漏', async () => {
 test('线下回复所有文字段并成一条长条，不再分段发', () => {
   const frag = read('src/js-bundles/trigger-response/todo-diary-and-album-context.jsfrag');
   assert.match(frag, /线下回复不分段/);
-  assert.match(frag, /msgData\.type === 'offline_text' \|\| msgData\.type === 'text'/);
-  assert.match(frag, /content: offlineTextParts\.join\('\\n\\n'\)/);
+  assert.match(frag, /OfflineReplyGuard\.normalize\(messagesArray, chat\)/);
+  assert.match(read('modules/chat/interface-core.js'), /content: bodyParts\.join\('\\n\\n'\)/);
   const built = read('modules/ai/trigger-response.js');
   assert.match(built, /线下回复不分段/);
 });

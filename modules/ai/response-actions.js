@@ -310,15 +310,15 @@ ${linkedContents}
       }
       // 推进同样在末尾钉格式自检，不存历史：线上查 HTML/引用，
       // 线下查长文主体，免得只回图片没有正文。
-      if (!chat.settings.isOfflineMode && window.buildOnlineFormatReminder) {
-        messagesForApi.push({ role: 'user', content: window.buildOnlineFormatReminder(systemPrompt) });
-      } else if (chat.settings.isOfflineMode && window.buildOfflineFormatReminder) {
-        messagesForApi.push({ role: 'user', content: window.buildOfflineFormatReminder(chat) });
-      }
       // 状况栏预设：推进也带，这条线选了就每轮末尾钉一遍。
       const statusBarReminder = window.buildStatusBarReminder?.(chat);
       if (statusBarReminder) {
         messagesForApi.push({ role: 'user', content: statusBarReminder });
+      }
+      if (!chat.settings.isOfflineMode && window.buildOnlineFormatReminder) {
+        messagesForApi.push({ role: 'user', content: window.buildOnlineFormatReminder(systemPrompt) });
+      } else if (chat.settings.isOfflineMode && window.buildOfflineFormatReminder) {
+        messagesForApi.push({ role: 'user', content: window.buildOfflineFormatReminder(chat) });
       }
 
       let isGemini = isGeminiNativeUrl(proxyUrl);
@@ -332,50 +332,61 @@ ${linkedContents}
       }
       systemPrompt = window.PromptMacros?.autoGeminiHead?.(systemPrompt, model, isGemini) ?? systemPrompt;
       [systemPrompt, messagesForApi] = window.RemarkNames.expandPayload(chat, systemPrompt, messagesForApi);
-      let geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messagesForApi);
-
-      let reqBody = {
-            model: model,
-            messages: [{
-              role: 'system',
-              content: systemPrompt
-            }, ...messagesForApi],
-            temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
-            ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
-            ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
-            ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
-            ...(state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined ? { frequency_penalty: state.globalSettings.apiFrequencyPenalty } : {})
-      };
-      const prepared = !isGemini && window.ModelPromptCache?.request(proxyUrl, apiKey, reqBody);
-      const apiTrace = globalThis.ApiCallInspector?.step(null, "推进剧情", { chat, path: chat.isGroup ? '聊天 → 群聊' : '聊天 → 私聊', trigger: '点推进', message: chat.history?.findLast(message => !message.isHidden) });
-      const response = isGemini ?
-        await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) :
-        await fetch(prepared?.url || `${proxyUrl}/v1/chat/completions`, {
-          apiTrace,
-          method: 'POST',
-          headers: prepared?.headers || {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
-          },
-          body: JSON.stringify(prepared?.body || reqBody),
-          ...(prepared?.native ? { credentials: 'omit', redirect: 'error' } : {})
-        });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(`API 请求失败: ${errorData.error.message}`);
+      async function requestPropel(messages) {
+        const geminiConfig = toGeminiRequestData(model, apiKey, systemPrompt, messages);
+        const reqBody = {
+              model: model,
+              messages: [{ role: 'system', content: systemPrompt }, ...messages],
+              temperature: state.globalSettings?.apiTemperatureEnabled === false ? undefined : state.globalSettings?.apiTemperature ?? 0.8,
+              ...(state.globalSettings.apiTopPEnabled && state.globalSettings.apiTopP !== undefined ? { top_p: state.globalSettings.apiTopP } : {}),
+              ...(state.globalSettings.apiMaxTokensEnabled && state.globalSettings.apiMaxTokens !== undefined ? { max_tokens: state.globalSettings.apiMaxTokens } : {}),
+              ...(state.globalSettings.apiPresencePenaltyEnabled && state.globalSettings.apiPresencePenalty !== undefined ? { presence_penalty: state.globalSettings.apiPresencePenalty } : {}),
+              ...(state.globalSettings.apiFrequencyPenaltyEnabled && state.globalSettings.apiFrequencyPenalty !== undefined ? { frequency_penalty: state.globalSettings.apiFrequencyPenalty } : {})
+        };
+        const prepared = !isGemini && window.ModelPromptCache?.request(proxyUrl, apiKey, reqBody);
+        const apiTrace = globalThis.ApiCallInspector?.step(null, "推进剧情", { chat, path: chat.isGroup ? '聊天 → 群聊' : '聊天 → 私聊', trigger: '点推进', message: chat.history?.findLast(message => !message.isHidden) });
+        const response = isGemini ?
+          await fetch(geminiConfig.url, { ...geminiConfig.data, apiTrace }) :
+          await fetch(prepared?.url || `${proxyUrl}/v1/chat/completions`, {
+            apiTrace,
+            method: 'POST',
+            headers: prepared?.headers || {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${apiKey}`
+            },
+            body: JSON.stringify(prepared?.body || reqBody),
+            ...(prepared?.native ? { credentials: 'omit', redirect: 'error' } : {})
+          });
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(`API 请求失败: ${errorData.error.message}`);
+        }
+        const data = await response.json();
+        routeObservation?.observe(data);
+        window.ModelRouteObserver?.record(chat, routeObservation);
+        return getGeminiResponseText(data);
       }
 
-      const data = await response.json();
-      routeObservation?.observe(data);
-      window.ModelRouteObserver?.record(chat, routeObservation);
-
-      const aiResponseContent = getGeminiResponseText(data);
+      let aiResponseContent = await requestPropel(messagesForApi);
+      // 推进线下同样守正文：只有状态卡/图片就自动补写一次，仍缺则拦截。
+      if (chat.settings.isOfflineMode && window.OfflineReplyGuard) {
+        let guard = window.OfflineReplyGuard.analyze(parseAiResponse(aiResponseContent), chat);
+        if (!guard.ok) {
+          aiResponseContent = await requestPropel([...messagesForApi,
+            { role: 'assistant', content: aiResponseContent },
+            { role: 'user', content: window.OfflineReplyGuard.repairPrompt(chat, guard) }]);
+          guard = window.OfflineReplyGuard.analyze(parseAiResponse(aiResponseContent), chat);
+        }
+        if (!guard.ok) throw new Error('线下推进缺长文正文（只有状态卡/图片或正文太短），已拦截没有写入聊天，请再推进一次。');
+      }
 
       const messagesArray = parseAiResponse(aiResponseContent);
       const processedActions = [];
-      for (const action of messagesArray) {
-        if (action.type === 'text' && typeof action.content === 'string' && action.content.includes('\n')) {
+      const propelActions = chat.settings.isOfflineMode && !chat.isGroup && window.OfflineReplyGuard
+        ? window.OfflineReplyGuard.normalize(messagesArray, chat)
+        : messagesArray;
+      for (const action of propelActions) {
+        if (!chat.settings.isOfflineMode && action.type === 'text' && typeof action.content === 'string' && action.content.includes('\n')) {
           const lines = action.content.split(/\n+/).filter(line => line.trim());
           lines.forEach(line => {
             processedActions.push({

@@ -379,9 +379,127 @@
     const subject = chat?.isGroup
       ? '每个发言角色都必须先给出自己的 offline_text 长篇叙事（带 name）'
       : '第一个元素必须是 offline_text 长篇叙事正文';
-    return `[系统指令·本轮线下格式自检（最高优先级，输出前逐项核对）：当前是线下模式，${subject}，正文 ${minLength}–${maxLength} 字，包含场景、动作、神态、心理与对白。图片（naiimag/googleimag/openaiimag/modelscopeimag/ai_image 等）只能作为长文之后的附加元素，【绝对禁止】只返回图片、【绝对禁止】用图片 prompt/图片说明代替正文；就算要生图，也必须先把完整长文写完再附图。输出前检查：没有 offline_text 长文就不合格，先补齐长文再输出。不要在回复里提及这条自检。]`;
+    return `[系统指令·本轮线下格式自检（最高优先级，输出前逐项核对）：当前是线下模式，${subject}，正文 ${minLength}–${maxLength} 字，包含场景、动作、神态、心理与对白。状态卡/状况栏/HTML 和图片（naiimag/googleimag/openaiimag/modelscopeimag/ai_image 等）都只能作为长文之后的附加元素，顺序必须是长文正文在前、状态卡其次、图片最后；若同时有状态卡和图片，允许三个元素，先前“只能两个元素”的说法不适用于这种组合。【绝对禁止】把状态卡塞进第一个 offline_text 冒充正文，【绝对禁止】只返回图片或状态卡+图片，【绝对禁止】用图片 prompt/图片说明代替正文；就算要生图，也必须先把完整长文写完再附状态和图。输出前检查：没有 offline_text 长文就不合格，第一个元素若不是含场景动作对白的长文也不合格，先补齐长文再输出。不要在回复里提及这条自检。]`;
   }
   window.buildOfflineFormatReminder = buildOfflineFormatReminder;
+
+  // 线下正文守卫：提示词提醒挡不住模型把状态卡当第一条、再附一张图
+  // 就收工。解析后在这里验真：剥掉状态卡/HTML/标签行后剩下的叙事
+  // 不够长，就判定缺正文，由调用方自动补写重试，仍不合格则拦截不落库。
+  const offlineStatusLabels = '日期|时刻|时间|地点|天候|天气|场景|状态|状况|好感度|克制|亲密度|心情|服装|衣着|位置|阶段|回合|开局|返回主页';
+  function offlineNarrativeText(text) {
+    return String(text || '')
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '\n')
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '\n')
+      .replace(/<[^>]+>/g, '\n')
+      .replace(/&nbsp;|&#160;/gi, ' ')
+      .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(line => line
+        && !new RegExp(`^(?:【|\\[|<)?\\s*(?:${offlineStatusLabels})\\s*(?:】|\\]|>)?\\s*[:：]`, 'i').test(line)
+        && !new RegExp(`^(?:【|\\[|<)\\s*(?:${offlineStatusLabels})`, 'i').test(line)
+        && !/^(?:【返回主页】|\[返回主页\]|返回主页)$/.test(line)
+        && !/^[\d\s:：.\-/年月日时分秒]+$/.test(line))
+      .join('\n')
+      .trim();
+  }
+  function offlineBodyThreshold(chat) {
+    const minLength = Number(chat?.settings?.offlineMinLength) > 0 ? Number(chat.settings.offlineMinLength) : 1500;
+    return Math.min(600, Math.max(240, Math.round(minLength * 0.35)));
+  }
+  function offlineActionText(action) {
+    if (!action || typeof action !== 'object') return '';
+    return [action.content, action.message, action.dialogue, action.description]
+      .filter(value => typeof value === 'string' && value.trim())
+      .map(value => value.trim()).join('\n');
+  }
+  function isOfflineTextAction(action) {
+    if (!action || typeof action !== 'object') return false;
+    if (['offline_text', 'text', 'narration', 'quote_reply'].includes(action.type)) return true;
+    return !action.type && !!offlineActionText(action);
+  }
+  function splitLeadingOfflineStatus(text) {
+    let rest = String(text || '').trim();
+    const status = [];
+    for (let guard = 0; guard < 8 && rest; guard++) {
+      const html = rest.match(/^<(div|section|article|table|aside)\b[^>]*>[\s\S]*?<\/\1>\s*/i);
+      if (html && offlineNarrativeText(html[0]).length < 120) {
+        status.push(html[0].trim());
+        rest = rest.slice(html[0].length).trim();
+        continue;
+      }
+      const lines = rest.split(/\r?\n/);
+      const first = (lines[0] || '').trim();
+      if (first && !offlineNarrativeText(first)) {
+        status.push(first);
+        rest = lines.slice(1).join('\n').trim();
+        continue;
+      }
+      break;
+    }
+    return { status, body: rest };
+  }
+  function analyzeOfflineReply(messages, chat) {
+    const rows = Array.isArray(messages) ? messages : [];
+    const narrative = rows.filter(isOfflineTextAction)
+      .map(action => offlineNarrativeText(offlineActionText(action))).filter(Boolean).join('\n');
+    const bodyLength = narrative.replace(/\s/g, '').length;
+    const threshold = offlineBodyThreshold(chat);
+    return {
+      ok: bodyLength >= threshold,
+      bodyLength,
+      threshold,
+      hasImage: rows.some(action => /imag|image|photo/i.test(String(action?.type || ''))),
+      hasStatus: rows.some(action => isOfflineTextAction(action)
+        && offlineActionText(action) && offlineNarrativeText(offlineActionText(action)).length < offlineActionText(action).length * 0.6)
+    };
+  }
+  // 单聊线下归一：长文永远第一，状态卡和图片等附加元素排在正文之后，
+  // 不再让状态卡占着第一条把正文挤没。群聊保持原顺序只做校验。
+  function normalizeOfflineReply(messages, chat) {
+    const rows = Array.isArray(messages) ? messages : [];
+    if (chat?.isGroup) return rows;
+    const bodyParts = [];
+    const statusParts = [];
+    const extras = [];
+    const extraFields = {};
+    for (const action of rows) {
+      if (!isOfflineTextAction(action)) { extras.push(action); continue; }
+      const text = offlineActionText(action);
+      if (text) {
+        const split = splitLeadingOfflineStatus(text);
+        if (split.body && offlineNarrativeText(split.body).replace(/\s/g, '').length >= 80) {
+          statusParts.push(...split.status);
+          bodyParts.push(split.body);
+        } else if (offlineNarrativeText(text).replace(/\s/g, '').length >= 80) {
+          bodyParts.push(text);
+        } else {
+          statusParts.push(text);
+        }
+      }
+      for (const field of ['heartfeltVoice', 'randomJottings', 'customThoughts', 'thoughts']) {
+        if (action[field] != null && action[field] !== '') extraFields[field] = action[field];
+      }
+    }
+    if (!bodyParts.length) return rows;
+    const normalized = [{ type: 'offline_text', content: bodyParts.join('\n\n'), ...extraFields }];
+    if (statusParts.length) normalized.push({ type: 'text', content: statusParts.join('\n') });
+    return normalized.concat(extras);
+  }
+  function buildOfflineRepairPrompt(chat, analysis) {
+    const settings = chat?.settings || {};
+    const minLength = Number(settings.offlineMinLength) > 0 ? Number(settings.offlineMinLength) : 1500;
+    const maxLength = Number(settings.offlineMaxLength) > 0 ? Number(settings.offlineMaxLength) : 2000;
+    return `[系统指令·线下补写：你上一条回复不合格——只有状态卡/图片或正文太短（有效叙事约 ${analysis?.bodyLength || 0} 字），缺线下长文主体。现在重新输出完整 JSON 数组：第一个元素必须是 type 为 "offline_text" 的长篇叙事正文，${minLength}–${maxLength} 字，紧接上一轮剧情，包含场景、动作、神态、心理与对白，并回应对方刚才的话。状态卡/状况栏只能作为正文之后的附加元素，图片只能排在最后；保留上一条状态卡的时间地点与图片 prompt 意图即可，不要让它们代替或挤掉正文。不要解释、不要道歉、不要提及补写。]`;
+  }
+  window.OfflineReplyGuard = {
+    analyze: analyzeOfflineReply,
+    normalize: normalizeOfflineReply,
+    narrativeText: offlineNarrativeText,
+    threshold: offlineBodyThreshold,
+    repairPrompt: buildOfflineRepairPrompt
+  };
 
   function autoOfflineMessageText(message) {
     if (!message) return '';

@@ -400,6 +400,10 @@
         throw new Error('候选没有有效的线下正文。');
       }
     }
+    if (chat.settings?.isOfflineMode && window.OfflineReplyGuard
+      && !window.OfflineReplyGuard.analyze(actions, chat).ok) {
+      throw new Error('候选线下回复缺长文正文（只有状态卡/图片或正文太短），未采用。请要求模型先写完整长文，状态和图片只能附加在后面。');
+    }
     if (actions.some(action => action.type === 'narration' && !window.RemarkNames.generatedNarration(chat, action.content))) {
       throw new Error('候选没有有效的旁白内容。');
     }
