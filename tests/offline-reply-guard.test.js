@@ -181,7 +181,7 @@ test('生图开启时缺图片判不齐全，关掉状况栏时不验 status', (
 test('崔谨卡式 top_status/bottom_status 英文字段通用识别，首尾各回原位', () => {
   const { OfflineReplyGuard, buildOfflineFormatReminder } = loadGuard();
   const top = '<top_status>\n[Time|建武二十一年三月八日|酉时初(17:05)]\n[Location|洛京城-崇仁坊崔宅 岁寒斋]\n[Weather|暮云收尽·暗香浮窗]\n</top_status>';
-  const bottom = '<bottom_status>\n[Stage|阶段二|暗潮涌动]\n[Status|62|80|35]\n[Mind|这丫头一撒娇便心软]\n</bottom_status>';
+  const bottom = '<bottom_status>\n[Stage|阶段二|暗潮涌动]\n[Sentence|手植海棠初着蕊，春风莫教外人攀。]\n[Status|62|80|35]\n[Mind|这丫头一撒娇便心软]\n[DesireMind|想把她扣在怀里不放]\n[Journal|旧年游历趣事一段。|友人评一句。]\n[Storytelling|市井奇谈|茶肆里说书一段。]\n[Audience|茶博士|这相爷今日好兴致。]\n[Audience|落第举子|诗笺怕是藏不住了。]\n[Audience|老掌柜|晚膳怕要添菜喽。]\n</bottom_status>';
   const messages = [
     { type: 'offline_text', content: top + '\n' + longBody + '\n' + bottom },
     { type: 'modelscopeimag', prompt: 'scene' }
@@ -228,4 +228,27 @@ test('照LEPhone卡正则识别：未知自定义标签靠局部正则命中原�
   assert.match(normalized[1].content, /^崔谨抬眼/);
   assert.equal(normalized[2].content, bottom);
   assert.equal(normalized[3].type, 'modelscopeimag');
+});
+
+
+test('bottom_status 缺 DesireMind/Journal/Storytelling/Audience 判不齐全并点名补写', () => {
+  const { OfflineReplyGuard } = loadGuard();
+  const top = '<top_status>\n[Time|建武二十一年三月八日|酉时初]\n[Location|洛京城-岁寒斋]\n[Weather|暮云收尽]\n</top_status>';
+  const bottom = '<bottom_status>\n[Stage|阶段二|暗潮涌动]\n[Sentence|手植海棠初着蕊。]\n[Status|62|80|35]\n[Mind|这丫头一撒娇便心软]\n</bottom_status>';
+  const result = OfflineReplyGuard.analyze([
+    { type: 'offline_text', content: top + '\n' + longBody + '\n' + bottom },
+    { type: 'modelscopeimag', prompt: 'scene' }
+  ], chat);
+  assert.equal(result.ok, false);
+  assert.ok(result.missing.includes('bottomStatus'));
+  assert.equal(result.missingBottomFields.join(','), 'DesireMind,Journal,Storytelling,Audience×3');
+  assert.match(OfflineReplyGuard.repairPrompt(chat, result), /DesireMind\/Journal\/Storytelling\/Audience/);
+});
+
+test('整页 HTML 私家册模板走隔离 iframe 原样渲染，不剥 script 落粉卡', () => {
+  const runtime = fs.readFileSync(path.join(__dirname, '..', 'modules/rendering-rule-runtime.js'), 'utf8');
+  assert.match(runtime, /fullHtmlDocumentsToFrames/);
+  assert.match(runtime, /sandbox="allow-scripts"/);
+  assert.doesNotMatch(runtime, /sandbox="allow-scripts allow-same-origin"/);
+  assert.match(runtime, /rr-card-height/);
 });

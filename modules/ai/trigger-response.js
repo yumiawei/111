@@ -1197,7 +1197,7 @@ ${rules}
           const formatRules = `
 # 【线下格式（最高优先级，覆盖前面一切 JSON 数组格式要求）】
 1. 直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 等字段名，不要用代码围栏包裹。
-2. 最前面先输出 status 状态卡：优先照这张卡/世界书/卡内正则/上一轮已有的 status 格式原样输出（如 <top_status>…</top_status>、<bottom_status>…</bottom_status> 标签字段别改名别合并，首尾两个都给、各自放回原位置），其次按状况栏预设/世界书注入格式，完全没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]；status 不可省略。
+2. 最前面先输出 status 状态卡：优先照这张卡/世界书/卡内正则/上一轮已有的 status 格式原样输出（如 <top_status>…</top_status>、<bottom_status>…</bottom_status> 标签字段别改名别合并，首尾两个都给、各自放回原位置），其次按状况栏预设/世界书注入格式，完全没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]；status 不可省略。若卡要求 <bottom_status> 尾部状态栏，必须在正文结束后完整输出且字段齐全、顺序固定：[Stage|阶段X|四字关系词]、[Sentence|诗句]、[Status|好感度|克制度|欲望值]、[Mind|心理活动]、[DesireMind|欲望想法]、[Journal|随笔|他人评语]、[Storytelling|传闻类型|话本正文]、[Audience|看客|发言] 三组，严禁省略任一字段、严禁改名合并，Journal/Storytelling 多段用真实换行不要写 \\n；
 3. 紧接着写 ${minLength}–${maxLength} 字完整长文正文：第三人称，场景、动作、神态、心理与对白齐全，段落之间空一行；对话用中文引号「」或“ ”包裹，内心原话用星号包裹，如 *这到底是怎么回事？*。status/HTML 卡内文字不算正文，HTML 附加卡只能排在正文之后。
 ${imageGenEnabled ? `4. 本轮需要配图（${imageTypeName} 已开启）：正文与状态都写完后，在全文最后一行单独写一行 [生图: 画面描述]，详细描述主体、环境、构图、光线、风格与氛围。绝不能只给图片或用图片代替正文。` : '4. 不要输出图片对象或生图标记。'}
 5. 【绝对禁止】只有 status/HTML卡/图片没有正文，【绝对禁止】只有正文没有前面的 status。

@@ -383,7 +383,7 @@
     // 以前 status 写成“如需”又排正文之后，长文写完模型就漏掉它；
     // 现在 status 是必填项，守卫也会验，缺了自动补写。
     const imageEnabled = offlineImageGenerationEnabled();
-    return `[系统指令·本轮线下格式自检（最高优先级，覆盖前面一切 JSON 数组格式要求）：当前是线下模式，直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 之类的字段名。本轮必须三段齐全、顺序固定：①最前面先输出 status 状态卡：优先照这张卡/世界书/卡内正则/上一轮已有的 status 格式原样输出（例如 <top_status>…</top_status>、<bottom_status>…</bottom_status> 这类标签名和字段名别改名、别合并，卡里有首尾两个 status 就两个都给、各自放回原位置），其次按状况栏预设/世界书注入格式，完全没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]；status 不可省略；②紧接着写 ${minLength}–${maxLength} 字完整长文正文（场景、动作、神态、心理与对白，第三人称，段落之间空一行），紧接上一轮剧情并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写一行 [生图: 画面描述]，图片不可省略、不可代替正文' : '本轮不要输出生图标记'}。HTML 附加卡只能排在正文之后、生图之前。【绝对禁止】只有 status+图片没有正文，【绝对禁止】只有正文没有前面的 status。不要在回复里提及这条自检。]`;
+    return `[系统指令·本轮线下格式自检（最高优先级，覆盖前面一切 JSON 数组格式要求）：当前是线下模式，直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 之类的字段名。本轮必须三段齐全、顺序固定：①最前面先输出 status 状态卡：优先照这张卡/世界书/卡内正则/上一轮已有的 status 格式原样输出（例如 <top_status>…</top_status>、<bottom_status>…</bottom_status> 这类标签名和字段名别改名、别合并，卡里有首尾两个 status 就两个都给、各自放回原位置），其次按状况栏预设/世界书注入格式，完全没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]；status 不可省略；若卡要求 <bottom_status> 尾部状态栏，必须在正文结束后完整输出且字段齐全、顺序固定：[Stage|阶段X|四字关系词]、[Sentence|诗句]、[Status|好感度|克制度|欲望值]、[Mind|心理活动]、[DesireMind|欲望想法]、[Journal|随笔|他人评语]、[Storytelling|传闻类型|话本正文]、[Audience|看客|发言] 三组，严禁省略任一字段、严禁改名合并，Journal/Storytelling 多段用真实换行不要写 \\n；②紧接着写 ${minLength}–${maxLength} 字完整长文正文（场景、动作、神态、心理与对白，第三人称，段落之间空一行），紧接上一轮剧情并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写一行 [生图: 画面描述]，图片不可省略、不可代替正文' : '本轮不要输出生图标记'}。HTML 附加卡只能排在正文之后、生图之前。【绝对禁止】只有 status+图片没有正文，【绝对禁止】只有正文没有前面的 status。不要在回复里提及这条自检。]`;
   }
   window.buildOfflineFormatReminder = buildOfflineFormatReminder;
 
@@ -649,6 +649,27 @@
     const required = offlineRequirements(chat);
     const missing = [];
     if (required.status && !hasStatus) missing.push('status');
+    // bottom_status 完整性：卡正则模板/已输出字段表明这张卡用尾部状态栏规范时，
+    // Stage/Sentence/Status/Mind/DesireMind/Journal/Storytelling/Audience×3 缺一即补写，
+    // 不让只剩 Stage/Status/Mind 的半截尾栏落库渲染成残册。
+    const allText = textRows.map(action => offlineActionText(action)).join('\n');
+    const bottomMatch = /<bottom_status>([\s\S]*?)<\/bottom_status>/i.exec(allText);
+    const ruleText = [...(offlineRegexRulesByChat.get(chat) || []),
+      ...(Array.isArray(chat?.regex_scripts) ? chat.regex_scripts : []),
+      ...(Array.isArray(chat?.settings?.regexScripts) ? chat.settings.regexScripts : [])]
+      .map(rule => `${rule?.findRegex || rule?.regex || ''} ${rule?.replaceString || rule?.template || ''}`).join('\n');
+    const bottomExpected = /bottom_status/i.test(ruleText)
+      && /(?:DesireMind|Journal|Storytelling|Audience)/.test(ruleText);
+    const bottomFields = ['Stage', 'Sentence', 'Status', 'Mind', 'DesireMind', 'Journal', 'Storytelling'];
+    const bottomInner = bottomMatch ? bottomMatch[1] : '';
+    const bottomLooksSpec = bottomFields.some(field => new RegExp(`\\[${field}\\|`).test(bottomInner));
+    let missingBottomFields = [];
+    if (required.status && (bottomExpected || bottomLooksSpec)) {
+      missingBottomFields = bottomFields.filter(field => !new RegExp(`\\[${field}\\|[^\\]]+\\]`).test(bottomInner));
+      const audienceCount = (bottomInner.match(/\[Audience\|[^\]]+\]/g) || []).length;
+      if (audienceCount < 3) missingBottomFields.push(`Audience×${3 - audienceCount}`);
+      if (missingBottomFields.length) missing.push('bottomStatus');
+    }
     if (bodyLength < threshold) missing.push('body');
     if (required.image && !hasImage) missing.push('image');
     return {
@@ -658,7 +679,8 @@
       bodyLength,
       threshold,
       hasImage,
-      hasStatus
+      hasStatus,
+      missingBottomFields
     };
   }
   // 单聊线下归一，固定顺序：首部 status → 长文正文 → HTML 附加卡
@@ -707,11 +729,11 @@
     const settings = chat?.settings || {};
     const minLength = Number(settings.offlineMinLength) > 0 ? Number(settings.offlineMinLength) : 1500;
     const maxLength = Number(settings.offlineMaxLength) > 0 ? Number(settings.offlineMaxLength) : 2000;
-    const missingNames = { status: '前面的 status 状态卡', body: `长文正文（有效叙事约 ${analysis?.bodyLength || 0} 字）`, image: '最后的生图标记' };
+    const missingNames = { status: '前面的 status 状态卡', bottomStatus: `尾部 <bottom_status> 完整字段（缺 ${(analysis?.missingBottomFields || []).join('、') || '字段'}，须 Stage/Sentence/Status/Mind/DesireMind/Journal/Storytelling/Audience 三组齐全）`, body: `长文正文（有效叙事约 ${analysis?.bodyLength || 0} 字）`, image: '最后的生图标记' };
     const missing = (analysis?.missing?.length ? analysis.missing : ['body'])
       .map(key => missingNames[key] || key).join('、');
     const imageEnabled = offlineRequirements(chat).image;
-    return `[系统指令·线下补写：你上一条回复不合格，缺：${missing}。现在直接重新输出完整一轮，纯文字小说体、不要 JSON，顺序固定三段齐全：①最前面先输出 status 状态卡（优先照卡/世界书/卡内正则/上一轮已有的 status 格式原样，如 <top_status>/<bottom_status> 标签字段别改名别合并、首尾两个都给；没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]），不可省略；②紧接着写 ${minLength}–${maxLength} 字完整长文正文，紧接上一轮剧情，包含场景、动作、神态、心理与对白，并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写 [生图: 画面描述]，不可省略' : '不要输出生图标记'}。上一条已有的 status 时间地点、正文剧情和图片意图保留并补齐缺项，不要只补缺的那一段就交差。不要解释、不要道歉、不要提及补写。]`;
+    return `[系统指令·线下补写：你上一条回复不合格，缺：${missing}。现在直接重新输出完整一轮，纯文字小说体、不要 JSON，顺序固定三段齐全：①最前面先输出 status 状态卡（优先照卡/世界书/卡内正则/上一轮已有的 status 格式原样，如 <top_status>/<bottom_status> 标签字段别改名别合并、首尾两个都给；没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]），不可省略；若卡要求 <bottom_status> 尾部状态栏，必须在正文结束后完整输出且字段齐全、顺序固定：[Stage|阶段X|四字关系词]、[Sentence|诗句]、[Status|好感度|克制度|欲望值]、[Mind|心理活动]、[DesireMind|欲望想法]、[Journal|随笔|他人评语]、[Storytelling|传闻类型|话本正文]、[Audience|看客|发言] 三组，严禁省略任一字段、严禁改名合并，Journal/Storytelling 多段用真实换行不要写 \\n；②紧接着写 ${minLength}–${maxLength} 字完整长文正文，紧接上一轮剧情，包含场景、动作、神态、心理与对白，并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写 [生图: 画面描述]，不可省略' : '不要输出生图标记'}。上一条已有的 status 时间地点、正文剧情和图片意图保留并补齐缺项，不要只补缺的那一段就交差。不要解释、不要道歉、不要提及补写。]`;
   }
   // LEPhone 式纯文本线下回复解析：整段就是长文，末尾 [生图: …] 拆成
   // 图片行动；模型若仍回 JSON 数组则返回 null 交回原解析器兼容。

@@ -520,6 +520,39 @@
       + template.innerHTML + '</div>';
   }
 
+
+  // 整页 HTML 卡（如崔谨私家册：```html <!DOCTYPE html>…<script>解析 $1 原始字段建册）：
+  // 靠卡内 JS 才能渲染，剥 script 就只剩隐藏原始数据、只能落粉卡。照 LEPhone 放进
+  // 隔离 iframe 原样跑：sandbox 只给 allow-scripts（不给 allow-same-origin），
+  // 卡脚本够不到 EPhone 的 DOM/localStorage/钥匙；高度靠 postMessage 回报自适应。
+  let cardFrameSeq = 0;
+  if (typeof window !== 'undefined' && !window.__rrCardFrameListener) {
+    window.__rrCardFrameListener = true;
+    window.addEventListener('message', event => {
+      const data = event.data;
+      if (!data || data.type !== 'rr-card-height' || !data.id) return;
+      const frame = document.querySelector(`iframe[data-rr-card-frame="${data.id}"]`);
+      if (frame && event.source === frame.contentWindow) {
+        const height = Math.max(120, Math.min(4000, Number(data.height) || 0));
+        if (height) frame.style.height = height + 'px';
+      }
+    });
+  }
+  function fullHtmlDocumentsToFrames(content) {
+    const text = String(content || '');
+    const pattern = /```html\s*(<!DOCTYPE html>[\s\S]*?<\/html>)\s*```|(<!DOCTYPE html>[\s\S]*?<\/html>)/gi;
+    if (!pattern.test(text)) return null;
+    pattern.lastIndex = 0;
+    return text.replace(pattern, (whole, fenced, bare) => {
+      let doc = fenced || bare;
+      const id = 'rrcf' + (++cardFrameSeq) + Math.random().toString(36).slice(2, 8);
+      const resize = `<script>(function(){var send=function(){try{parent.postMessage({type:'rr-card-height',id:'${id}',height:Math.ceil(Math.max(document.body?document.body.scrollHeight:0,document.documentElement.scrollHeight))},'*')}catch(e){}};window.addEventListener('load',send);setTimeout(send,300);setTimeout(send,1200);if(window.ResizeObserver&&document.body)new ResizeObserver(send).observe(document.body);document.addEventListener('click',function(){setTimeout(send,60);setTimeout(send,350)});})();<\/script>`;
+      doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, resize + '</body>') : doc + resize;
+      const srcdoc = doc.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      return `<iframe data-rr-card-frame="${id}" sandbox="allow-scripts" loading="lazy" title="角色卡状态册" style="display:block;width:100%;max-width:100%;height:520px;border:0;background:transparent" srcdoc="${srcdoc}"></iframe>`;
+    });
+  }
+
   async function run(input, rules, chatId, meta = {}, stage = 'display', preview = false) {
     // 参考 lingsha：显示阶段直接对整条原文跑脚本。编辑器测试走 preview 会绕过
     // 「暂时停用」，正式聊天却被它挡住只剩粉卡、测试却能匹配——状态栏兜底
@@ -595,7 +628,7 @@
         // 走卡片净化保留样式/展开结构；其余仍走严格净化。
         const cardHtml = meta.rrStatusFallback
           || rules.some(rule => rule.options?.allowStyleHtml || /<style[\s>]|<html[\s>]/i.test(String(rule.template ?? rule.replaceString ?? '')));
-        result.content = cardHtml ? sanitizeCardHtml(result.content) : sanitizeNewHtml(result.content);
+        result.content = cardHtml ? (fullHtmlDocumentsToFrames(result.content) ?? sanitizeCardHtml(result.content)) : sanitizeNewHtml(result.content);
       }
       if (stage === 'copy' || stage === 'export') {
         const template = document.createElement('template');
@@ -1052,7 +1085,7 @@
     });
   }
 
-  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fitCardScope, scheduleFitCardScopes, clear() { results.clear(); inflight.clear(); templateHashCache.clear(); resultBytes = 0; reported.clear(); } };
+  window.RenderingRuleRuntime = { run, sanitizeNewHtml, sanitizeCardHtml, fullHtmlDocumentsToFrames, fitCardScope, scheduleFitCardScopes, clear() { results.clear(); inflight.clear(); templateHashCache.clear(); resultBytes = 0; reported.clear(); } };
   window.applyRenderingRulesForStage = async (content, chatId, meta = {}, stage = 'copy') => {
     const rules = await db.renderingRules.toArray();
     return run(content, rules, chatId, meta, stage);
