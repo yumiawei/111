@@ -145,7 +145,130 @@
     return (parsed.prefix && rich ? rich(parsed.prefix) : '') + card
       + (parsed.suffix && rich ? rich(parsed.suffix) : '');
   }
+  // 私人手记类状态块（谈天序 <tan_status> 这类）：纯文本逐行「字段：值」、
+  // 列表字段重复出现、日记带【划掉|心声】、风声/X/淘宝竖线分栏。旧解析
+  // 只认 STATUS_KEYS 里的短键且限值长，长字段整块解析不到落原始文字粉卡；
+  // 卡正则又常只把整块替换成一个标题占位（如 swan-notebook-slot），数据
+  // 被吃掉、占位没人填。通用解析 *_status 字段块渲染成手记卡，占位则
+  // 用原文解析结果回填，不逐卡打补丁。
+  const NOTEBOOK_KEYS = ['日期', '时间', '表面', '内心', '日记', '锐评', '建议', '好感', '好感度', '好感阶段', '缘由', '阳具状态', '身体状态', '吐槽', '幻想', '风声', '歌曲', '歌手', '推荐理由', '乐评', 'X', '淘宝', '心声', '想法', '地点', '天气', '状态', '备注'];
+  function parseNotebookFields(inner, complete) {
+    let lines = String(inner || '').replace(/\r\n?/g, '\n').split('\n');
+    // 流式未闭合：最后一行可能是半截字段名/半截值/半截闭标签，整行不显示，
+    // 免得露出「阳具状」这类残字；完整后自然成卡。
+    if (!complete && lines.length) lines = lines.slice(0, -1);
+    const fields = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || /^<\/?[a-z_][\w-]*>?$/i.test(line)) continue;
+      const match = /^([一-鿿A-Za-z]{1,10})\s*[:：]\s*(.*)$/.exec(line);
+      const known = match && NOTEBOOK_KEYS.includes(match[1]);
+      if (match && (known || (fields.length >= 3 && match[1].length <= 8))) {
+        fields.push({ key: match[1], value: match[2].trim() });
+      } else if (fields.length) {
+        // 无字段名的续行并回上一字段（日记/内心常被模型折行）。
+        fields[fields.length - 1].value += (fields[fields.length - 1].value ? '\n' : '') + line;
+      }
+    }
+    const knownCount = fields.filter(field => NOTEBOOK_KEYS.includes(field.key)).length;
+    if (fields.length < (complete ? 4 : 2) || knownCount < 3) return null;
+    return fields.filter(field => field.value);
+  }
+  function parseNotebookStatus(text) {
+    const raw = String(text || '');
+    const open = /<([a-zA-Z_][\w-]*_status|tan_status|notebook|diary)>/i.exec(raw);
+    if (!open) return null;
+    const tag = open[1];
+    const rest = raw.slice(open.index + open[0].length);
+    const close = new RegExp('</' + tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '>', 'i').exec(rest);
+    const inner = close ? rest.slice(0, close.index) : rest;
+    const fields = parseNotebookFields(inner, !!close);
+    if (!fields) return null;
+    return {
+      tag, fields, complete: !!close,
+      prefix: raw.slice(0, open.index).trim(),
+      suffix: close ? rest.slice(close.index + close[0].length).trim() : ''
+    };
+  }
+  window.__parseNotebookStatus = parseNotebookStatus;
+  function notebookDiaryHtml(value) {
+    // 【划掉的话|真实心声】：划掉部分删除线、心声粉字，两边都读得通。
+    return escapeHTML(value).replace(/【([^【】|]+)\|([^【】]+)】/g,
+      '<s style="opacity:.55">$1</s><span style="color:#d14d7e;font-weight:700">$2</span>')
+      .replace(/\n/g, '<br>');
+  }
+  function renderNotebookCard(parsed, title) {
+    const byKey = key => parsed.fields.filter(field => field.key === key).map(field => field.value);
+    const used = new Set();
+    const take = (...keys) => keys.flatMap(key => { used.add(key); return byKey(key).map(value => ({ key, value })); });
+    const esc = value => escapeHTML(value).replace(/\n/g, '<br>');
+    const row = (label, value, extra = '') => `<div style="display:flex;gap:8px;padding:5px 0;border-bottom:1px dashed #ffd0e0;min-width:0"><span style="flex:none;color:#d14d7e;font-weight:700;font-size:13px">${escapeHTML(label)}</span><span style="flex:1;min-width:0;overflow-wrap:anywhere;${extra}">${esc(value)}</span></div>`;
+    const section = (label, body) => body
+      ? `<div style="margin-top:9px"><div style="color:#d14d7e;font-weight:800;font-size:13px;margin-bottom:3px">${escapeHTML(label)}</div>${body}</div>` : '';
+    const list = items => items.map(item => `<div style="padding:4px 0 4px 14px;position:relative;overflow-wrap:anywhere"><span style="position:absolute;left:0;color:#f28bb4">•</span>${esc(item.value)}</div>`).join('');
+    const pipeRows = (items, render) => items.map(item => render(item.value.split(/[|｜]/).map(part => part.trim()))).join('');
+    const meta = take('日期', '时间');
+    const surface = take('表面', '内心');
+    const diary = take('日记');
+    const review = take('锐评');
+    const advice = take('建议');
+    const favor = take('好感', '好感度', '好感阶段', '缘由');
+    const body = take('阳具状态', '身体状态', '吐槽');
+    const fantasy = take('幻想');
+    const gossip = take('风声');
+    const song = take('歌曲', '歌手', '推荐理由', '乐评');
+    const social = take('X');
+    const cart = take('淘宝');
+    const rest = parsed.fields.filter(field => !used.has(field.key));
+    const favorLabel = { '-1': '反感', '0': '无兴趣', '+1': '私人兴趣', '+2': '认真喜欢', '+3': '深爱归属' };
+    const bodyHtml = [
+      meta.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px">${meta.map(item => `<span style="background:rgba(255,255,255,.75);border:1px solid #ffd0e0;border-radius:999px;padding:2px 10px;font-size:13px">${escapeHTML(item.key)}：${esc(item.value)}</span>`).join('')}</div>` : '',
+      surface.map(item => row(item.key, item.value)).join(''),
+      section('🐶 傅贵日记', diary.map(item => `<div style="background:rgba(255,255,255,.65);border:1px solid #ffd0e0;border-radius:10px;padding:8px 10px;line-height:1.75;overflow-wrap:anywhere">${notebookDiaryHtml(item.value)}</div>`).join('')),
+      review.map(item => row('锐评', item.value)).join(''),
+      section('💡 建议', list(advice)),
+      favor.map(item => row(item.key, favorLabel[item.value] ? `${item.value} · ${favorLabel[item.value]}` : item.value)).join(''),
+      body.map(item => row(item.key, item.value)).join(''),
+      section('💭 幻想', list(fantasy)),
+      section('🍃 律所风声', pipeRows(gossip, parts => `<div style="background:rgba(255,255,255,.65);border:1px solid #ffd0e0;border-radius:10px;padding:7px 10px;margin:5px 0;overflow-wrap:anywhere"><b>${esc(parts[0] || '')}</b>${parts.slice(1).map(part => `<div style="margin-top:2px">${esc(part)}</div>`).join('')}</div>`)),
+      section('🎵 今日歌曲', song.map(item => row(item.key, item.value)).join('')),
+      section('𝕏 动态', pipeRows(social, parts => `<div style="padding:4px 0;border-bottom:1px dashed #ffd0e0;overflow-wrap:anywhere"><b style="color:#d14d7e">${esc(parts[0] || '')}</b><span style="margin-left:6px">${esc(parts.slice(1).join(' | '))}</span></div>`)),
+      section('🛒 模拟购物车（未下单）', pipeRows(cart, parts => `<div style="display:flex;flex-wrap:wrap;gap:4px 8px;padding:5px 0;border-bottom:1px dashed #ffd0e0;min-width:0"><span style="flex:none;background:#ffe3ef;border-radius:6px;padding:0 6px;font-size:12px">${esc(parts[0] || '')}</span><b style="overflow-wrap:anywhere">${esc(parts[1] || '')}</b>${parts[2] ? `<span style="color:#d14d7e;font-weight:700">¥${esc(parts[2])}</span>` : ''}${parts[3] ? `<span style="flex-basis:100%;opacity:.85;overflow-wrap:anywhere">${esc(parts.slice(3).join(' | '))}</span>` : ''}</div>`)),
+      rest.map(item => row(item.key, item.value)).join(''),
+      parsed.complete ? '' : '<div style="margin-top:8px;opacity:.7;font-size:13px">✍️ 手记记录中…</div>'
+    ].join('');
+    const heading = title || '🦢 小天鹅日记';
+    return `<details class="rr-notebook-card" open style="background:linear-gradient(135deg,#fff0f6,#fffafc);border:1.5px solid #ffb3cd;border-radius:14px;padding:10px 12px;margin:6px 0;color:#7a2b4d;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere"><summary style="cursor:pointer;font-weight:800;color:#c73a74;list-style:none">${escapeHTML(heading)}<span style="float:right;font-size:12px;opacity:.65">点我收起/展开</span></summary><div style="margin-top:7px;line-height:1.65">${bodyHtml}</div></details>`;
+  }
+  function renderNotebookStatus(text, rich) {
+    const parsed = parseNotebookStatus(text);
+    if (!parsed) return null;
+    return (parsed.prefix && rich ? rich(parsed.prefix) : '')
+      + renderNotebookCard(parsed)
+      + (parsed.suffix && rich ? rich(parsed.suffix) : '');
+  }
+  window.__renderNotebookStatus = renderNotebookStatus;
+  // 卡正则把整块手记替换成标题占位（*-slot）时，用原文解析结果回填占位；
+  // 原文还没写完就先给「记录中」卡，不露原始标签和半截字段。
+  function fillNotebookSlot(html, rawText) {
+    const source = String(html || '');
+    if (!/class="[^"]*-slot[\s"]/.test(source)) return source;
+    const parsed = parseNotebookStatus(rawText)
+      || (() => {
+        const fields = parseNotebookFields(String(rawText || '').replace(/<[^>]+>/g, '\n'), true);
+        return fields ? { fields, complete: true } : null;
+      })();
+    return source.replace(/<span[^>]*class="[^"]*-slot[^"]*"[^>]*>([\s\S]*?)<\/span>/gi,
+      (whole, inner) => {
+        const title = inner.replace(/<[^>]+>/g, '').trim();
+        if (parsed) return renderNotebookCard(parsed, title || undefined);
+        return `<div class="rr-notebook-card" style="background:linear-gradient(135deg,#fff0f6,#fffafc);border:1.5px solid #ffb3cd;border-radius:14px;padding:10px 12px;margin:6px 0;color:#7a2b4d"><b>${escapeHTML(title || '🦢 小天鹅日记')}</b><div style="margin-top:4px;opacity:.7;font-size:13px">✍️ 手记记录中…</div></div>`;
+      });
+  }
+  window.__fillNotebookSlot = fillNotebookSlot;
   function renderPlainStatusCard(text, rich) {
+    const notebook = renderNotebookStatus(text, rich);
+    if (notebook) return notebook;
     const pipe = parsePipeStatus(text);
     if (pipe) return renderPipeStatusCard(pipe, rich);
     // 连续标签（只开不闭）没规则命中时也结构化成粉卡，不落原始标签文字。
@@ -313,7 +436,10 @@
         if (node.tagName.includes('-') || !['B', 'I', 'EM', 'STRONG', 'U', 'S', 'SPAN', 'BR', 'P', 'A', 'CODE', 'MARK', 'SMALL', 'IMG', 'HR'].includes(node.tagName)) {
           // <status>/<状态栏> 等自定义状态标签：包成粉色状态卡，内容只作文字。
           const label = /status/i.test(node.tagName) ? '状态栏' : node.tagName.toLowerCase();
-          html += renderPlainStatusCard(node.textContent.trim(), richBase)
+          const notebookTag = node.tagName.toLowerCase();
+          const notebookClosed = new RegExp('</' + notebookTag + '>', 'i').test(chunk);
+          html += renderNotebookStatus(`<${notebookTag}>\n${node.textContent.trim()}${notebookClosed ? `\n</${notebookTag}>` : ''}`, richBase)
+            ?? renderPlainStatusCard(node.textContent.trim(), richBase)
             ?? `<div class="rr-status-card" style="background:linear-gradient(135deg,#ffe3ef,#fff7fa);border:1.5px solid #ffb3cd;border-radius:14px;padding:10px 12px;margin:6px 0;color:#7a2b4d;white-space:pre-wrap;word-break:break-word"><b style="display:block;margin-bottom:4px">🎀 ${escapeHTML(label)}</b>${escapeHTML(node.textContent.trim())}</div>`;
           continue;
         }
@@ -1505,6 +1631,10 @@
     }
 
 
+    // 卡正则产出标题占位（*-slot）时用原文回填手记卡，数据不被占位吃掉。
+    if (typeof contentHtml === 'string' && typeof rawContent === 'string') {
+      contentHtml = fillNotebookSlot(contentHtml, rawContent);
+    }
     bubble.innerHTML = `
                 ${avatarGroupHtml}
                 <div class="content">
