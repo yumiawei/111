@@ -44,7 +44,7 @@ const RAW = `正文一句。
 好感：+2
 </tan_status>`;
 
-test('酒馆助手脚本：占位由脚本原样画、点开展开、封面、失败回退、禁网络', () => {
+test('酒馆助手脚本：占位由脚本原样画、点开展开、封面、失败回退、禁网络', async () => {
   const candidates = [process.env.CHROME_PATH, '/usr/bin/chromium', '/usr/bin/google-chrome'];
   try {
     const cache = path.join(os.homedir(), '.cache/ms-playwright');
@@ -73,7 +73,7 @@ const msg = chat.history[0];
 checks.has = window.TavernHelperRuntime.hasScripts(chat) === true;
 const n = window.TavernHelperRuntime.attach(document.getElementById('b1'), chat, msg, raw,
   slot => '<div class="fallback">兜底卡</div>');
-checks.attached = n === 2; // 日记占位 + 封面
+checks.attached = n === 1; // 一条消息一个 iframe，封面+日记同框
 // 失败脚本：什么都不画，应回退兜底（超时 6s，测试里手动缩短不了就等它）
 const badChat = JSON.parse(JSON.stringify(chat));
 badChat.settings.tavernHelperScripts = [{ name:'坏脚本', enabled:true, content:'throw new Error("boom");' }];
@@ -96,7 +96,7 @@ const poll = setInterval(() => {
     let isolated = false;
     try { isolated = !frame.contentDocument || !frame.contentDocument.body; } catch (e) { isolated = true; }
     checks.isolated = isolated;
-    const rect = frame.getBoundingClientRect();
+    const rect = frame ? frame.getBoundingClientRect() : { width: 999, height: 0 };
     checks.rect = rect.width <= 320 && rect.height > 40;
     checks.fallback = fellBack;
     checks.variablesSaved = chat.settings.tavernHelperVariables === undefined || typeof chat.settings.tavernHelperVariables === 'object';
@@ -110,9 +110,35 @@ const poll = setInterval(() => {
 </script></body>`;
   const file = path.join(folder, 'test.html');
   fs.writeFileSync(file, page);
-  const run = spawnSync(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run',
+  // 真实时间 CDP 等结果：虚拟时间会抢跑 iframe 真实加载，假失败。
+  const { spawn } = require('node:child_process');
+  const proc = spawn(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run',
     '--disable-background-networking', `--user-data-dir=${path.join(folder, 'profile')}`,
-    '--window-size=360,900', '--dump-dom', '--virtual-time-budget=90000', 'file://' + file],
-    { encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024 });
-  assert.match(run.stdout, /<pre id="result">PASS/, (run.stdout.match(/<pre id="result">[\s\S]*?<\/pre>/) || ['no-result'])[0]);
+    '--remote-debugging-port=0', '--window-size=360,900', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  try {
+    const port = await new Promise((resolve, reject) => {
+      let buf = '';
+      proc.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//); if (m) resolve(Number(m[1])); });
+      setTimeout(() => reject(new Error('chrome devtools timeout')), 15000);
+    });
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+    const pageTarget = targets.find(t => t.type === 'page');
+    const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    await new Promise(r => ws.addEventListener('open', r, { once: true }));
+    let seq = 0; const pending = new Map();
+    ws.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+    const send = (method, params = {}) => new Promise(r => { const i = ++seq; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+    await send('Page.enable');
+    await send('Page.navigate', { url: 'file://' + file });
+    let result = 'pending';
+    for (let i = 0; i < 80 && result === 'pending'; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      const res = await send('Runtime.evaluate', { expression: `document.getElementById('result')?.textContent || 'pending'`, returnByValue: true });
+      result = res.result?.result?.value || 'pending';
+    }
+    assert.match(result, /^PASS/, result);
+    ws.close();
+  } finally {
+    proc.kill();
+  }
 });

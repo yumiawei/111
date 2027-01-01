@@ -29,8 +29,15 @@
   var DATA = window.__EPHONE_TH_DATA__ || {};
   var handlers = {};
   var variables = DATA.variables || {};
-  function post(type, payload){ try{ parent.postMessage(Object.assign({__ephoneTH:true, id:DATA.id, type:type}, payload||{}), '*'); }catch(e){} }
+  var realParent = window.parent;
+  function post(type, payload){ try{ realParent.postMessage(Object.assign({__ephoneTH:true, id:DATA.id, type:type}, payload||{}), '*'); }catch(e){} }
   window.__thPost = post;
+  // 内层日记 iframe 的回报先到这里，再转发给 EPhone 页面。
+  window.addEventListener('message', function(e){
+    if (e.data && e.data.__ephoneTH && e.source !== window) post(e.data.type, e.data);
+  });
+  window.addEventListener('error', function(e){ post('error', { message: String(e.message || e.error || '').slice(0,300) }); });
+  window.addEventListener('unhandledrejection', function(e){ post('error', { message: 'promise: ' + String(e.reason && e.reason.message || e.reason || '').slice(0,300) }); });
   // 事件
   window.tavern_events = {
     MESSAGE_RECEIVED:'message_received', MESSAGE_SENT:'message_sent',
@@ -93,7 +100,7 @@
   window.getTavernVersion = function(){ return 'ephone'; };
   window.toastr = { info:function(){}, success:function(){}, warning:function(){}, error:function(){} };
   window.SillyTavern = { getContext: function(){ return {
-    chat: messages.map(function(m){ return { mes:m.message, name:m.name, is_user:m.role==='user' }; }),
+    chat: (function(){ var arr=[]; messages.forEach(function(m){ arr[m.message_id]={ mes:m.message, name:m.name, is_user:m.role==='user', is_system:false, send_date:'', extra:{} }; }); return arr; })(),
     name1: DATA.userName || '', name2: (DATA.charData||{}).name || '',
     characterId: 0, chatId: DATA.chatId || '', eventSource:{ on:function(){}, emit:function(){} },
     event_types: window.tavern_events
@@ -157,11 +164,88 @@
   $.each = function(o, fn){ if(Array.isArray(o)) o.forEach(function(v,i){ fn(i,v); }); else Object.keys(o||{}).forEach(function(k){ fn(k,o[k]); }); };
   $.extend = function(t){ for(var i=1;i<arguments.length;i++) Object.assign(t, arguments[i]); return t; };
   window.$ = $; window.jQuery = $;
+
+  // 卡脚本常把 window.parent 当酒馆宿主（parent.document / #chat /
+  // host.SillyTavern / host.localStorage）。隔离 iframe 的真 parent
+  // 跨源够不到，这里给一个假宿主：document 就是本 iframe 的，
+  // localStorage 是内存垫片，脚本画什么都只在本 iframe 里。
+  var memStore = {};
+  var storageShim = {
+    getItem:function(k){ return Object.prototype.hasOwnProperty.call(memStore,k) ? memStore[k] : null; },
+    setItem:function(k,v){ memStore[k] = String(v); },
+    removeItem:function(k){ delete memStore[k]; },
+    clear:function(){ memStore = {}; },
+    key:function(i){ return Object.keys(memStore)[i] || null; },
+    get length(){ return Object.keys(memStore).length; }
+  };
+  try { Object.defineProperty(window, 'localStorage', { value: storageShim, configurable:true }); } catch(e) {}
+  try { Object.defineProperty(window, 'sessionStorage', { value: storageShim, configurable:true }); } catch(e) {}
+  var fakeHost = {
+    document: document, window: window, self: window,
+    SillyTavern: window.SillyTavern, localStorage: storageShim, sessionStorage: storageShim,
+    navigator: navigator, location: { href:'about:srcdoc', origin:'null' },
+    innerWidth: window.innerWidth, innerHeight: window.innerHeight,
+    isSecureContext: true, orientation: 0,
+    AbortController: window.AbortController, MutationObserver: window.MutationObserver,
+    IntersectionObserver: window.IntersectionObserver, ResizeObserver: window.ResizeObserver,
+    CustomEvent: window.CustomEvent, Event: window.Event, KeyboardEvent: window.KeyboardEvent,
+    Image: window.Image, Audio: window.Audio, performance: window.performance,
+    DeviceMotionEvent: window.DeviceMotionEvent, DeviceOrientationEvent: window.DeviceOrientationEvent,
+    fetch: function(){ return Promise.reject(new Error('ephone: 脚本网络已禁用')); },
+    matchMedia: window.matchMedia ? window.matchMedia.bind(window) : function(){ return { matches:false, addEventListener:function(){}, removeEventListener:function(){} }; },
+    requestAnimationFrame: window.requestAnimationFrame.bind(window),
+    cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+    setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
+    setInterval: window.setInterval.bind(window), clearInterval: window.clearInterval.bind(window),
+    addEventListener: window.addEventListener.bind(window),
+    removeEventListener: window.removeEventListener.bind(window),
+    dispatchEvent: window.dispatchEvent.bind(window),
+    getComputedStyle: window.getComputedStyle.bind(window),
+    toastr: window.toastr, $: window.$, jQuery: window.jQuery, _: window._
+  };
+  fakeHost.parent = fakeHost; fakeHost.top = fakeHost;
+  window.__thFakeHost = fakeHost;
+  try { Object.defineProperty(window, 'parent', { value: fakeHost, configurable:true }); } catch(e) {}
+  try { Object.defineProperty(window, 'top', { value: fakeHost, configurable:true }); } catch(e) {}
+  window.getCharWorldbookNames = function(){ return { primary: null, additional: [] }; };
+  window.updateWorldbookWith = function(){ return Promise.resolve([]); };
+  window.getWorldbookNames = function(){ return Promise.resolve([]); };
+
+  // 卡脚本常再套一层 iframe 画日记（srcdoc 模板），里面也要
+  // getChatMessages 等 API。监听新 iframe，把兼容层注入它的 srcdoc。
+  if (window.MutationObserver && DATA.compatSource) {
+    var injectNested = function(node){
+      if (!node || node.nodeType !== 1) return;
+      var frames = node.tagName === 'IFRAME' ? [node] : [].slice.call(node.querySelectorAll ? node.querySelectorAll('iframe') : []);
+      frames.forEach(function(f){
+        try {
+          if (f.dataset.thInjected || !f.srcdoc) return;
+          f.dataset.thInjected = '1';
+          var dataTag = '<script>window.__EPHONE_TH_DATA__ = ' + JSON.stringify(DATA).replace(/</g, '\\\\u003c') + ';<\/script>';
+          var compatTag = '<script>' + DATA.compatSource.replace(/<\/script/gi, '<\\\\/script') + '<\/script>';
+          var html = f.srcdoc;
+          f.srcdoc = /<head[^>]*>/i.test(html)
+            ? html.replace(/<head[^>]*>/i, function(m){ return m + dataTag + compatTag; })
+            : dataTag + compatTag + html;
+        } catch(e) {}
+      });
+    };
+    new MutationObserver(function(records){
+      records.forEach(function(r){ [].forEach.call(r.addedNodes, injectNested); });
+    }).observe(document.documentElement, { childList:true, subtree:true });
+  }
   // 高度回报 + 是否画出来了
   // 兼容层在卡脚本之前跑，这时占位还是原样，同步记下作对照。
   var initialHtml = (function(){ var s = document.querySelector('.mes_text'); return s ? s.innerHTML : null; })();
   function report(){
     var h = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
+    try { var mt = document.querySelector('.mes_text');
+      if (mt) h = Math.max(h, mt.offsetTop + mt.scrollHeight);
+      document.querySelectorAll('#chat *').forEach(function(el){
+        var r = el.getBoundingClientRect();
+        if (r.height && r.bottom > 0) h = Math.max(h, r.bottom + window.scrollY);
+      });
+    } catch(e) {}
     var slot = document.querySelector('.mes_text');
     // 脚本动过占位内容才算画出来；坏脚本没动，父页面超时回退兜底卡。
     var drawn = !!(slot && initialHtml !== null && slot.innerHTML !== initialHtml);
@@ -172,7 +256,7 @@
   if (window.MutationObserver && document.body) {
     new MutationObserver(function(){ report(); }).observe(document.body, { childList:true, subtree:true, attributes:true, characterData:true });
   }
-  document.addEventListener('click', function(){ setTimeout(report, 60); setTimeout(report, 350); }, true);
+  document.addEventListener('click', function(){ setTimeout(report, 60); setTimeout(report, 350); setTimeout(report, 900); setTimeout(report, 2000); }, true);
   window.addEventListener('load', function(){ report(); setTimeout(report, 300); setTimeout(report, 1200); });
 })();
 `;
@@ -194,19 +278,20 @@
         avatar: ''
       },
       variables: job.chat.settings?.tavernHelperVariables || {},
+      compatSource: compatSource(),
       messages: job.messages,
       slotText: job.slotText
     };
     const scripts = job.scripts.map(s =>
-      `<script>try{\n${String(s.content).replace(/<\/script/gi, '<\\/script')}\n}catch(e){console.warn('[tavern_helper] ${String(s.name || '').replace(/'/g, '')}', e);}<\/script>`
+      `<script>try{\n${String(s.content).replace(/<\/script/gi, '<\\/script')}\n}catch(e){console.warn('[tavern_helper]', e); if(window.__thPost)window.__thPost('error',{message:'${String(s.name || '').replace(/'/g, '')}: '+String(e&&e.message||e).slice(0,260)});}<\/script>`
     ).join('\n');
     // 仿酒馆消息 DOM：脚本常找 .mes / .mes_text / 占位 class。
     return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<style>html,body{margin:0;padding:0;background:transparent}body{font-family:inherit;overflow-wrap:anywhere}*{box-sizing:border-box;max-width:100%}img{max-width:100%}</style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src https: data: blob:; media-src https: data: blob:; font-src https: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<style>html,body{margin:0;padding:0;background:transparent}body{overflow-wrap:anywhere;${job.fontCss || ''}}*{box-sizing:border-box;max-width:100%}img{max-width:100%}</style>
 </head><body>
-<div class="mes" mesid="${job.messageId}"><div class="mes_block"><div class="mes_text">${job.slotHtml}</div></div></div>
+<div id="chat"><div class="mes" mesid="${job.messageId}"><div class="mes_block"><div class="mes_text">${job.slotHtml}</div></div></div></div>
 <script>window.__EPHONE_TH_DATA__ = ${JSON.stringify(data).replace(/</g, '\\u003c')};<\/script>
 <script>${compatSource().replace(/<\/script/gi, '<\\/script')}<\/script>
 ${scripts}
@@ -232,12 +317,17 @@ ${scripts}
     const data = event.data;
     if (!data || data.__ephoneTH !== true) return;
     const job = jobs.get(data.id);
-    if (!job || event.source !== job.frame?.contentWindow) return;
+    if (!job) return;
+    // 内层日记 iframe 的错误也收（诊断用），size/变量只认外层。
+    if (data.type !== 'error' && event.source !== job.frame?.contentWindow) return;
     if (data.type === 'size') {
       if (data.drawn) job.drawn = true;
       const height = Math.min(Math.max(Number(data.height) || 0, 24), 4000);
       if (height) job.frame.style.height = height + 'px';
       if (job.drawn) { job.frame.style.visibility = 'visible'; clearTimeout(job.timer); }
+    } else if (data.type === 'error') {
+      job.errors = job.errors || [];
+      if (data.message && job.errors.length < 8) job.errors.push(data.message);
     } else if (data.type === 'variables' && data.variables && typeof data.variables === 'object') {
       // 脚本变量存回角色设置（只存变量，不许改聊天记录）。
       try {
@@ -342,6 +432,7 @@ ${scripts}
       role: m.role === 'user' ? 'user' : 'assistant',
       is_hidden: !!m.isHidden,
       message: typeof m.content === 'string' ? m.content : '',
+      swipes: [typeof m.content === 'string' ? m.content : ''], swipe_id: 0,
       data: {}, extra: {}
     }));
     // 当前消息原文保证在列表里（流式/未入库时 history 可能还没有）。
@@ -352,34 +443,33 @@ ${scripts}
         message: typeof rawContent === 'string' ? rawContent : '', data: {}, extra: {}
       });
     }
-    let count = 0;
-    for (const slot of slots) {
-      const holder = document.createElement('div');
-      holder.className = 'tavern-helper-holder';
-      holder.style.cssText = 'width:100%;max-width:100%';
-      const slotHtml = slot.outerHTML;
-      slot.replaceWith(holder);
-      const job = {
-        id: 'th_' + (++seq) + '_' + Date.now().toString(36),
-        chat, scripts, holder, slotHtml,
-        slotText: slot.textContent.trim(),
-        messageId, messages,
-        fallbackHtml: typeof fallbackFor === 'function' ? fallbackFor(slotHtml) : '',
-        frame: null, drawn: false, failed: false, height: 120
-      };
-      holder.__thJob = job;
-      jobs.set(job.id, job);
-      const obs = ensureObserver();
-      if (obs) obs.observe(holder);
-      // 气泡常还没挂进页面就 attach，观察器要等进 DOM 才回调；
-      // 位置在视口附近（含还没布局的 0）直接挂，滚远了观察器再卸。
-      const rect = holder.getBoundingClientRect();
-      if (!holder.isConnected || (rect.bottom > -1500 && rect.top < (window.innerHeight || 800) + 1500)) {
-        mount(job);
-      }
-      count++;
+    // 一条消息一个 iframe：全部脚本在同一个假酒馆 DOM 里跑，
+    // 封面和日记各画各的，不会每个占位重复画一遍。
+    const contentEl = bubble.querySelector('.content') || bubble;
+    const originalHtml = contentEl.innerHTML;
+    const holder = document.createElement('div');
+    holder.className = 'tavern-helper-holder';
+    holder.style.cssText = 'width:100%;max-width:100%';
+    contentEl.replaceChildren(holder);
+    const computed = window.getComputedStyle ? getComputedStyle(bubble) : null;
+    const job = {
+      id: 'th_' + (++seq) + '_' + Date.now().toString(36),
+      chat, scripts, holder, slotHtml: originalHtml,
+      slotText: slots.map(slot => slot.textContent.trim()).join(' '),
+      messageId, messages,
+      fontCss: computed ? `font-size:${computed.fontSize};line-height:${computed.lineHeight};color:${computed.color};font-family:${computed.fontFamily}` : '',
+      fallbackHtml: typeof fallbackFor === 'function' ? fallbackFor(originalHtml) : '',
+      frame: null, drawn: false, failed: false, height: 120
+    };
+    holder.__thJob = job;
+    jobs.set(job.id, job);
+    const obs = ensureObserver();
+    if (obs) obs.observe(holder);
+    const rect = holder.getBoundingClientRect();
+    if (!holder.isConnected || (rect.bottom > -1500 && rect.top < (window.innerHeight || 800) + 1500)) {
+      mount(job);
     }
-    return count;
+    return 1;
   }
 
   window.TavernHelperRuntime = { attach, hasScripts, enabledScripts, _jobs: jobs, _liveCount: () => live.size };
