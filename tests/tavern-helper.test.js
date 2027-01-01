@@ -12,10 +12,11 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const SCRIPT = `
 $(function () {
   eventOn(tavern_events.CHARACTER_MESSAGE_RENDERED, function (id) {
-    var msgs = getChatMessages(-1);
+    var msgs = getChatMessages(getCurrentMessageId());
     var raw = msgs[0] ? msgs[0].message : '';
     var surface = (raw.match(/表面：([^\\n]+)/) || [])[1] || '';
     var diary = (raw.match(/日记：([^\\n]+)/) || [])[1] || '';
+    insertOrAssignVariables({ surfaceSeen: surface, diarySeen: diary });
     var slot = document.querySelector('.swan-notebook-slot');
     if (slot) {
       slot.innerHTML = '<div class="swan-card" style="background:#fdf6ec;border:1px solid #d8c49a;border-radius:12px;padding:10px;color:#5b4a2f">'
@@ -57,6 +58,7 @@ test('酒馆助手脚本：占位由脚本原样画、点开展开、封面、�
 <div id="host" style="width:320px">
   <div class="bubble" id="b1"><div class="content">正文一句。【饮食男女封面】<span class="swan-notebook-slot">🦢 小天鹅日记</span></div></div>
   <div class="bubble" id="b2"><div class="content"><span class="swan-notebook-slot">🦢 小天鹅日记</span></div></div>
+  <div class="bubble" id="b3"><div class="content"><span class="swan-notebook-slot">🦢 小天鹅日记</span></div></div>
 </div>
 <pre id="result">pending</pre>
 <script>${read('modules/tavern-helper-runtime.js').replace(/<\/script/gi, '<\\/script')}</script>
@@ -68,8 +70,8 @@ const chat = { id:'c1', name:'谈天序', originalName:'谈天序',
     { name:'小天鹅日记 · 按需展开', enabled:true, content:${JSON.stringify(SCRIPT)} },
     { name:'关掉的', enabled:false, content:'document.body.innerHTML="不该跑";' }
   ]},
-  history:[{ role:'assistant', senderName:'谈天序', content:raw, timestamp:1 }] };
-const msg = chat.history[0];
+  history:[...Array.from({length:120},(_,i)=>({role:i%2?'assistant':'user',senderName:'谈天序',content:'旧消息'+i,timestamp:i})),{ role:'assistant', senderName:'谈天序', content:raw, timestamp:999 }] };
+const msg = chat.history[chat.history.length-1];
 checks.has = window.TavernHelperRuntime.hasScripts(chat) === true;
 const n = window.TavernHelperRuntime.attach(document.getElementById('b1'), chat, msg, raw,
   slot => '<div class="fallback">兜底卡</div>');
@@ -77,6 +79,7 @@ checks.attached = n === 1; // 一条消息一个 iframe，封面+日记同框
 // 失败脚本：什么都不画，应回退兜底（超时 6s，测试里手动缩短不了就等它）
 const badChat = JSON.parse(JSON.stringify(chat));
 badChat.settings.tavernHelperScripts = [{ name:'坏脚本', enabled:true, content:'throw new Error("boom");' }];
+checks.emptyHint = window.TavernHelperRuntime.attach(document.getElementById('b3'), chat, msg, '正文没有状态块', slot => '<div class="fallback">兜底卡</div>') === 0 && document.getElementById('b3').textContent.includes('本轮未写日记');
 window.TavernHelperRuntime.attach(document.getElementById('b2'), badChat, msg, raw,
   slot => '<div class="fallback">兜底卡</div>');
 // 轮询等脚本画好+坏脚本回退，避免虚拟时间快进时父页面定时器抢跑 iframe 加载。
@@ -99,7 +102,7 @@ const poll = setInterval(() => {
     const rect = frame ? frame.getBoundingClientRect() : { width: 999, height: 0 };
     checks.rect = rect.width <= 320 && rect.height > 40;
     checks.fallback = fellBack;
-    checks.variablesSaved = chat.settings.tavernHelperVariables === undefined || typeof chat.settings.tavernHelperVariables === 'object';
+    checks.variablesSaved = chat.settings.tavernHelperVariables?.surfaceSeen === '路上滑，慢点走。' && String(chat.settings.tavernHelperVariables?.diarySeen||'').includes('傅贵闻到咖啡味');
     const failed = Object.entries(checks).filter(([, v]) => v !== true).map(([k]) => k);
     document.getElementById('result').textContent =
       (failed.length ? 'FAIL ' + failed.join(',') : 'PASS') + ' ' + JSON.stringify(checks);

@@ -360,6 +360,9 @@
     if (/(?:必须|务必|严格|每次|每轮|至少|要求|需要)[^。；;\n]{0,32}?(?:引用回复|quote_reply)|(?:引用回复|quote_reply)[^。；;\n]{0,32}?(?:必须|务必|每次|每轮|至少)/i.test(source)) {
       checks.push('原设定要求引用回复：本轮至少包含一条 type 为 "quote_reply" 的引用，target_timestamp/target_content 必须对应她最新相关消息，不得只用普通 text 代替');
     }
+    if (/<[a-zA-Z_][\w-]*_status\b/i.test(source)) {
+      checks.push('原设定要求每轮附带 *_status 状态块（如 <tan_status>…</tan_status>）：本轮必须完整输出该状态块、字段齐全，不得省略、不得只给占位标题');
+    }
     if (/(?:必须|务必|严格|每次|每轮|至少|要求|需要)[^。；;\n]{0,24}?(?:状态栏|心声)/.test(source)) {
       checks.push('原设定要求的状态栏/心声必须照常给出，不得省略');
     }
@@ -383,7 +386,7 @@
     // 以前 status 写成“如需”又排正文之后，长文写完模型就漏掉它；
     // 现在 status 是必填项，靠生成前提醒要求齐全；事后不拦截不补写。
     const imageEnabled = offlineImageGenerationEnabled();
-    return `[系统指令·本轮线下格式自检（最高优先级，覆盖前面一切 JSON 数组格式要求）：当前是线下模式，直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 之类的字段名。本轮必须三段齐全、顺序固定：①最前面先输出 status 状态卡：优先照这张卡/世界书/卡内正则/上一轮已有的 status 格式原样输出（例如 <top_status>…</top_status>、<bottom_status>…</bottom_status> 这类标签名和字段名别改名、别合并，卡里有首尾两个 status 就两个都给、各自放回原位置），其次按状况栏预设/世界书注入格式，完全没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]；status 不可省略；若卡要求 <bottom_status> 尾部状态栏，必须在正文结束后完整输出且字段齐全、顺序固定：[Stage|阶段X|四字关系词]、[Sentence|诗句]、[Status|好感度|克制度|欲望值]、[Mind|心理活动]、[DesireMind|欲望想法]、[Journal|随笔|他人评语]、[Storytelling|传闻类型|话本正文]、[Audience|看客|发言] 三组，严禁省略任一字段、严禁改名合并，Journal/Storytelling 多段用真实换行不要写 \\n；②紧接着写 ${minLength}–${maxLength} 字完整长文正文（场景、动作、神态、心理与对白，第三人称，段落之间空一行），紧接上一轮剧情并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写一行 [生图: 画面描述]，图片不可省略、不可代替正文' : '本轮不要输出生图标记'}。HTML 附加卡只能排在正文之后、生图之前。【绝对禁止】只有 status+图片没有正文，【绝对禁止】只有正文没有前面的 status。不要在回复里提及这条自检。]`;
+    return `[系统指令·本轮线下格式自检（最高优先级，覆盖前面一切 JSON 数组格式要求）：当前是线下模式，直接输出纯文字小说体，【不要使用 JSON 格式】，不要输出 type/content 之类的字段名。本轮必须三段齐全、顺序固定：①最前面先输出 status 状态卡：优先照这张卡/世界书/卡内正则/上一轮已有的 status 格式原样输出（例如 <top_status>…</top_status>、<bottom_status>…</bottom_status> 这类标签名和字段名别改名、别合并，卡里有首尾两个 status 就两个都给、各自放回原位置），其次按状况栏预设/世界书注入格式，完全没先例才用 [时间: xx | 地点: xx | 当前服装: xx | 当前想法: xx | 当前场景: xx | 当前情绪: xx]；status 不可省略；若卡要求 <bottom_status> 尾部状态栏，必须在正文结束后完整输出且字段齐全、顺序固定：[Stage|阶段X|四字关系词]、[Sentence|诗句]、[Status|好感度|克制度|欲望值]、[Mind|心理活动]、[DesireMind|欲望想法]、[Journal|随笔|他人评语]、[Storytelling|传闻类型|话本正文]、[Audience|看客|发言] 三组，严禁省略任一字段、严禁改名合并，Journal/Storytelling 多段用真实换行不要写 \\n；②紧接着写 ${minLength}–${maxLength} 字完整长文正文（场景、动作、神态、心理与对白，第三人称，段落之间空一行），紧接上一轮剧情并回应对方刚才的话，status/HTML 卡内文字不算正文；③${imageEnabled ? '全文最后一行单独写一行 [生图: 画面描述]，图片不可省略、不可代替正文' : '本轮不要输出生图标记'}。卡/世界书若要求每轮附带 *_status 状态块（如 <tan_status>…</tan_status> 这类手记/日记块），必须每轮在正文之后完整输出、字段齐全，不得省略或偷懒只给占位。HTML 附加卡只能排在正文之后、生图之前。【绝对禁止】只有 status+图片没有正文，【绝对禁止】只有正文没有前面的 status。不要在回复里提及这条自检。]`;
   }
   window.buildOfflineFormatReminder = buildOfflineFormatReminder;
 

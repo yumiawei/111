@@ -56,15 +56,22 @@
   var messages = DATA.messages || [];
   window.getCurrentMessageId = function(){ return DATA.messageId; };
   window.getMessageId = function(){ return DATA.messageId; };
+  window.getLastMessageId = function(){ return messages.length ? messages[messages.length-1].message_id : DATA.messageId; };
   window.getChatMessages = function(range){
     var list = messages.slice();
     if (typeof range === 'number') {
-      var idx = range < 0 ? list.length + range : range;
-      return list[idx] ? [list[idx]] : [];
+      // range 是 message_id（酒馆语义），不是数组下标：长聊天只带
+      // 最近 50 条时两者差一个偏移，按下标取会读空（小天鹅日记
+      // 「这一页还没写」就是这么来的）。负数从最后一条倒数。
+      if (range < 0) { var m = list[list.length + range]; return m ? [m] : []; }
+      var byId = list.find(function(x){ return x.message_id === range; });
+      if (byId) return [byId];
+      return list[range] ? [list[range]] : [];
     }
     if (typeof range === 'string' && range.indexOf('-') > 0) {
       var p = range.split('-').map(Number);
-      return list.slice(p[0], (p[1]||p[0]) + 1);
+      var byIds = list.filter(function(x){ return x.message_id >= p[0] && x.message_id <= (p[1]||p[0]); });
+      return byIds.length ? byIds : list.slice(p[0], (p[1]||p[0]) + 1);
     }
     return list;
   };
@@ -443,8 +450,26 @@ ${scripts}
       if (after) frag.appendChild(document.createTextNode(after));
       node.replaceWith(frag);
     }
-    const slots = [...bubble.querySelectorAll('[class*="-slot"]')];
+    let slots = [...bubble.querySelectorAll('[class*="-slot"]')];
     if (!slots.length) return 0;
+    // 模型这轮没写状态块却留了手记占位（流式半截/正则误命中）时，
+    // 别让脚本画一本空日记误导人：换成一句「本轮未写」。
+    const rawText = typeof rawContent === 'string' ? rawContent : '';
+    const hasStatusData = /<[a-zA-Z_][\w-]*_status\b[^>]*>[\s\S]*?[一-鿿A-Za-z]{1,10}\s*[:：]/i.test(rawText)
+      || /(?:日期|日记|表面|内心)\s*[:：]\s*\S/.test(rawText);
+    if (!hasStatusData) {
+      for (const slot of slots) {
+        if (/notebook|diary|journal/i.test(slot.className)) {
+          const hint = document.createElement('div');
+          hint.className = 'tavern-notebook-empty';
+          hint.textContent = '🦢 本轮未写日记';
+          hint.style.cssText = 'opacity:.65;font-size:13px;padding:6px 2px';
+          slot.replaceWith(hint);
+        }
+      }
+      slots = [...bubble.querySelectorAll('[class*="-slot"]')];
+      if (!slots.length) return 0;
+    }
     const history = Array.isArray(chat.history) ? chat.history : [];
     const index = history.indexOf(msg);
     const messageId = index >= 0 ? index : history.length;
@@ -457,13 +482,19 @@ ${scripts}
       swipes: [typeof m.content === 'string' ? m.content : ''], swipe_id: 0,
       data: {}, extra: {}
     }));
-    // 当前消息原文保证在列表里（流式/未入库时 history 可能还没有）。
-    if (!messages.some(m => m.message_id === messageId)) {
+    // 当前消息原文保证在列表里且是完整原文（流式/未入库时 history
+    // 可能还没有，或存的是归一拆分后的半截，tan_status 不在里面）。
+    const current = messages.find(m => m.message_id === messageId);
+    if (!current) {
       messages.push({
         message_id: messageId, name: msg.senderName || chat.originalName || '',
         role: msg.role === 'user' ? 'user' : 'assistant', is_hidden: false,
-        message: typeof rawContent === 'string' ? rawContent : '', data: {}, extra: {}
+        message: rawText, swipes: [rawText], swipe_id: 0, data: {}, extra: {}
       });
+      messages.sort((a, b) => a.message_id - b.message_id);
+    } else if (rawText && rawText.length > String(current.message || '').length) {
+      current.message = rawText;
+      current.swipes = [rawText];
     }
     // 一条消息一个 iframe：全部脚本在同一个假酒馆 DOM 里跑，
     // 封面和日记各画各的，不会每个占位重复画一遍。
