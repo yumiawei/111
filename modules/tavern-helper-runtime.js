@@ -190,12 +190,28 @@
   // 点歌类脚本只放行审过的音乐接口：GET、参数白名单、歌名限长，
   // 其余 fetch（远程代码/偷数据）一律拒绝，CSP connect-src 同步只开这两家。
   var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+  // 音乐接口实测：网易云能搜能取链接但慢、酷我常 503，脚本自带
+  // 5.5/9 秒超时一到就整首失败且不降试听。这里重试+缓存，并记住
+  // 搜到的歌名，取链接失败时自动降 iTunes 试听，至少能听。
+  var musicCache = {}, musicTracks = {};
+  function musicJson(u, attempt){
+    return nativeFetch(u.toString(), { method:'GET', credentials:'omit', referrerPolicy:'no-referrer' })
+      .then(function(r){
+        if (!r.ok) throw new Error(String(r.status));
+        return r.clone().json().then(function(j){ return { response:r, json:j }; });
+      })
+      .catch(function(e){
+        if (attempt >= 2) throw e;
+        return new Promise(function(res){ setTimeout(res, 700 * attempt); })
+          .then(function(){ return musicJson(u, attempt + 1); });
+      });
+  }
   function musicFetch(url, opts){
     var u;
     try { u = new URL(String(url)); } catch(e) { return Promise.reject(new Error('ephone: 脚本网络已禁用')); }
-    var ok = false;
+    var ok = false, types = '', source = '';
     if (u.protocol === 'https:' && u.hostname === 'music-api.gdstudio.xyz' && u.pathname === '/api.php') {
-      var types = u.searchParams.get('types'), source = u.searchParams.get('source');
+      types = u.searchParams.get('types'); source = u.searchParams.get('source');
       ok = ['search','url','lyric'].indexOf(types) >= 0
         && ['netease','kuwo'].indexOf(source) >= 0
         && (u.searchParams.get('name') || '').length <= 80
@@ -204,11 +220,45 @@
       ok = (u.searchParams.get('term') || '').length <= 80;
     }
     if (!ok || !nativeFetch) return Promise.reject(new Error('ephone: 脚本网络已禁用'));
-    var o = { method:'GET', credentials:'omit', referrerPolicy:'no-referrer' };
-    if (opts && opts.signal) o.signal = opts.signal;
-    return nativeFetch(u.toString(), o);
+    var key = u.toString();
+    if (musicCache[key]) return Promise.resolve(musicCache[key].clone());
+    // 不透传脚本的超时 signal：接口慢时让重试跑完，而不是整首作废。
+    return musicJson(u, 1).then(function(out){
+      if (types === 'search' && Array.isArray(out.json)) {
+        out.json.forEach(function(t){
+          if (t && t.id) musicTracks[source + ':' + (t.url_id || t.id)] =
+            { name:t.name || '', artist:[t.artist || ''].flat().join(' ') };
+        });
+      }
+      if (types === 'url' && !(out.json && /^https?:\\/\\//i.test(out.json.url || ''))) {
+        throw new Error('empty music url');
+      }
+      musicCache[key] = out.response;
+      return out.response.clone();
+    }).catch(function(e){
+      var track = types === 'url' && musicTracks[source + ':' + (u.searchParams.get('id') || '')];
+      if (!track || !track.name) throw e;
+      var iu = new URL('https://itunes.apple.com/search');
+      iu.searchParams.set('media', 'music'); iu.searchParams.set('entity', 'song');
+      iu.searchParams.set('limit', '5');
+      iu.searchParams.set('term', (track.name + ' ' + track.artist).slice(0, 80));
+      return musicJson(iu, 1).then(function(out){
+        var hit = (out.json.results || []).find(function(t){ return t.previewUrl; });
+        if (!hit) throw e;
+        return new Response(JSON.stringify({ url:hit.previewUrl, br:0, preview:true }),
+          { status:200, headers:{ 'Content-Type':'application/json' } });
+      });
+    });
   }
   try { Object.defineProperty(window, 'fetch', { value: musicFetch, configurable:true }); } catch(e) {}
+  // 音频链接若是 http 会被混合内容拦死，统一升 https 再播。
+  try {
+    var srcDesc = Object.getOwnPropertyDescriptor(window.HTMLMediaElement.prototype, 'src');
+    if (srcDesc && srcDesc.set) Object.defineProperty(window.HTMLMediaElement.prototype, 'src', {
+      configurable:true, enumerable:srcDesc.enumerable, get:srcDesc.get,
+      set:function(v){ srcDesc.set.call(this, String(v).replace(/^http:\\/\\//i, 'https://')); }
+    });
+  } catch(e) {}
   var fakeHost = {
     document: document, window: window, self: window,
     SillyTavern: window.SillyTavern, localStorage: storageShim, sessionStorage: storageShim,
@@ -250,6 +300,9 @@
         try {
           if (f.dataset.thInjected || !f.srcdoc) return;
           f.dataset.thInjected = '1';
+          // 点歌播放靠内层日记触发外层 audio，autoplay 权限要一路放行，
+          // 否则异步取到链接后 play() 被浏览器策略拒（NotAllowedError）。
+          try { f.setAttribute('allow', 'autoplay'); } catch(e) {}
           var dataTag = '<script>window.__EPHONE_TH_DATA__ = ' + JSON.stringify(DATA).replace(/</g, '\\\\u003c') + ';<\/script>';
           var compatTag = '<script>' + DATA.compatSource.replace(/<\/script/gi, '<\\\\/script') + '<\/script>';
           var html = f.srcdoc;
@@ -376,6 +429,7 @@ ${scripts}
     }
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('allow', 'autoplay');
     frame.setAttribute('title', '酒馆助手脚本');
     frame.dataset.tavernHelperFrame = job.id;
     frame.style.cssText = 'display:block;width:100%;max-width:100%;border:0;background:transparent;visibility:hidden;'

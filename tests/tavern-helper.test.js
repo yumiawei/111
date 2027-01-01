@@ -92,7 +92,8 @@ const poll = setInterval(() => {
   if ((!drawn || !fellBack) && tries < 80) return;
   clearInterval(poll);
   try {
-    checks.frame = !!frame && frame.getAttribute('sandbox') === 'allow-scripts';
+    checks.frame = !!frame && frame.getAttribute('sandbox') === 'allow-scripts'
+      && frame.getAttribute('allow') === 'autoplay';
     checks.visible = drawn;
     checks.height = !!frame && parseFloat(frame.style.height) > 40;
     checks.fits = document.getElementById('host').scrollWidth <= 325;
