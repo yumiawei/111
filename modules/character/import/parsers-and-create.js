@@ -211,15 +211,63 @@
       });
       chat.settings.linkedWorldBookIds = [...kept, book.id];
     }
+    const scriptCount = storeTavernHelperScripts(cardData, chat);
     await db.chats.put(chat);
     let regexCount = 0;
     try { regexCount = await importTavernRegexScripts(cardData, chat.id); } catch (e) { console.warn('[酒馆卡正则导入] 失败:', e); }
     renderChatList();
-    return { chat, book, regexCount, greetingCount: alternateGreetings.length };
+    return { chat, book, regexCount, scriptCount, greetingCount: alternateGreetings.length };
+  }
+
+  // 酒馆助手脚本（extensions.tavern_helper.scripts）：有些卡正则只留占位、
+  // 靠脚本画状态栏/封面。脚本随角色保存，运行时在隔离 iframe 里跑
+  // （见 modules/tavern-helper-runtime.js），够不到钥匙和聊天数据。
+  function findTavernHelperScripts(cardData) {
+    const holders = [
+      cardData.data?.extensions?.tavern_helper,
+      cardData.extensions?.tavern_helper,
+      cardData.data?.extensions?.tavernHelper,
+      cardData.extensions?.tavernHelper,
+      cardData.data?.tavern_helper,
+      cardData.tavern_helper
+    ];
+    for (const holder of holders) {
+      const list = Array.isArray(holder) ? holder
+        : Array.isArray(holder?.scripts) ? holder.scripts
+        : Array.isArray(holder?.script) ? holder.script : null;
+      if (!list?.length) continue;
+      const scripts = [];
+      let total = 0;
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const content = typeof item.content === 'string' ? item.content
+          : typeof item.code === 'string' ? item.code
+          : typeof item.script === 'string' ? item.script : '';
+        if (!content.trim() || content.length > 512 * 1024) continue;
+        total += content.length;
+        if (total > 2 * 1024 * 1024) break;
+        scripts.push({
+          id: item.id ? String(item.id) : '',
+          name: item.name || item.script_name || `酒馆助手脚本 ${scripts.length + 1}`,
+          content,
+          enabled: item.enabled !== false && item.disabled !== true,
+          info: typeof item.info === 'string' ? item.info : ''
+        });
+      }
+      if (scripts.length) return scripts;
+    }
+    return [];
+  }
+  // 把脚本存进角色设置；重导更新已有角色时整表换新版，聊天保留。
+  function storeTavernHelperScripts(cardData, chat) {
+    const scripts = findTavernHelperScripts(cardData);
+    if (!scripts.length) return 0;
+    chat.settings = chat.settings || {};
+    chat.settings.tavernHelperScripts = scripts;
+    return scripts.length;
   }
 
   // 酒馆卡正则（extensions.regex_scripts）→ EPhone 渲染规则。
-  // 只做正则替换；tavern_helper 等卡内 JS 一律不导入、不执行。
   function findTavernRegexScripts(cardData) {
     const candidates = [
       cardData.data?.extensions?.regex_scripts,
@@ -329,6 +377,7 @@
           let message = `已有角色「${existing.name}」已按新卡更新，开场白也换成新版啦，没有重复建卡。`;
           if (result.book) message += `\n\n世界书 ${result.book.content.length} 条已更新并关联。`;
           if (result.regexCount > 0) message += `\n\n卡内 ${result.regexCount} 条正则也已更新。`;
+          if (result.scriptCount > 0) message += `\n\n卡内 ${result.scriptCount} 个酒馆助手脚本已装上，状态栏/封面会按卡原来的样子画。`;
           if (result.greetingCount > 1) message += `\n\n共 ${result.greetingCount} 条开场白，可在"聊天设置"中发送续上或切换。`;
           await showCustomAlert('更新完成！', message);
         }
@@ -379,6 +428,7 @@
       }
     }
     window.applyDefaultChatSettings?.(newChat);
+    const importedScriptCount = storeTavernHelperScripts(cardData, newChat);
     state.chats[newChatId] = newChat;
     await db.chats.put(newChat);
     let importedRegexCount = 0;
@@ -389,6 +439,7 @@
       let successMessage = `角色 "${newChat.name}" 已成功导入！`;
       if (book) successMessage += `\n\n其专属的"世界书"（${book.content.length} 条）也已自动创建并关联。`;
       if (importedRegexCount > 0) successMessage += `\n\n卡内 ${importedRegexCount} 条正则也已导入并绑定本角色（状态栏等将自动渲染）。`;
+      if (importedScriptCount > 0) successMessage += `\n\n卡内 ${importedScriptCount} 个酒馆助手脚本已装上，状态栏/封面会按卡原来的样子画。`;
       if (alternateGreetings.length > 1) successMessage += `\n\n检测到 ${alternateGreetings.length} 条开场白，可在"聊天设置"中发送续上或切换。`;
       await showCustomAlert('导入成功！', successMessage);
     }
@@ -500,6 +551,7 @@
   window.findExistingCardChat = findExistingCardChat;
   window.updateChatFromCardData = updateChatFromCardData;
   window.createChatFromCardData = createChatFromCardData;
+  window.findTavernHelperScripts = findTavernHelperScripts;
   window.findTavernRegexScripts = findTavernRegexScripts;
   window.importTavernRegexScripts = importTavernRegexScripts;
   window.handleCardImport = handleCardImport;

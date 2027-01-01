@@ -1632,7 +1632,10 @@
 
 
     // 卡正则产出标题占位（*-slot）时用原文回填手记卡，数据不被占位吃掉。
-    if (typeof contentHtml === 'string' && typeof rawContent === 'string') {
+    // 角色带酒馆助手脚本时脚本优先画原样，占位先留着给脚本，
+    // 自拼卡只作脚本失败时的兜底（见下面 attach 的 fallback）。
+    const hasTavernScripts = !isUser && window.TavernHelperRuntime?.hasScripts(chat);
+    if (!hasTavernScripts && typeof contentHtml === 'string' && typeof rawContent === 'string') {
       contentHtml = fillNotebookSlot(contentHtml, rawContent);
     }
     bubble.innerHTML = `
@@ -1642,6 +1645,12 @@
                     ${contentHtml}
                 </div>
             `;
+    if (hasTavernScripts) {
+      try {
+        window.TavernHelperRuntime.attach(bubble, chat, msg, rawContent,
+          slotHtml => fillNotebookSlot(slotHtml, rawContent));
+      } catch (e) { console.warn('[酒馆助手脚本] 挂载失败，回退兜底卡:', e); }
+    }
     if (window.RuleViews && !chat.rrPhone && msg.quote?.content) {
       // 引用显示的仍是当时的快照，来源和生效选择则跟随原消息。
       const quoted = chat.history?.find(entry => entry.timestamp === msg.quote.timestamp);

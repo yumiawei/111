@@ -317,7 +317,13 @@
             creator: "",
             character_version: "",
             alternate_greetings: [],
-            extensions: {}
+            // 酒馆助手脚本跟着卡走，导回酒馆/EPhone 都还能画状态栏。
+            extensions: Array.isArray(chat.settings?.tavernHelperScripts) && chat.settings.tavernHelperScripts.length
+              ? { tavern_helper: { scripts: chat.settings.tavernHelperScripts.map(s => ({
+                  type: 'script', id: s.id || '', name: s.name || '', content: s.content || '',
+                  enabled: s.enabled !== false, info: s.info || ''
+                })) } }
+              : {}
           }
         };
 
