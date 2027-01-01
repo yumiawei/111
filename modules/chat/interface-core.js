@@ -177,6 +177,14 @@
 
     const chat = state.chats[chatId];
     if (!chat) return;
+    // 旧版删图留下的占位消息直接清理，不再显示
+    if (Array.isArray(chat.history)) {
+      const beforeLen = chat.history.length;
+      chat.history = chat.history.filter(msg => !(msg && typeof msg.content === 'string'
+        && ['［图片已删除］', '[图片已删除]', '［表情已删除］', '[表情已删除]'].includes(msg.content.trim())
+        && !msg.imageUrl && !(Array.isArray(msg.images) && msg.images.length)));
+      if (chat.history.length !== beforeLen) { try { await db.chats.put(chat); } catch (e) {} }
+    }
     if (window.CharacterBond) {
       window.CharacterBond.ensureChat(chat);
       window.CharacterBond.reconcile(chat);
