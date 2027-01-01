@@ -33,11 +33,11 @@
   // 复合键排前面：当前时间/内心想法 这类写法里基础键前面不是分隔符，
   // 只认基础键会整段解析不到、其他卡的状态栏就进不了重组兜底。
   const STATUS_KEYS = ['当前时间', '当前地点', '当前状态', '当前服装', '当前想法', '当前场景', '当前情绪', '当前心情', '内心想法', '身体状态', '时刻', '天候', '好感等级', '关系阶段', '服装穿着', '关注', '粉丝', '好感度', '好感', '亲密度', '羁绊', '时间', '日期', '星期', '季节', '天气', '温度', '地点', '位置', '场景', '心声', '心情', '状态', '想法', '内心', '独白', '动作', '表情', '服装', '穿着', '身份', '称号', '关系', '阶段', '健康', '体力', '精力', '金钱', '余额', '人气', '热度', '等级', '经验', '任务', '目标', '剧情', '章节', '在场', '备注', '提示', '欲望', '饥饿', '疲劳', '昵称', '年龄', '职业', '身高', '体重', '血量', '蓝量', '金币', '积分', '声望', '魅力', '智力', '力量', '敏捷', '幸运', '心情值', '黑化值', '病娇值', '占有欲', '安全感', '信任度', '依赖度'];
-  const STATUS_LONG_KEYS = new Set(['心声', '想法', '内心', '独白', '备注', '提示', '动作', '剧情', '内心想法', '当前想法', '当前场景']);
+  const STATUS_LONG_KEYS = new Set(['心声', '想法', '内心', '独白', '备注', '提示', '动作', '剧情', '内心想法', '当前想法', '当前场景', '当前服装', '当前情绪', '服装', '地点', '当前地点']);
   function parsePlainStatus(text) {
     const source = String(text || '');
     // 两种写法都认：键: 值，以及 【键】值 / [键] 值（其他卡常用后者）。
-    const keyPattern = new RegExp('(?:^|[\\s\\n|｜/\\-—·])(?:【(' + STATUS_KEYS.join('|') + ')】|\\[(' + STATUS_KEYS.join('|') + ')\\]|(' + STATUS_KEYS.join('|') + ')\\s*[:：])\\s*', 'g');
+    const keyPattern = new RegExp('(?:^|[\\s\\n|｜/\\-—·\\[【])(?:【(' + STATUS_KEYS.join('|') + ')】|\\[(' + STATUS_KEYS.join('|') + ')\\]|(' + STATUS_KEYS.join('|') + ')\\s*[:：])\\s*', 'g');
     const hits = [];
     for (const match of source.matchAll(keyPattern)) {
       const key = match[1] || match[2] || match[3];
@@ -283,6 +283,19 @@
       + (parsed.suffix && rich ? rich(parsed.suffix) : '');
   }
   window.__parsePlainStatus = parsePlainStatus;
+  // 脚本卡消息整段进隔离 iframe，绕过了线下分支的括号状态解析，
+  // [时间: … | 地点: … | 当前想法: …] 会原样露在日记下面。
+  // 进 iframe 前先把这种管道括号段换成状态卡 HTML（通用，不逐卡）。
+  function renderBracketStatusInHtml(html) {
+    return String(html || '').replace(/\[[^\[\]]*(?:[|｜][^\[\]]*){2,}\]/g, segment => {
+      if (/<[a-z]/i.test(segment)) return segment;
+      const text = segment.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+      const parsed = parsePlainStatus(text);
+      if (!parsed || parsed.items.length < 3) return segment;
+      return renderPlainStatusCard(text, null) || segment;
+    });
+  }
+  window.__renderBracketStatusInHtml = renderBracketStatusInHtml;
 
   // 旧消息存下来时 <STATUS> 标签可能已丢，只剩纯文字键值串，卡的正则
   // （find 里带 <STATUS>…</STATUS>）匹配不到，就会落到粉色兜底卡。
@@ -1637,6 +1650,9 @@
     const hasTavernScripts = !isUser && window.TavernHelperRuntime?.hasScripts(chat);
     if (!hasTavernScripts && typeof contentHtml === 'string' && typeof rawContent === 'string') {
       contentHtml = fillNotebookSlot(contentHtml, rawContent);
+    }
+    if (hasTavernScripts && typeof contentHtml === 'string') {
+      contentHtml = renderBracketStatusInHtml(contentHtml);
     }
     bubble.innerHTML = `
                 ${avatarGroupHtml}

@@ -523,15 +523,16 @@
 #phone-screen .message-bubble.is-raw-html .content { max-width: 100%; min-width: 0; overflow: hidden; }
 /* 带脚本的卡走隔离 iframe、不带 .rr-card-scope，宽度规则必须一并覆盖它：
    只认 scope 时 iframe 卡气泡停在 90%+内边距，卡被挤窄、信息格竖排（顾言备忘卡）。 */
-#phone-screen .message-bubble:has(.rr-card-scope, iframe[data-rr-card-frame]) { flex: 1 1 auto; min-width: 0; max-width: 100%; gap: 8px; }
+#phone-screen .message-bubble:has(.rr-card-scope, iframe[data-rr-card-frame], .tavern-helper-holder) { flex: 1 1 auto; min-width: 0; max-width: 100%; gap: 8px; }
 /* 带卡气泡内边距收窄到 0：普通气泡 8px 12px 会再吃掉卡的可用宽，右边缺一截。 */
-#phone-screen .message-bubble .content:has(.rr-card-scope, iframe[data-rr-card-frame]) { flex: 1 1 auto; min-width: 0; max-width: 100%; padding: 0; }
+#phone-screen .message-bubble .content:has(.rr-card-scope, iframe[data-rr-card-frame], .tavern-helper-holder) { flex: 1 1 auto; min-width: 0; max-width: 100%; padding: 0; }
 /* 卡消息放宽到整行（普通消息 max-width:90%），给卡多留右边空间。
    width:100%+stretch 让气泡真占满整行，卡少缩一点、字看得清。 */
-#phone-screen .message-wrapper:has(.rr-card-scope, iframe[data-rr-card-frame]) { max-width: 100%; width: 100%; align-self: stretch; }
-#phone-screen .message-content-row:has(.rr-card-scope, iframe[data-rr-card-frame]) { width: 100%; gap: 4px; }
-#phone-screen .message-content-row:has(.rr-card-scope, iframe[data-rr-card-frame]) .message-bubble { flex: 1 1 auto; min-width: 0; }
-#phone-screen iframe[data-rr-card-frame] { width: 100%; max-width: 100%; }
+#phone-screen .message-wrapper:has(.rr-card-scope, iframe[data-rr-card-frame], .tavern-helper-holder) { max-width: 100%; width: 100%; align-self: stretch; }
+#phone-screen .message-content-row:has(.rr-card-scope, iframe[data-rr-card-frame], .tavern-helper-holder) { width: 100%; gap: 4px; }
+#phone-screen .message-content-row:has(.rr-card-scope, iframe[data-rr-card-frame], .tavern-helper-holder) .message-bubble { flex: 1 1 auto; min-width: 0; }
+#phone-screen iframe[data-rr-card-frame], #phone-screen iframe[data-tavern-helper-frame] { width: 100%; max-width: 100%; }
+#phone-screen .tavern-helper-holder { width: 100%; max-width: 100%; min-width: 0; }
 .rr-card-scope { width: 100%; max-width: 100%; overflow: hidden; box-sizing: border-box; padding: 2px; }
 /* 缩到下限（0.85）还溢出时横向可滑，不截右边也不把字缩没。 */
 .rr-card-scope.rr-fit-floor { overflow-x: auto; overflow-y: hidden; }

@@ -180,6 +180,28 @@
   };
   try { Object.defineProperty(window, 'localStorage', { value: storageShim, configurable:true }); } catch(e) {}
   try { Object.defineProperty(window, 'sessionStorage', { value: storageShim, configurable:true }); } catch(e) {}
+  // 点歌类脚本只放行审过的音乐接口：GET、参数白名单、歌名限长，
+  // 其余 fetch（远程代码/偷数据）一律拒绝，CSP connect-src 同步只开这两家。
+  var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+  function musicFetch(url, opts){
+    var u;
+    try { u = new URL(String(url)); } catch(e) { return Promise.reject(new Error('ephone: 脚本网络已禁用')); }
+    var ok = false;
+    if (u.protocol === 'https:' && u.hostname === 'music-api.gdstudio.xyz' && u.pathname === '/api.php') {
+      var types = u.searchParams.get('types'), source = u.searchParams.get('source');
+      ok = ['search','url','lyric'].indexOf(types) >= 0
+        && ['netease','kuwo'].indexOf(source) >= 0
+        && (u.searchParams.get('name') || '').length <= 80
+        && /^[0-9A-Za-z_-]{0,40}$/.test(u.searchParams.get('id') || '');
+    } else if (u.protocol === 'https:' && u.hostname === 'itunes.apple.com' && u.pathname === '/search') {
+      ok = (u.searchParams.get('term') || '').length <= 80;
+    }
+    if (!ok || !nativeFetch) return Promise.reject(new Error('ephone: 脚本网络已禁用'));
+    var o = { method:'GET', credentials:'omit', referrerPolicy:'no-referrer' };
+    if (opts && opts.signal) o.signal = opts.signal;
+    return nativeFetch(u.toString(), o);
+  }
+  try { Object.defineProperty(window, 'fetch', { value: musicFetch, configurable:true }); } catch(e) {}
   var fakeHost = {
     document: document, window: window, self: window,
     SillyTavern: window.SillyTavern, localStorage: storageShim, sessionStorage: storageShim,
@@ -191,7 +213,7 @@
     CustomEvent: window.CustomEvent, Event: window.Event, KeyboardEvent: window.KeyboardEvent,
     Image: window.Image, Audio: window.Audio, performance: window.performance,
     DeviceMotionEvent: window.DeviceMotionEvent, DeviceOrientationEvent: window.DeviceOrientationEvent,
-    fetch: function(){ return Promise.reject(new Error('ephone: 脚本网络已禁用')); },
+    fetch: musicFetch,
     matchMedia: window.matchMedia ? window.matchMedia.bind(window) : function(){ return { matches:false, addEventListener:function(){}, removeEventListener:function(){} }; },
     requestAnimationFrame: window.requestAnimationFrame.bind(window),
     cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
@@ -288,8 +310,8 @@
     // 仿酒馆消息 DOM：脚本常找 .mes / .mes_text / 占位 class。
     return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src https: data: blob:; media-src https: data: blob:; font-src https: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<style>html,body{margin:0;padding:0;background:transparent}body{overflow-wrap:anywhere;${job.fontCss || ''}}*{box-sizing:border-box;max-width:100%}img{max-width:100%}</style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src https: data: blob:; media-src https: data: blob:; font-src https: data:; connect-src https://music-api.gdstudio.xyz https://itunes.apple.com; form-action 'none'; base-uri 'none'">
+<style>html,body{margin:0;padding:0;width:100%;background:transparent}body{overflow-wrap:anywhere;${job.fontCss || ''}}*{box-sizing:border-box}img,iframe,video{max-width:100%}#chat,.mes,.mes_block,.mes_text{width:100%;min-width:0}body>*{max-width:100vw}</style>
 </head><body>
 <div id="chat"><div class="mes" mesid="${job.messageId}"><div class="mes_block"><div class="mes_text">${job.slotHtml}</div></div></div></div>
 <script>window.__EPHONE_TH_DATA__ = ${JSON.stringify(data).replace(/</g, '\\u003c')};<\/script>
