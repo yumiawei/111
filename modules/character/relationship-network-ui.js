@@ -273,7 +273,9 @@
       list.append(card);
     }
     show(`${observerName()}的人脉`, items.length ? list : empty('还没有挂载角色', '从聊天列表选择角色并设置关系。'),
-      bottomBar(button('发送预览', preview, 'cn-quiet'), button('添加角色', () => picker(), 'cn-primary cn-add')));
+      bottomBar(button('发送预览', preview, 'cn-quiet'),
+        ...(!page.member ? [button('从世界书生成 NPC', generateNpcs, 'cn-quiet')] : []),
+        button('添加角色', () => picker(), 'cn-primary cn-add')));
   }
 
   function searchable(container, render, placeholder) {
@@ -671,6 +673,126 @@
     }, 'cn-switch');
     panel.append(header, list, extras);
     return { panel, follow };
+  }
+
+  function generateNpcs() {
+    const current = draft();
+    const chat = current.chat;
+    const status = note('');
+    status.setAttribute('role', 'status');
+    let controller;
+    const abort = () => controller?.abort();
+    const actions = bottomBar(button('返回', () => {
+      abort();
+      dialog().removeEventListener('close', abort);
+      showList();
+    }));
+    const start = button('开始生成', async () => {
+      controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 120000);
+      start.disabled = true;
+      status.textContent = '正在读世界书、抽取人物…';
+      try {
+        const selection = window.WorldBookSelection && document.querySelector('#world-book-checkboxes-container .wb-book-group')
+          ? window.WorldBookSelection.collectFromDom(document.getElementById('world-book-checkboxes-container'))
+          : undefined;
+        const result = await N.extractNpcs(chat, controller.signal, selection);
+        if (!result.candidates.length) {
+          status.textContent = `读了 ${result.bookCount} 本世界书 ${result.entryCount} 条，没抽到明确出现的人物。可以换几条世界书条目再试。`;
+          return;
+        }
+        const planned = N.planNpcImport(result.candidates, await db.npcs.toArray());
+        previewNpcs(planned, result);
+      } catch (error) {
+        status.textContent = controller.signal.aborted ? '已停止，可以重试。' : error.message || '生成失败，请重试。';
+      } finally {
+        clearTimeout(timer);
+        start.disabled = false;
+      }
+    }, 'cn-primary');
+    actions.append(start);
+    dialog().addEventListener('close', abort, { once: true });
+    show('从世界书生成 NPC',
+      note(`会读取${observerName()}绑定的世界书生效条目（逐条关掉的不读），让模型抽取里面出现的人物，生成 NPC 并绑定到${observerName()}的人脉。条目很多时会分批读，太长只读前一部分并在结果里说明。生成后先预览勾选，确认了才建。`),
+      status, actions);
+  }
+
+  function previewNpcs(planned, result) {
+    const current = draft();
+    const chat = current.chat;
+    const picked = new Set(planned.map((_, index) => index));
+    const status = note('');
+    status.setAttribute('role', 'status');
+    const list = element('div', '', 'cn-list cn-people-list');
+    planned.forEach((candidate, index) => {
+      const detail = [candidate.identity, candidate.relation && `与${observerName()}：${candidate.relation}`,
+        candidate.personality, candidate.existing && '已有同名 NPC，只补绑定'].filter(Boolean).join(' · ');
+      const line = check('', true, checked => {
+        if (checked) picked.add(index);
+        else picked.delete(index);
+      }, 'cn-chooser');
+      const copy = element('span', '', 'cn-person-copy');
+      copy.append(element('strong', candidate.name), element('small', detail));
+      line.lastElementChild.replaceWith(copy);
+      list.append(line);
+    });
+    const confirm = button('确认生成并绑定', async () => {
+      const chosen = planned.filter((_, index) => picked.has(index));
+      if (!chosen.length) {
+        status.textContent = '请至少勾选一位。';
+        return;
+      }
+      confirm.disabled = true;
+      status.textContent = '正在建 NPC 并绑定…';
+      try {
+        let created = 0;
+        let linked = 0;
+        for (const candidate of chosen) {
+          let npcId;
+          if (candidate.existing) {
+            npcId = candidate.existing.id;
+            const associated = Array.isArray(candidate.existing.associatedWith) ? [...candidate.existing.associatedWith] : [];
+            if (!associated.some(id => String(id) === String(chat.id))) {
+              associated.push(chat.id);
+              await db.npcs.update(npcId, { associatedWith: associated });
+            }
+            linked++;
+          } else {
+            npcId = await db.npcs.add({
+              name: candidate.name,
+              persona: N.npcPersona(candidate, chat),
+              avatar: typeof defaultGroupMemberAvatar !== 'undefined' ? defaultGroupMemberAvatar : '',
+              associatedWith: [chat.id],
+              enableBackgroundActivity: true,
+              actionCooldownMinutes: 15,
+              npcGroupId: null
+            });
+            created++;
+          }
+          const targetId = `npc_${npcId}`;
+          const row = current.rows.find(item => item.targetId === targetId);
+          if (row) {
+            if (!row.relation && candidate.relation) row.relation = candidate.relation;
+            row.targetName = candidate.name;
+          } else {
+            current.rows.push(N.normalize({ targetId, targetName: candidate.name,
+              relation: candidate.relation || '世界书里的人物',
+              introduction: [candidate.identity, candidate.personality].filter(Boolean).join('；') }));
+          }
+        }
+        refreshSummary();
+        show('生成完成',
+          note(`新建 NPC ${created} 位，已有同名补绑定 ${linked} 位，都已挂到${observerName()}的人脉里。记得保存角色设置，人脉关系才会落盘；NPC 本身已经建好，在 NPC 管理里能看到。`),
+          bottomBar(button('回到人脉', showList, 'cn-primary')));
+      } catch (error) {
+        status.textContent = error.message || '建 NPC 失败，请重试。';
+        confirm.disabled = false;
+      }
+    }, 'cn-primary');
+    show('预览生成的人物',
+      note(`从 ${result.bookCount} 本世界书 ${result.entryCount} 条里抽到 ${planned.length} 位${result.truncated ? '（世界书太长，只读了前一部分）' : ''}。默认全勾，取消不想留的。`),
+      list, status,
+      bottomBar(button('返回', showList), confirm));
   }
 
   function preview() {
