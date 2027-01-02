@@ -102,14 +102,24 @@
       const cardName = (cardData.data?.name || cardData.name || '').trim();
       const existingChat = cardName ? window.findExistingCardChat?.(cardName) : null;
       if (existingChat && typeof showChoiceModal === 'function') {
+        // 有存量同名重复设定集时，导入当场就能选合并，不用事后去列表清；
+        // 本数写清在选项上，选了才删，不选保持不删。
+        const hasBook = (window.findWorldBookEntries?.(cardData) || []).length > 0;
+        const mergePlan = hasBook ? window.planCardBookMerge?.(existingChat, cardName) : null;
         const choice = await showChoiceModal(`已有同名角色「${cardName}」，这张卡怎么导入？`, [
           { text: '🎀 新建一个独立角色（BL/BG 等分线分开保留）', value: 'create' },
           { text: '更新已有角色（开场白/世界书/正则换新版，聊天记录保留）', value: 'update' },
+          ...(mergePlan?.duplicateCount > 0 ? [{
+            text: `更新 + 合并同名重复世界书（共 ${mergePlan.totalCount} 本，保留 1 本、删除其余 ${mergePlan.duplicateCount} 本，不可恢复）`,
+            value: 'update-merge'
+          }] : []),
           { text: '取消', value: 'cancel' }
         ]);
         if (choice === 'cancel' || !choice) return;
-        if (choice === 'update') {
-          await createChatFromCardData(cardData, avatarBase64, { updateExisting: true, existingChat });
+        if (choice === 'update' || choice === 'update-merge') {
+          await createChatFromCardData(cardData, avatarBase64, {
+            updateExisting: true, existingChat, mergeDuplicateBooks: choice === 'update-merge'
+          });
           return;
         }
         await createChatFromCardData(cardData, avatarBase64, { forceCreate: true });
@@ -243,6 +253,10 @@
         && String(other.cardData?.data?.name || other.cardData?.name || '').trim() === String(name).trim());
       const hasDuplicate = hasExistingDuplicate || hasEarlierDuplicate;
       if (!['create', 'update', 'skip'].includes(card.duplicateAction)) card.duplicateAction = 'create';
+      // 存量同名重复设定集：预览里就能勾选合并（默认不勾，选「更新已有」时生效）。
+      const existingChatForMerge = hasExistingDuplicate ? window.findExistingCardChat?.(String(name).trim()) : null;
+      const mergePlan = existingChatForMerge && (window.findWorldBookEntries?.(card.cardData) || []).length > 0
+        ? window.planCardBookMerge?.(existingChatForMerge, String(name).trim()) : null;
       const description = card.cardData.description || card.cardData.data?.description || '';
       const previewDesc = description.substring(0, 100) + (description.length > 100 ? '...' : '');
       const avatarSrc = card.avatarBase64 || 'https://i.postimg.cc/y8xWzCqj/anime-boy.jpg';
@@ -274,7 +288,13 @@
                   <option value="update" ${card.duplicateAction === 'update' ? 'selected' : ''}>更新已有同名角色（开场白/世界书/正则换新版）</option>
                   <option value="skip" ${card.duplicateAction === 'skip' ? 'selected' : ''}>跳过这张卡</option>
                 </select>
-              </label>` : ''}
+              </label>
+              ${mergePlan?.duplicateCount > 0 ? `
+              <label style="display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 13px; color: #666;">
+                <input type="checkbox" class="batch-import-merge-books" data-card-id="${card.id}"
+                       ${card.mergeDuplicateBooks ? 'checked' : ''} style="width: 18px; height: 18px; margin-top: 1px;">
+                <span>合并同名重复世界书（共 ${mergePlan.totalCount} 本，保留 1 本、删除其余 ${mergePlan.duplicateCount} 本，不可恢复；上面选「更新已有同名角色」时生效）</span>
+              </label>` : ''}` : ''}
             </div>
           </div>
         </div>
@@ -285,6 +305,13 @@
       select.addEventListener('change', (e) => {
         const card = pendingImportCards.find(c => c.id === e.target.dataset.cardId);
         if (card) card.duplicateAction = e.target.value;
+      });
+    });
+
+    document.querySelectorAll('.batch-import-merge-books').forEach(checkbox => {
+      checkbox.addEventListener('change', (e) => {
+        const card = pendingImportCards.find(c => c.id === e.target.dataset.cardId);
+        if (card) card.mergeDuplicateBooks = e.target.checked;
       });
     });
 
@@ -388,7 +415,9 @@
           await importEPhoneCharacter(card.ephoneExportData, finalAvatar, true);
         } else if (card.duplicateAction === 'update') {
           // 只有预览里明确选了更新，才合并到已有同名角色。
-          await createChatFromCardData(card.cardData, finalAvatar, { quiet: true, updateExisting: true });
+          await createChatFromCardData(card.cardData, finalAvatar, {
+            quiet: true, updateExisting: true, mergeDuplicateBooks: card.mergeDuplicateBooks === true
+          });
         } else {
           // 默认新建独立角色，BL/BG 等同名分线互不覆盖。
           await createChatFromCardData(card.cardData, finalAvatar, { quiet: true, forceCreate: true });

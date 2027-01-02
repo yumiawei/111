@@ -21,7 +21,9 @@ function loadImporter() {
   const db = {
     worldBooks: {
       async add(book) { store.set(String(book.id), structuredClone(book)); },
-      async put(book) { store.set(String(book.id), structuredClone(book)); }
+      async put(book) { store.set(String(book.id), structuredClone(book)); },
+      async bulkDelete(ids) { ids.forEach(id => store.delete(String(id))); },
+      async delete(id) { store.delete(String(id)); }
     },
     chats: { async put(chat) { state.chats[chat.id] = chat; } }
   };
@@ -35,7 +37,7 @@ function loadImporter() {
   vm.createContext(ctx);
   vm.runInContext(
     src.slice(start, end) + src.slice(updateStart, updateEnd)
-    + '\nthis.api = { importCardWorldBook, pickReusableCardBook, mergeEntrySelectionInto, updateChatFromCardData };',
+    + '\nthis.api = { importCardWorldBook, pickReusableCardBook, mergeEntrySelectionInto, updateChatFromCardData, planCardBookMerge, findDuplicateCardBooks };',
     ctx
   );
   return { ...ctx.api, state, store };
@@ -120,4 +122,56 @@ test('存量合并入口：确认写清保留/删除本数，不自动删', () =
   assert.match(src, /确认合并，删除其余 \$\{plan\.drops\.length\} 本/);
   assert.match(src, /聊天记录和长期记忆不动。删除不可恢复/);
   assert.match(src, /mergeEntrySelectionInto/);
+});
+
+test('导入时选合并：删本角色重复本与孤本，别的同名角色的书不碰', async () => {
+  const { updateChatFromCardData, planCardBookMerge, state, store } = loadImporter();
+  const chat = {
+    id: 'chat_1', name: '谈天序', originalName: '谈天序',
+    history: [{ role: 'user', content: 'hi' }], longTermMemory: ['记忆'],
+    settings: {
+      linkedWorldBookIds: ['wb_keep', 'wb_dup'],
+      linkedWorldBookEntryExclusions: { wb_keep: ['e1'], wb_dup: ['e2'], wb_orphan: ['e3'] },
+      linkedWorldBookEntryInclusions: {}
+    }
+  };
+  const otherLine = {
+    id: 'chat_2', name: '谈天序', originalName: '谈天序', history: [],
+    settings: { linkedWorldBookIds: ['wb_other_line'], linkedWorldBookEntryExclusions: {}, linkedWorldBookEntryInclusions: {} }
+  };
+  state.chats = { chat_1: chat, chat_2: otherLine };
+  state.worldBooks = [
+    { id: 'wb_keep', name: '谈天序的设定集', content: [], sourceChatId: 'chat_1' },
+    { id: 'wb_dup', name: '谈天序的设定集', content: [], sourceChatId: 'chat_1' },
+    { id: 'wb_orphan', name: '谈天序的设定集', content: [] },
+    { id: 'wb_other_src', name: '谈天序的设定集', content: [], sourceChatId: 'chat_2' },
+    { id: 'wb_other_line', name: '谈天序的设定集', content: [] }
+  ];
+  state.worldBooks.forEach(b => store.set(b.id, structuredClone(b)));
+
+  const plan = planCardBookMerge(chat, '谈天序');
+  assert.equal(plan.totalCount, 3, '共 3 本（保留 1 + 删 2），分线的书不计入');
+  assert.equal(plan.duplicateCount, 2);
+
+  const result = await updateChatFromCardData(
+    card('谈天序', [['甲', '新内容']]), null, chat, { mergeDuplicateBooks: true });
+  assert.equal(result.book.id, 'wb_keep');
+  assert.equal(result.mergedBookCount, 2);
+  assert.deepEqual([...store.keys()].sort(), ['wb_keep', 'wb_other_line', 'wb_other_src'],
+    '只删本角色重复本与孤本');
+  assert.equal(JSON.stringify(chat.settings.linkedWorldBookIds), '["wb_keep"]');
+  assert.deepEqual(new Set(chat.settings.linkedWorldBookEntryExclusions.wb_keep),
+    new Set(['e1', 'e2', 'e3']), '勾选并集并入保留本');
+  assert.equal(JSON.stringify(otherLine.settings.linkedWorldBookIds), '["wb_other_line"]', '分线关联不动');
+  assert.equal(chat.history.length, 1, '聊天记录不动');
+  assert.equal(JSON.stringify(chat.longTermMemory), '["记忆"]');
+});
+
+test('导入合并选项：单卡写清本数、批量勾选框默认不勾', () => {
+  const src = read('modules/character/import/batch-import.js');
+  assert.match(src, /更新 \+ 合并同名重复世界书（共 \$\{mergePlan\.totalCount\} 本，保留 1 本、删除其余 \$\{mergePlan\.duplicateCount\} 本，不可恢复）/);
+  assert.match(src, /class="batch-import-merge-books"/);
+  assert.match(src, /合并同名重复世界书（共 \$\{mergePlan\.totalCount\} 本，保留 1 本、删除其余 \$\{mergePlan\.duplicateCount\} 本，不可恢复/);
+  assert.match(src, /mergeDuplicateBooks: card\.mergeDuplicateBooks === true/);
+  assert.doesNotMatch(src, /mergeDuplicateBooks = true;/, '默认不勾、不自动合并');
 });
