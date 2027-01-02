@@ -717,11 +717,15 @@
   width: 100% !important; max-width: 100% !important; min-width: 0; box-sizing: border-box;
 }
 #phone-screen .message-wrapper.offline-tavern .content img { max-width: 100%; height: auto; }
-/* 用户自己的线下消息和角色一样全宽左排，不再右对齐缩在右边 */
+/* 用户自己的线下消息正文卡仍全宽，但头像头放右边、名字右对齐，
+   像线上靠左右区分说话人（角色头像在左、用户头像在右） */
 #phone-screen .message-wrapper.user.offline-tavern { align-self: stretch !important; align-items: stretch !important; }
 #phone-screen .message-wrapper.user.offline-tavern .message-content-row,
 #phone-screen .message-wrapper.user.offline-tavern .message-bubble { flex-direction: column !important; }
-#phone-screen .message-wrapper.user.offline-tavern .offline-tavern-header { justify-content: flex-start; text-align: left; }
+#phone-screen .message-wrapper.user.offline-tavern .offline-tavern-header {
+  flex-direction: row-reverse; justify-content: flex-start; text-align: right;
+}
+#phone-screen .message-wrapper.user.offline-tavern .offline-tavern-head-text { text-align: right; }
 #phone-screen .message-wrapper.user.offline-tavern .message-bubble .content { text-align: left; }
 /* 同一轮拆分条的后续条（无头像头）贴紧上一条，像酒馆一条消息的续段 */
 #phone-screen .message-wrapper.offline-tavern-continuation { margin-top: -6px; }

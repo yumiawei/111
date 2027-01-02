@@ -180,10 +180,15 @@ test('全宽版宽度链压过主题气泡上限，右侧不留空白', () => {
   assert.ok(block.includes('.rr-status-card'));
 });
 
-test('用户自己的线下消息也全宽：连发可识别、右对齐改左排', () => {
+test('用户自己的线下消息也全宽：连发可识别、头像头在右正文左排', () => {
   const src = read('modules/chat/message-element.js');
   assert.ok(src.includes("current.role === 'user'"));
   const css = read('css/chat/rendering-and-images.css');
   assert.ok(css.includes('.message-wrapper.user.offline-tavern'));
   assert.ok(css.includes('.message-wrapper.user.offline-tavern .message-bubble .content { text-align: left; }'));
+  // 头像放右边、名字右对齐，像线上区分；角色头不反排仍在左
+  const userHeader = css.match(/\.message-wrapper\.user\.offline-tavern \.offline-tavern-header \{([^}]*)\}/)[1];
+  assert.ok(userHeader.includes('flex-direction: row-reverse'));
+  assert.ok(userHeader.includes('text-align: right'));
+  assert.ok(css.includes('.message-wrapper.user.offline-tavern .offline-tavern-head-text { text-align: right; }'));
 });
