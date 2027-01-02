@@ -294,13 +294,72 @@
       })));
     }
 
+    // 存量同名重复（以前更新导入每次新建一本堆出来的）手动合并：
+    // 绝不自动删，先弹确认写清保留哪本、删几本；保留被角色关联最多的一本
+    // （勾选按 bookId 记，保留它勾选不动），其余本的关联改指向保留本、
+    // 逐条勾选并集并入，再删重复本。只合并书名完全相同的。
+    async function planDuplicateMerge(book) {
+      const sameName = books.filter(wb => wb.name === book.name);
+      if (sameName.length < 2) return null;
+      const chats = await db.chats.toArray();
+      const linkCount = id => chats.filter(chat =>
+        (chat.settings?.linkedWorldBookIds || []).some(linked => String(linked) === String(id))).length;
+      const keeper = [...sameName].sort((a, b) =>
+        linkCount(b.id) - linkCount(a.id)
+        || (time(b.updatedAt) || time(b.createdAt)) - (time(a.updatedAt) || time(a.createdAt)))[0];
+      const drops = sameName.filter(wb => String(wb.id) !== String(keeper.id));
+      return { keeper, drops, chats, keeperLinks: linkCount(keeper.id) };
+    }
+
+    async function mergeDuplicateBooks(plan) {
+      const { keeper, drops, chats } = plan;
+      const dropIds = drops.map(wb => wb.id);
+      await db.transaction('rw', db.worldBooks, db.chats, async () => {
+        if (drops.some(wb => wb.isGlobal) && !keeper.isGlobal) {
+          await db.worldBooks.update(keeper.id, { isGlobal: true });
+        }
+        for (const chat of chats) {
+          const linked = chat.settings?.linkedWorldBookIds;
+          if (!Array.isArray(linked)) continue;
+          if (!linked.some(id => dropIds.some(d => String(d) === String(id)))) continue;
+          const next = [];
+          for (const id of linked) {
+            const mapped = dropIds.some(d => String(d) === String(id)) ? keeper.id : id;
+            if (!next.some(existing => String(existing) === String(mapped))) next.push(mapped);
+          }
+          chat.settings.linkedWorldBookIds = next;
+          window.mergeEntrySelectionInto?.(chat.settings, keeper.id, dropIds);
+          await db.chats.put(chat);
+          if (state.chats?.[chat.id]) state.chats[chat.id].settings = chat.settings;
+        }
+        await db.worldBooks.bulkDelete(dropIds);
+      });
+      state.worldBooks = state.worldBooks.filter(wb => !dropIds.some(d => String(d) === String(wb.id)));
+    }
+
     function showBookOptions(book) {
+      const duplicateCount = books.filter(wb => wb.name === book.name).length;
       showDialog(book.name, [
         {
           label: book.pinnedAt ? '取消置顶' : '置顶',
           action: () => commit(() => db.worldBooks.update(book.id, { pinnedAt: book.pinnedAt ? null : Date.now() }))
         },
         { label: '移动到分类', action: () => showCategoryOptions(book) },
+        ...(duplicateCount > 1 ? [{
+          label: `合并同名重复（共 ${duplicateCount} 本）`,
+          action: async () => {
+            const plan = await planDuplicateMerge(book);
+            if (!plan) { dialog.close(); return; }
+            showDialog('合并同名重复', [
+              {
+                label: `确认合并，删除其余 ${plan.drops.length} 本`,
+                danger: true,
+                action: () => commit(() => mergeDuplicateBooks(plan))
+              },
+              { label: '取消', action: () => dialog.close() }
+            ], `《${book.name}》共有 ${duplicateCount} 本。保留被 ${plan.keeperLinks} 个角色关联的那一本（逐条勾选保留），其余 ${plan.drops.length} 本删除，关联它们的角色自动改指向保留本、勾选合并。聊天记录和长期记忆不动。删除不可恢复，确定吗？`);
+          }
+        }] : []),
         {
           label: '删除',
           danger: true,

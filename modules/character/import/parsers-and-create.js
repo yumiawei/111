@@ -128,20 +128,78 @@
       // 有内容/备注/触发词的都保留，空壳才丢，别把条目数吃掉。
       .filter(entry => entry.content || entry.comment || entry.keys.length);
   }
-  async function importCardWorldBook(cardData, name) {
+  // 卡内世界书导入：更新已有角色时必须复用原来那本原地覆盖（existingBook），
+  // 以前每次都新建一本、旧的只取消关联，列表里同名设定集越堆越多。
+  // 复用同一 id，逐条勾选（按 bookId 记的排除/包含表）天然保留；
+  // 分类/置顶/全局等用户整理状态也保留，只换条目内容。
+  // 新建时打上来源标记（sourceKind/sourceChatId/sourceChatName），
+  // 以后认「这本是哪个角色的」不用只靠书名猜，同名不同角色不会误合并。
+  async function importCardWorldBook(cardData, name, options = {}) {
     const structuredEntries = normalizeWorldBookEntries(findWorldBookEntries(cardData));
     if (!structuredEntries.length) return null;
-    const createdAt = Date.now();
+    const now = Date.now();
+    if (options.existingBook) {
+      const book = {
+        ...options.existingBook,
+        name: `${name}的设定集`,
+        content: structuredEntries,
+        updatedAt: now,
+        sourceKind: 'tavern-card',
+        sourceChatName: name,
+        sourceChatId: options.chatId || options.existingBook.sourceChatId || null
+      };
+      await db.worldBooks.put(book);
+      const index = state.worldBooks.findIndex(wb => String(wb.id) === String(book.id));
+      if (index >= 0) state.worldBooks[index] = book;
+      else state.worldBooks.push(book);
+      return book;
+    }
     const book = {
-      id: 'wb_' + createdAt + '_' + Math.random().toString(36).slice(2, 8),
-      createdAt,
+      id: 'wb_' + now + '_' + Math.random().toString(36).slice(2, 8),
+      createdAt: now,
+      updatedAt: now,
       name: `${name}的设定集`,
       content: structuredEntries,
-      categoryId: null
+      categoryId: null,
+      sourceKind: 'tavern-card',
+      sourceChatName: name,
+      sourceChatId: options.chatId || null
     };
     await db.worldBooks.add(book);
     state.worldBooks.push(book);
     return book;
+  }
+  // 给这个角色挑要复用的旧设定集：优先来源标记指向本聊天的，
+  // 其次本聊天已关联的同名设定集。只认「关联在本聊天上」的，
+  // 没关联的同名书可能是别的同名角色的，绝不拿来覆盖。
+  function pickReusableCardBook(chat, name) {
+    const bookName = `${name}的设定集`;
+    const bySource = state.worldBooks.find(wb => wb.sourceChatId && String(wb.sourceChatId) === String(chat.id));
+    if (bySource) return bySource;
+    const linked = Array.isArray(chat.settings?.linkedWorldBookIds) ? chat.settings.linkedWorldBookIds : [];
+    const linkedBooks = linked
+      .map(id => state.worldBooks.find(wb => String(wb.id) === String(id)))
+      .filter(Boolean);
+    return linkedBooks.find(wb => wb.name === bookName) || null;
+  }
+  // 把重复本上记的逐条勾选并进保留本（并集），合并/去重时勾选不丢。
+  function mergeEntrySelectionInto(settings, keepId, dropIds) {
+    if (!settings || !dropIds.length) return;
+    for (const field of ['linkedWorldBookEntryExclusions', 'linkedWorldBookEntryInclusions']) {
+      const map = settings[field];
+      if (!map || typeof map !== 'object') continue;
+      const merged = new Set(Array.isArray(map[String(keepId)]) ? map[String(keepId)].map(String) : []);
+      let touched = false;
+      for (const dropId of dropIds) {
+        const list = map[String(dropId)];
+        if (Array.isArray(list)) {
+          list.forEach(id => merged.add(String(id)));
+          touched = true;
+        }
+        delete map[String(dropId)];
+      }
+      if (touched || merged.size) map[String(keepId)] = [...merged];
+    }
   }
   function cardPersonaAndGreetings(cardData) {
     const effective = cardData.data || cardData;
@@ -201,22 +259,31 @@
         first.senderName = chat.originalName || chat.name;
       }
     }
-    const book = await importCardWorldBook(cardData, effective.name.trim());
+    const cardName = effective.name.trim();
+    const reusable = pickReusableCardBook(chat, cardName);
+    const book = await importCardWorldBook(cardData, cardName, { chatId: chat.id, existingBook: reusable });
+    let duplicateBookCount = 0;
     if (book) {
       const linked = Array.isArray(chat.settings.linkedWorldBookIds) ? chat.settings.linkedWorldBookIds : [];
-      // 换掉旧的同名设定集，其余手动关联的世界书保留。
-      const kept = linked.filter(id => {
-        const old = state.worldBooks.find(wb => wb.id === id);
-        return !old || old.name !== `${effective.name.trim()}的设定集`;
+      // 本聊天关联的其余同名设定集是以前重复导入堆出来的：取消关联、
+      // 勾选并进保留本，但不自动删书（存量去世界书列表手动合并）。
+      const duplicateIds = linked.filter(id => {
+        if (String(id) === String(book.id)) return false;
+        const old = state.worldBooks.find(wb => String(wb.id) === String(id));
+        return old && old.name === `${cardName}的设定集`;
       });
+      mergeEntrySelectionInto(chat.settings, book.id, duplicateIds);
+      const kept = linked.filter(id => String(id) !== String(book.id) && !duplicateIds.some(d => String(d) === String(id)));
       chat.settings.linkedWorldBookIds = [...kept, book.id];
+      duplicateBookCount = state.worldBooks.filter(wb => wb.name === `${cardName}的设定集`
+        && String(wb.id) !== String(book.id)).length;
     }
     const scriptCount = storeTavernHelperScripts(cardData, chat);
     await db.chats.put(chat);
     let regexCount = 0;
     try { regexCount = await importTavernRegexScripts(cardData, chat.id); } catch (e) { console.warn('[酒馆卡正则导入] 失败:', e); }
     renderChatList();
-    return { chat, book, regexCount, scriptCount, greetingCount: alternateGreetings.length };
+    return { chat, book, regexCount, scriptCount, greetingCount: alternateGreetings.length, duplicateBookCount };
   }
 
   // 酒馆助手脚本（extensions.tavern_helper.scripts）：有些卡正则只留占位、
@@ -375,7 +442,8 @@
         const result = await updateChatFromCardData(cardData, avatarBase64, existing);
         if (!options.quiet) {
           let message = `已有角色「${existing.name}」已按新卡更新，开场白也换成新版啦，没有重复建卡。`;
-          if (result.book) message += `\n\n世界书 ${result.book.content.length} 条已更新并关联。`;
+          if (result.book) message += `\n\n世界书 ${result.book.content.length} 条已原地覆盖更新，不会再多出一本。`;
+          if (result.duplicateBookCount > 0) message += `\n\n以前重复导入堆的同名设定集还有 ${result.duplicateBookCount} 本没删，去世界书列表点那本书的「⋯」选「合并同名重复」就能清掉。`;
           if (result.regexCount > 0) message += `\n\n卡内 ${result.regexCount} 条正则也已更新。`;
           if (result.scriptCount > 0) message += `\n\n卡内 ${result.scriptCount} 个酒馆助手脚本已装上，状态栏/封面会按卡原来的样子画。`;
           if (result.greetingCount > 1) message += `\n\n共 ${result.greetingCount} 条开场白，可在"聊天设置"中发送续上或切换。`;
@@ -384,8 +452,8 @@
         return result.chat;
       }
     }
-    const book = await importCardWorldBook(cardData, effectiveCardData.name.trim());
     const newChatId = 'chat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    const book = await importCardWorldBook(cardData, effectiveCardData.name.trim(), { chatId: newChatId });
     const newChat = {
       id: newChatId,
       name: effectiveCardData.name.trim(),
@@ -546,6 +614,9 @@
 
   // ========== 全局暴露 ==========
   window.mapTavernRegexScripts = mapTavernRegexScripts;
+  window.importCardWorldBook = importCardWorldBook;
+  window.pickReusableCardBook = pickReusableCardBook;
+  window.mergeEntrySelectionInto = mergeEntrySelectionInto;
   window.findWorldBookEntries = findWorldBookEntries;
   window.normalizeWorldBookEntries = normalizeWorldBookEntries;
   window.findExistingCardChat = findExistingCardChat;

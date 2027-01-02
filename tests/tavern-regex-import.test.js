@@ -767,7 +767,7 @@ test('同名卡明确选更新：开场白换新版、不重复建卡、世界�
     settings: { aiPersona: '旧', alternateGreetings: ['旧开场'], linkedWorldBookIds: ['wb_old'] },
     history: [{ role: 'assistant', content: '旧开场' }, { role: 'user', content: '你好' }] };
   const state = { chats: { chat_old: existing }, worldBooks: [{ id: 'wb_old', name: '甲的设定集', content: [] }] };
-  const db = { chats: { put: async () => {} }, worldBooks: { add: async () => {} }, renderingRules: { toArray: async () => [], add: async () => {}, update: async () => {} } };
+  const db = { chats: { put: async () => {} }, worldBooks: { add: async () => {}, put: async () => {} }, renderingRules: { toArray: async () => [], add: async () => {}, update: async () => {} } };
   const ctx = vm.createContext({ window, console, state, db, defaultAvatar: 'x', renderChatList() {}, showCustomAlert: async () => {}, handleCardImport() {}, handleCharacterFileImport() {}, cancelBatchImport() {}, confirmBatchImport() {} });
   vm.runInContext(fs.readFileSync('modules/character/import/parsers-and-create.js', 'utf8'), ctx);
   const card = { data: { name: '甲', description: '新人设', first_mes: '新开场', alternate_greetings: ['备选开场'],
@@ -780,7 +780,8 @@ test('同名卡明确选更新：开场白换新版、不重复建卡、世界�
   assert.deepEqual(existing.settings.alternateGreetings, ['新开场', '备选开场']);
   assert.ok(existing.settings.aiPersona.includes('新人设'));
   assert.equal(existing.settings.linkedWorldBookIds.length, 1);
-  assert.notEqual(existing.settings.linkedWorldBookIds[0], 'wb_old');
+  assert.equal(existing.settings.linkedWorldBookIds[0], 'wb_old', '世界书原地覆盖复用同一本，不再新建');
+  assert.equal(state.worldBooks.length, 1);
 });
 
 test('同名卡未明确选更新：默认新建独立角色，不合并 BL/BG 分线', async () => {
@@ -789,7 +790,7 @@ test('同名卡未明确选更新：默认新建独立角色，不合并 BL/BG �
     settings: { aiPersona: 'BL线', alternateGreetings: ['BL开场'], linkedWorldBookIds: [] },
     history: [{ role: 'assistant', content: 'BL开场' }] };
   const state = { chats: { chat_bl: existing }, worldBooks: [] };
-  const db = { chats: { put: async () => {} }, worldBooks: { add: async () => {} }, renderingRules: { toArray: async () => [], add: async () => {}, update: async () => {} } };
+  const db = { chats: { put: async () => {} }, worldBooks: { add: async () => {}, put: async () => {} }, renderingRules: { toArray: async () => [], add: async () => {}, update: async () => {} } };
   const ctx = vm.createContext({ window, console, state, db, defaultAvatar: 'x', renderChatList() {}, showCustomAlert: async () => {}, handleCardImport() {}, handleCharacterFileImport() {}, cancelBatchImport() {}, confirmBatchImport() {} });
   vm.runInContext(fs.readFileSync('modules/character/import/parsers-and-create.js', 'utf8'), ctx);
   const card = { data: { name: '甲', description: 'BG线', first_mes: 'BG开场' } };
