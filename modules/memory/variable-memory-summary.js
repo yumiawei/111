@@ -111,7 +111,7 @@ async function handleVectorNewMessagesSummary(chat) {
     return;
   }
 
-  const newMessages = chat.history.slice(lastIdx + 1).filter(m => !m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白')));
+  const newMessages = chat.history.slice(lastIdx + 1).filter(m => !m?.isExcluded && (!m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白'))));
 
   if (newMessages.length < 5) {
     const confirmed = await showCustomConfirm(
@@ -189,7 +189,7 @@ async function handleVectorRangeSummary(chat) {
       hideCustomModal();
 
       const rangeMessages = chat.history.slice(start - 1, end);
-      const validMessages = rangeMessages.filter(m => !m.isHidden || (m.role === 'system' && m.content && m.content.includes('内心独白')));
+      const validMessages = rangeMessages.filter(m => !m.isExcluded && (!m.isHidden || (m.role === 'system' && m.content && m.content.includes('内心独白'))));
 
       if (validMessages.length === 0) {
         showToast('选定范围内没有有效消息', 'info');
@@ -294,10 +294,10 @@ async function triggerVectorMemorySummary(chatId, force = false) {
     let messagesToProcess;
     if (force) {
       const autoInterval = vm.settings.autoExtractionMsgInterval || 20;
-      messagesToProcess = chat.history.filter(m => !m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白'))).slice(-autoInterval);
+      messagesToProcess = chat.history.filter(m => !m?.isExcluded && (!m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白')))).slice(-autoInterval);
     } else {
       if (lastIdx + 1 >= historyLen) return;
-      messagesToProcess = chat.history.slice(lastIdx + 1).filter(m => !m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白')));
+      messagesToProcess = chat.history.slice(lastIdx + 1).filter(m => !m?.isExcluded && (!m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白'))));
     }
 
     if (messagesToProcess.length === 0) {

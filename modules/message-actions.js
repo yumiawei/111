@@ -72,6 +72,8 @@
         viewThoughtChainBtn.style.display = foundHiddenThought ? 'block' : 'none';
     }
 
+    const hideBtn = document.getElementById('hide-message-btn');
+    if (hideBtn) hideBtn.textContent = message.isFoldHidden ? '恢复显示（AI可读）' : '隐藏这条（AI不读）';
     document.getElementById('delete-message-btn').style.display = 'flex';
     document.getElementById('erase-message-btn').style.display = 'flex';
     if (typeof applyButtonOrder === 'function') applyButtonOrder();
@@ -271,6 +273,44 @@
     const timestamp = activeMessageTimestamp, chatId = state.activeChatId;
     hideMessageActions();
     if (timestamp) window.regenerateAiVoiceMessage?.(chatId, timestamp);
+  });
+
+  // ========== 长按隐藏这条 (AI不读, 可恢复) ==========
+  // 纯计算: 隐藏同时置 isExcluded, 复用所有上下文排除路径; 恢复时还原隐藏前的排除状态。
+  function applyFoldHidden(message, hidden) {
+    if (!message) return message;
+    if (hidden) {
+      if (!message.isFoldHidden) message.foldHiddenPrevExcluded = !!message.isExcluded;
+      message.isFoldHidden = true;
+      message.isExcluded = true;
+    } else {
+      message.isFoldHidden = false;
+      message.isExcluded = !!message.foldHiddenPrevExcluded;
+      delete message.foldHiddenPrevExcluded;
+    }
+    return message;
+  }
+  window.applyFoldHidden = applyFoldHidden;
+
+  async function toggleFoldHiddenMessage(timestamp) {
+    const chatId = state.activeChatId;
+    const chat = state.chats[chatId];
+    const msg = chat?.history?.find(m => m.timestamp === timestamp);
+    if (!msg) return;
+    applyFoldHidden(msg, !msg.isFoldHidden);
+    await db.chats.put(chat);
+    if (state.activeChatId === chatId) await renderChatInterface(chatId, { preserveScroll: true });
+    if (typeof showToast === 'function') {
+      showToast(msg.isFoldHidden ? '已隐藏这条，AI 不会读它' : '已恢复显示，AI 可以读这条啦', 'success');
+    }
+  }
+  window.toggleFoldHiddenMessage = toggleFoldHiddenMessage;
+
+  document.getElementById('hide-message-btn')?.addEventListener('click', () => {
+    const timestamp = activeMessageTimestamp;
+    if (timestamp == null) return;
+    hideMessageActions();
+    toggleFoldHiddenMessage(timestamp);
   });
 
   // ========== 排除/恢复消息 (省Token) ==========

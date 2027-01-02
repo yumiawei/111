@@ -187,7 +187,7 @@ async function handleRangeSummary(chat) {
       hideCustomModal();
 
       const rangeMessages = chat.history.slice(start - 1, end);
-      const validMessages = rangeMessages.filter(m => !m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白')));
+      const validMessages = rangeMessages.filter(m => !m?.isExcluded && (!m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白'))));
 
       if (validMessages.length === 0) {
         showToast('选定范围内没有有效消息', 'info');
@@ -334,7 +334,7 @@ function openManualSummaryModal() {
   const endInput = document.getElementById('manual-summary-end');
 
   // 计算可用消息总数（排除隐藏消息）
-  const availableMessages = (chat.history || []).filter(m => !m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白')));
+  const availableMessages = (chat.history || []).filter(m => !m?.isExcluded && (!m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白'))));
   const totalMessages = availableMessages.length;
 
   totalCount.textContent = totalMessages;
@@ -399,7 +399,7 @@ async function executeManualSummary() {
   }
 
   const chat = state.chats[state.activeChatId];
-  const availableMessages = (chat.history || []).filter(m => !m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白')));
+  const availableMessages = (chat.history || []).filter(m => !m?.isExcluded && (!m?.isHidden || (m?.role === 'system' && typeof m?.content === 'string' && m.content.includes('内心独白'))));
 
   if (end > availableMessages.length) {
     await showCustomAlert('范围超出', `结束位置不能超过总消息数（${availableMessages.length}）`);

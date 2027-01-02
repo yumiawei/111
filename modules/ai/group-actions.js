@@ -405,7 +405,7 @@ ${qzoneOnly ? `
     if (window.CharacterNetwork) systemPrompt = await window.CharacterNetwork.complete(systemPrompt, chat, { baseline: worldBookContent });
     systemPrompt += window.RemarkNames.narrationGuidance(chat);
     systemPrompt += window.VideoGeneration?.prompt(chat, qzoneOnly || isBackgroundQzoneOnly(chat)) || '';
-    const recentHistoryForPayload = chat.history.filter(m => !m.isHidden).slice(-10);
+    const recentHistoryForPayload = chat.history.filter(m => !m.isHidden && !m.isExcluded).slice(-10);
     const messagesPayload = [{
       role: 'system',
       content: systemPrompt

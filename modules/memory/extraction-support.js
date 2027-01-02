@@ -21,7 +21,7 @@
   }
 
   function eligible(message) {
-    return !!message && (!message.isHidden || (message.role === 'system' && typeof message.content === 'string' && message.content.includes('内心独白')));
+    return !!message && !message.isExcluded && (!message.isHidden || (message.role === 'system' && typeof message.content === 'string' && message.content.includes('内心独白')));
   }
 
   function sourceKey(message) {

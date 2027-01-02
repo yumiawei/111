@@ -647,6 +647,23 @@
     if (msg.isHidden && msg.type !== 'mcp_activity' && !chat.settings.showHiddenMessages) {
       return null;
     }
+    if (msg.isFoldHidden) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'message-wrapper system-pat fold-hidden-wrapper';
+      wrapper.dataset.timestamp = msg.timestamp;
+      const bubble = document.createElement('div');
+      bubble.className = 'message-bubble system-bubble fold-hidden-placeholder';
+      bubble.dataset.timestamp = msg.timestamp;
+      bubble.textContent = '已隐藏的消息（AI 不读）· 点击恢复';
+      bubble.style.cssText = 'cursor:pointer; opacity:.75; font-size:12px;';
+      wrapper.appendChild(bubble);
+      addLongPressListener(wrapper, () => showMessageActions(msg.timestamp));
+      wrapper.addEventListener('click', () => {
+        if (isSelectionMode) { toggleMessageSelection(msg.timestamp); return; }
+        window.toggleFoldHiddenMessage?.(msg.timestamp);
+      });
+      return wrapper;
+    }
     if (msg.isHidden && msg.role === 'system') {
       msg = { ...msg, content: window.formatLegacyTransferNotice(chat, msg.content) };
     }
