@@ -180,7 +180,31 @@
     const linkedBooks = linked
       .map(id => state.worldBooks.find(wb => String(wb.id) === String(id)))
       .filter(Boolean);
-    return linkedBooks.find(wb => wb.name === bookName) || null;
+    const linkedSameName = linkedBooks.find(wb => wb.name === bookName);
+    if (linkedSameName) return linkedSameName;
+    // 关联丢了时复用没被任何角色关联、也无来源标记的同名孤本，
+    // 不然每次更新都新建一本（她实机谈天序 3 本变 4 本就是这么堆的）。
+    const anyLinkedIds = new Set();
+    Object.values(state.chats || {}).forEach(other => {
+      (Array.isArray(other?.settings?.linkedWorldBookIds) ? other.settings.linkedWorldBookIds : [])
+        .forEach(id => anyLinkedIds.add(String(id)));
+    });
+    return state.worldBooks
+      .filter(wb => wb.name === bookName && !wb.sourceChatId && !anyLinkedIds.has(String(wb.id)))
+      .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))[0] || null;
+  }
+  // 选了合并时保留哪一本：优先本角色复用本；没有就挑被关联最多、
+  // 最近更新的同名本原地覆盖，绝不为了合并再新建一本。
+  function pickMergeKeeperBook(chat, name) {
+    const reusable = pickReusableCardBook(chat, name);
+    if (reusable) return reusable;
+    const bookName = `${name}的设定集`;
+    const linkCount = id => Object.values(state.chats || {}).filter(other =>
+      (Array.isArray(other?.settings?.linkedWorldBookIds) ? other.settings.linkedWorldBookIds : [])
+        .some(linked => String(linked) === String(id))).length;
+    return state.worldBooks.filter(wb => wb.name === bookName)
+      .sort((a, b) => linkCount(b.id) - linkCount(a.id)
+        || (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))[0] || null;
   }
   // 把重复本上记的逐条勾选并进保留本（并集），合并/去重时勾选不丢。
   function mergeEntrySelectionInto(settings, keepId, dropIds) {
@@ -201,33 +225,24 @@
       if (touched || merged.size) map[String(keepId)] = [...merged];
     }
   }
-  // 找这个角色名下堆出来的同名重复设定集（导入时选合并才删，默认不删）：
-  // 只认来源指向本聊天、本聊天关联着的，或没被任何角色关联的存量孤本；
-  // 来源指向别的聊天、或只关联在别的同名角色（分线）上的书绝不碰。
+  // 找同名重复设定集（只有她导入时明确选了合并才删，默认不删）：
+  // 以前只认本聊天关联/孤本，关联在别的同名角色上的书被漏掉，
+  // 她选了合并重复本还在。选合并就是要只剩一本：同名设定集全算，
+  // 删时关联它们的角色（含分线）自动改指向保留本、勾选并集并入，
+  // 选项文案写清共几本删几本，她看清才选。
   function findDuplicateCardBooks(chat, name, keepId = null) {
     const bookName = `${name}的设定集`;
-    const linkedIds = new Set((Array.isArray(chat.settings?.linkedWorldBookIds)
-      ? chat.settings.linkedWorldBookIds : []).map(String));
-    const otherLinkedIds = new Set();
-    Object.values(state.chats || {}).forEach(other => {
-      if (!other || String(other.id) === String(chat.id)) return;
-      (Array.isArray(other.settings?.linkedWorldBookIds) ? other.settings.linkedWorldBookIds : [])
-        .forEach(id => otherLinkedIds.add(String(id)));
-    });
-    return state.worldBooks.filter(wb => {
-      if (wb.name !== bookName) return false;
-      if (keepId != null && String(wb.id) === String(keepId)) return false;
-      if (wb.sourceChatId && String(wb.sourceChatId) !== String(chat.id)) return false;
-      const mine = String(wb.sourceChatId || '') === String(chat.id) || linkedIds.has(String(wb.id));
-      const orphan = !wb.sourceChatId && !otherLinkedIds.has(String(wb.id));
-      return mine || orphan;
-    });
+    return state.worldBooks.filter(wb => wb.name === bookName
+      && (keepId == null || String(wb.id) !== String(keepId)));
   }
   // 导入确认界面用：先算清共几本、合并会删几本，写在选项上让她看清再选。
   function planCardBookMerge(chat, name) {
-    const reusable = pickReusableCardBook(chat, name);
-    const duplicates = findDuplicateCardBooks(chat, name, reusable?.id ?? null);
-    return { duplicates, duplicateCount: duplicates.length, totalCount: duplicates.length + 1 };
+    const keeper = pickMergeKeeperBook(chat, name);
+    const duplicates = findDuplicateCardBooks(chat, name, keeper?.id ?? null);
+    return {
+      keeper, duplicates, duplicateCount: duplicates.length,
+      totalCount: duplicates.length + (keeper ? 1 : 0)
+    };
   }
   // 她在导入时明确选了合并才走这里：删其余重复本，关联改指向保留本、
   // 逐条勾选并集并入；聊天记录和长期记忆不动。删除不可恢复。
@@ -258,6 +273,16 @@
     if (typeof db.worldBooks.bulkDelete === 'function') await db.worldBooks.bulkDelete(dropIds);
     else for (const id of dropIds) await db.worldBooks.delete(id);
     state.worldBooks = state.worldBooks.filter(wb => !dropIds.some(d => String(d) === String(wb.id)));
+    // 回读数据库校验：选了合并就必须只剩保留本，删不干净报错不静默。
+    if (typeof db.worldBooks.toArray === 'function') {
+      const remaining = (await db.worldBooks.toArray())
+        .filter(wb => wb.name === `${name}的设定集`);
+      if (remaining.length !== 1 || String(remaining[0].id) !== String(keeper.id)) {
+        throw new Error(`同名重复世界书合并未完成：应只剩 1 本，实际还剩 ${remaining.length} 本，请去世界书列表点「合并同名重复」再清一次。`);
+      }
+      state.worldBooks = state.worldBooks.filter(wb => wb.name !== `${name}的设定集`);
+      state.worldBooks.push(remaining[0]);
+    }
     return drops.length;
   }
   function cardPersonaAndGreetings(cardData) {
@@ -319,7 +344,9 @@
       }
     }
     const cardName = effective.name.trim();
-    const reusable = pickReusableCardBook(chat, cardName);
+    const reusable = options.mergeDuplicateBooks === true
+      ? pickMergeKeeperBook(chat, cardName)
+      : pickReusableCardBook(chat, cardName);
     const book = await importCardWorldBook(cardData, cardName, { chatId: chat.id, existingBook: reusable });
     let duplicateBookCount = 0;
     let mergedBookCount = 0;
@@ -347,7 +374,10 @@
     let regexCount = 0;
     try { regexCount = await importTavernRegexScripts(cardData, chat.id); } catch (e) { console.warn('[酒馆卡正则导入] 失败:', e); }
     renderChatList();
-    return { chat, book, regexCount, scriptCount, greetingCount: alternateGreetings.length, duplicateBookCount, mergedBookCount };
+    return {
+      chat, book, regexCount, scriptCount, greetingCount: alternateGreetings.length,
+      duplicateBookCount, mergedBookCount, mergeRequested: options.mergeDuplicateBooks === true
+    };
   }
 
   // 酒馆助手脚本（extensions.tavern_helper.scripts）：有些卡正则只留占位、
@@ -505,10 +535,15 @@
       if (existing) {
         const result = await updateChatFromCardData(cardData, avatarBase64, existing,
           { mergeDuplicateBooks: options.mergeDuplicateBooks === true });
+        options.onResult?.(result);
         if (!options.quiet) {
           let message = `已有角色「${existing.name}」已按新卡更新，开场白也换成新版啦，没有重复建卡。`;
           if (result.book) message += `\n\n世界书 ${result.book.content.length} 条已原地覆盖更新，不会再多出一本。`;
-          if (result.mergedBookCount > 0) message += `\n\n同名重复设定集已合并，删除其余 ${result.mergedBookCount} 本，只剩这一本啦。`;
+          if (result.mergeRequested) {
+            message += result.mergedBookCount > 0
+              ? `\n\n同名重复设定集已合并，删除其余 ${result.mergedBookCount} 本，只剩这一本啦。`
+              : `\n\n同名重复设定集已检查，没有需要删除的重复本，只剩这一本啦。`;
+          }
           if (result.duplicateBookCount > 0) message += `\n\n以前重复导入堆的同名设定集还有 ${result.duplicateBookCount} 本没删，下次导入时选「更新 + 合并同名重复世界书」，或去世界书列表点那本书的「⋯」选「合并同名重复」就能清掉。`;
           if (result.regexCount > 0) message += `\n\n卡内 ${result.regexCount} 条正则也已更新。`;
           if (result.scriptCount > 0) message += `\n\n卡内 ${result.scriptCount} 个酒馆助手脚本已装上，状态栏/封面会按卡原来的样子画。`;

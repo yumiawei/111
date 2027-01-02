@@ -426,6 +426,15 @@
     if (Array.isArray(exportData.worldBooks)) {
       for (const wb of exportData.worldBooks) {
         if (!wb || wb.id == null || worldBookIdMap.has(String(wb.id))) continue;
+        // 同名同内容已有书直接复用：重复导入小手机格式不再堆同名设定集；
+        // 内容不同的同名书（分线）才新建，不覆盖别人的。
+        const identical = (state.worldBooks || []).find(existing =>
+          existing.name === wb.name
+          && JSON.stringify(existing.content ?? null) === JSON.stringify(wb.content ?? null));
+        if (identical) {
+          worldBookIdMap.set(String(wb.id), identical.id);
+          continue;
+        }
         const createdAt = Date.now();
         const newWbId = 'wb_' + createdAt + '_' + Math.random().toString(36).substr(2, 5);
         const newWb = JSON.parse(JSON.stringify(wb));

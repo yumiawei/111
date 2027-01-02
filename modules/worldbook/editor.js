@@ -204,7 +204,12 @@
           books.length ? '这个分类还没有世界书' : '点右上角「＋」添加世界书';
         const empty = element('p', 'world-book-list-message', message);
         empty.setAttribute('role', 'status');
-        list.replaceChildren(empty);
+        const buildVersion = [...document.querySelectorAll('script[src*="?v="]')]
+          .map(script => new URL(script.src).searchParams.get('v')).find(Boolean) || '';
+        const marker = element('p', 'world-book-build-marker',
+          `世界书合并修复版${buildVersion ? ` · ${buildVersion.slice(0, 8)}` : ''}`);
+        marker.style.cssText = 'font-size: 11px; color: #999; text-align: center; margin: 2px 0 8px;';
+        list.replaceChildren(marker, empty);
         return;
       }
 
@@ -256,6 +261,14 @@
         grid.appendChild(card);
       });
       list.replaceChildren(grid);
+      // 可见版本标志：她刷新后看到这行，就说明拿到的是合并修复版代码，
+      // 不是 Via 缓存里的旧版（不用清 Cookie/网站数据）。
+      const buildVersion = [...document.querySelectorAll('script[src*="?v="]')]
+        .map(script => new URL(script.src).searchParams.get('v')).find(Boolean) || '';
+      const marker = element('p', 'world-book-build-marker',
+        `世界书合并修复版${buildVersion ? ` · ${buildVersion.slice(0, 8)}` : ''}`);
+      marker.style.cssText = 'font-size: 11px; color: #999; text-align: center; margin: 2px 0 8px;';
+      list.prepend(marker);
       if (sortMode === 'manual') {
         const hint = query ? '清空搜索后可调整顺序' : '用上下箭头调整顺序，置顶书始终在最前面';
         list.prepend(element('p', 'world-book-manual-hint', hint));

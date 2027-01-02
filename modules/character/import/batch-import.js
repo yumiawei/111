@@ -293,7 +293,7 @@
               <label style="display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 13px; color: #666;">
                 <input type="checkbox" class="batch-import-merge-books" data-card-id="${card.id}"
                        ${card.mergeDuplicateBooks ? 'checked' : ''} style="width: 18px; height: 18px; margin-top: 1px;">
-                <span>合并同名重复世界书（共 ${mergePlan.totalCount} 本，保留 1 本、删除其余 ${mergePlan.duplicateCount} 本，不可恢复；上面选「更新已有同名角色」时生效）</span>
+                <span>合并同名重复世界书（共 ${mergePlan.totalCount} 本，保留 1 本、删除其余 ${mergePlan.duplicateCount} 本，不可恢复；勾选后自动改为更新已有角色）</span>
               </label>` : ''}` : ''}
             </div>
           </div>
@@ -311,7 +311,16 @@
     document.querySelectorAll('.batch-import-merge-books').forEach(checkbox => {
       checkbox.addEventListener('change', (e) => {
         const card = pendingImportCards.find(c => c.id === e.target.dataset.cardId);
-        if (card) card.mergeDuplicateBooks = e.target.checked;
+        if (!card) return;
+        card.mergeDuplicateBooks = e.target.checked;
+        // 勾了合并就必须走更新已有角色：以前默认「新建」时勾选被静默忽略，
+        // 还多出一本。勾选当场把上面的选择切成更新，让她看得见。
+        if (e.target.checked) {
+          card.duplicateAction = 'update';
+          const select = document.querySelector(
+            `.batch-import-duplicate-action[data-card-id="${card.id}"]`);
+          if (select) select.value = 'update';
+        }
       });
     });
 
@@ -376,6 +385,8 @@
     let successCount = 0;
     let skippedCount = 0;
     let failCount = 0;
+    let mergedBookTotal = 0;
+    let remainingDuplicateTotal = 0;
     const failedCards = [];
 
     for (let i = 0; i < selectedCards.length; i++) {
@@ -413,10 +424,15 @@
         // 小手机格式走专属导入逻辑（本来就新建独立角色，不合并同名）。
         if (card.isEPhoneFormat && card.ephoneExportData) {
           await importEPhoneCharacter(card.ephoneExportData, finalAvatar, true);
-        } else if (card.duplicateAction === 'update') {
-          // 只有预览里明确选了更新，才合并到已有同名角色。
+        } else if (card.duplicateAction === 'update' || card.mergeDuplicateBooks === true) {
+          // 预览里选了更新、或勾了合并重复世界书，都走更新已有角色；
+          // 勾合并绝不能落到新建分支被静默忽略。
           await createChatFromCardData(card.cardData, finalAvatar, {
-            quiet: true, updateExisting: true, mergeDuplicateBooks: card.mergeDuplicateBooks === true
+            quiet: true, updateExisting: true, mergeDuplicateBooks: card.mergeDuplicateBooks === true,
+            onResult: result => {
+              mergedBookTotal += result.mergedBookCount || 0;
+              remainingDuplicateTotal += result.duplicateBookCount || 0;
+            }
           });
         } else {
           // 默认新建独立角色，BL/BG 等同名分线互不覆盖。
@@ -441,6 +457,8 @@
 
     // 显示结果
     let message = `✓ 成功导入 ${successCount} 个角色`;
+    if (mergedBookTotal > 0) message += `\n✓ 同名重复设定集已合并，删除其余 ${mergedBookTotal} 本`;
+    if (remainingDuplicateTotal > 0) message += `\n⚠ 还有 ${remainingDuplicateTotal} 本同名重复设定集没删（没勾合并的），去世界书列表点「⋯」选「合并同名重复」可清掉`;
     if (skippedCount > 0) message += `\n↷ 跳过 ${skippedCount} 个同名角色卡`;
     if (failCount > 0) {
       message += `\n✗ 失败 ${failCount} 个`;
