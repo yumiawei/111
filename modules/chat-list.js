@@ -185,6 +185,9 @@
     const allChats = Object.values(state.chats).filter(chat => {
       // 过滤掉联机好友（已迁移到独立的连接APP）
       if (chat.isOnlineFriend || chat.isGroupChat) return false;
+      // 分支收回原角色里切换，不在列表里另占一张角色卡；
+      // 原角色已被删的孤儿分支仍显示，免得聊天被藏没。
+      if (window.isBranchHiddenFromList?.(chat)) return false;
       return true;
     }).sort((a, b) => {
       const pinDiff = (b.isPinned || false) - (a.isPinned || false);
@@ -663,7 +666,167 @@
     });
   }
 
+  // ========== 分支收回原角色：列表只显示主线，角色内切换 ==========
+  // 分支是带 branchOf 的独立 chat 记录（记忆按 chatId 天然隔离、不串线），
+  // 只是不再在聊天列表里另占一张卡；存量分支刷新后自动收回。
+  function branchRootId(chat) {
+    let cur = chat;
+    const seen = new Set();
+    while (cur?.branchOf && state.chats[cur.branchOf] && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      cur = state.chats[cur.branchOf];
+    }
+    return cur?.id || chat?.id;
+  }
+  function isBranchHiddenFromList(chat) {
+    return !!(chat?.branchOf && state.chats[chat.branchOf] && branchRootId(chat) !== chat.id);
+  }
+  function branchFamily(chatId) {
+    const chat = state.chats[chatId];
+    if (!chat) return [];
+    const rootId = branchRootId(chat);
+    const root = state.chats[rootId];
+    if (!root) return [chat];
+    const branches = Object.values(state.chats)
+      .filter(c => c.id !== rootId && c.branchOf && branchRootId(c) === rootId)
+      .sort((a, b) => (a.branchCreatedAt || 0) - (b.branchCreatedAt || 0));
+    return [root, ...branches];
+  }
+  function branchLabel(chat, root) {
+    if (chat.id === root.id) return '主线';
+    const name = chat.name || '分支';
+    const prefix = `${root.name || ''}·`;
+    return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  }
+  function ensureBranchSwitchBtn() {
+    let btn = document.getElementById('branch-switch-btn');
+    if (btn) return btn;
+    const row = document.querySelector('.chat-header-status-row');
+    if (!row) return null;
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'branch-switch-btn';
+    btn.title = '切换主线/分支';
+    btn.setAttribute('aria-label', '切换主线或分支');
+    btn.hidden = true;
+    row.appendChild(btn);
+    return btn;
+  }
+  function updateBranchSwitchBtn(chat) {
+    const btn = ensureBranchSwitchBtn();
+    if (!btn) return;
+    const target = chat || state.chats[state.activeChatId];
+    const family = target ? branchFamily(target.id) : [];
+    if (!target || family.length < 2) { btn.hidden = true; return; }
+    const root = family[0];
+    btn.hidden = false;
+    btn.textContent = `🌿 ${branchLabel(target, root)} · 共${family.length}条线`;
+  }
+  async function renameBranch(chat, root) {
+    const current = branchLabel(chat, root);
+    const next = await showCustomPrompt('给这条分支改名', '只改分支名字，聊天和记忆都不动。', current);
+    if (next == null) return false;
+    const name = String(next).trim();
+    if (!name || name === current) return false;
+    chat.name = chat.id === root.id ? name : `${root.name || ''}·${name}`;
+    await db.chats.put(chat);
+    if (state.activeChatId === chat.id) {
+      const title = document.getElementById('chat-header-title');
+      if (title) title.textContent = chat.name;
+    }
+    renderChatList();
+    updateBranchSwitchBtn();
+    return true;
+  }
+  async function deleteBranch(chat, root) {
+    const label = branchLabel(chat, root);
+    const confirmed = await showCustomConfirm(
+      '删除这条分支',
+      `确定删除分支「${label}」吗？这条线的聊天和记忆会一并删除，不可恢复。主线和其他分支不受影响。`,
+      { confirmText: '删除分支', confirmButtonClass: 'btn-danger' }
+    );
+    if (!confirmed) return false;
+    // 这条分支下再分的子分支改挂到它的上一层，不让它们变成孤儿被藏起来
+    const children = Object.values(state.chats).filter(c => c.branchOf === chat.id);
+    for (const child of children) {
+      child.branchOf = chat.branchOf || root.id;
+      await db.chats.put(child);
+    }
+    await db.transaction('rw', db.chats, db.memories, db.imageReferences, async () => {
+      await db.chats.delete(chat.id);
+      await db.memories.where('chatId').equals(chat.id).delete();
+      await db.imageReferences.where('chatId').equals(chat.id).delete();
+    });
+    delete state.chats[chat.id];
+    if (state.activeChatId === chat.id) await openChat(root.id);
+    renderChatList();
+    updateBranchSwitchBtn();
+    showToast(`分支「${label}」已删除`, 'success');
+    return true;
+  }
+  function showBranchSwitchPanel() {
+    const current = state.chats[state.activeChatId];
+    if (!current) return;
+    const family = branchFamily(current.id);
+    if (family.length < 2) return;
+    const root = family[0];
+    document.getElementById('branch-switch-panel')?.remove();
+    const panel = document.createElement('div');
+    panel.id = 'branch-switch-panel';
+    panel.innerHTML = `
+      <div class="branch-switch-card" role="dialog" aria-label="切换主线或分支">
+        <div class="branch-switch-head"><span>🌿 ${root.name || '聊天'} · 切换线</span>
+          <button type="button" class="branch-switch-close" aria-label="关闭">✕</button></div>
+        <div class="branch-switch-list"></div>
+        <p class="branch-switch-tip">分支都在这个角色里面，不占聊天列表；每条线的聊天和记忆互不串。</p>
+      </div>`;
+    const list = panel.querySelector('.branch-switch-list');
+    family.forEach(chat => {
+      const row = document.createElement('div');
+      row.className = 'branch-switch-row' + (chat.id === current.id ? ' is-current' : '');
+      const main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'branch-switch-main';
+      const last = chat.history?.slice(-1)[0];
+      const preview = last ? String(last.content || '').replace(/\s+/g, ' ').slice(0, 28) : '';
+      main.innerHTML = `<span class="branch-switch-name"></span><span class="branch-switch-meta"></span>`;
+      main.querySelector('.branch-switch-name').textContent =
+        branchLabel(chat, root) + (chat.id === current.id ? '（当前）' : '');
+      main.querySelector('.branch-switch-meta').textContent =
+        `${chat.history?.length || 0} 条${chat.unreadCount ? ` · ${chat.unreadCount} 条未读` : ''}${preview ? ` · ${preview}` : ''}`;
+      main.addEventListener('click', async () => {
+        panel.remove();
+        if (chat.id !== state.activeChatId) await openChat(chat.id);
+        updateBranchSwitchBtn();
+      });
+      row.appendChild(main);
+      if (chat.id !== root.id) {
+        const rename = document.createElement('button');
+        rename.type = 'button'; rename.className = 'branch-switch-op'; rename.textContent = '改名';
+        rename.addEventListener('click', async () => {
+          panel.remove();
+          if (await renameBranch(chat, root)) showToast('分支已改名', 'success');
+        });
+        const del = document.createElement('button');
+        del.type = 'button'; del.className = 'branch-switch-op is-danger'; del.textContent = '删除';
+        del.addEventListener('click', async () => { panel.remove(); await deleteBranch(chat, root); });
+        row.append(rename, del);
+      }
+      list.appendChild(row);
+    });
+    panel.querySelector('.branch-switch-close').addEventListener('click', () => panel.remove());
+    panel.addEventListener('click', e => { if (e.target === panel) panel.remove(); });
+    document.body.appendChild(panel);
+  }
+  document.addEventListener('click', e => {
+    if (e.target.closest?.('#branch-switch-btn')) showBranchSwitchPanel();
+  });
+
   // ========== 全局暴露 ==========
+  window.isBranchHiddenFromList = isBranchHiddenFromList;
+  window.branchFamily = branchFamily;
+  window.updateBranchSwitchBtn = updateBranchSwitchBtn;
+  window.showBranchSwitchPanel = showBranchSwitchPanel;
   window.copyChatAsBranch = (sourceId, options) => copyPrivateChat(sourceId, { ...options, branch: true });
   window.renderChatList = renderChatList;
   window.loadMoreChats = loadMoreChats;

@@ -244,7 +244,7 @@
       state.chats[branch.id] = branch;
       renderChatList();
       await openChat(branch.id);
-      showToast('分支建好啦，旧线和存档都保留着', 'success');
+      showToast('分支建好啦，就在这个角色里，点顶栏 🌿 能切回主线', 'success');
     } catch (error) {
       console.error('建分支失败:', error);
       await showCustomAlert('建分支失败', '自动存档或复制没成功，旧线没有动。');

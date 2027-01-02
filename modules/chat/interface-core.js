@@ -1117,6 +1117,7 @@
 
     document.getElementById('chat-header-title').textContent = chat.name;
     updateOfflineQuickToggle(chat);
+    window.updateBranchSwitchBtn?.(chat);
     const statusContainer = document.getElementById('chat-header-status');
     const statusTextEl = statusContainer.querySelector('.status-text');
 

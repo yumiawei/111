@@ -67,6 +67,25 @@ test('分支复制截断历史且不带旧存档，存档函数可复用', () =>
   assert.ok(list.includes('copied.history = copied.history.slice(0, endIndex + 1)'));
   assert.ok(list.includes('delete copied.memoryArchives'));
   const frag = read('src/js-bundles/event-bindings-b/memory-and-api-history.jsfrag');
-  assert.ok(frag.includes('async function createMemoryArchive(chat, archiveName)'));
+  assert.ok(frag.includes('async function createMemoryArchive(chat, archiveName'));
   assert.ok(frag.includes('window.createMemoryArchive = createMemoryArchive'));
+});
+
+test('分支收回原角色：列表过滤 branchOf，角色内切换，存量自动收回', () => {
+  const list = read('modules/chat-list.js');
+  assert.ok(list.includes('isBranchHiddenFromList'));
+  assert.ok(list.includes('if (window.isBranchHiddenFromList?.(chat)) return false;'));
+  assert.ok(list.includes('function branchFamily'));
+  assert.ok(list.includes('branchRootId(c) === rootId'));
+  assert.ok(list.includes("btn.id = 'branch-switch-btn'"));
+  assert.ok(list.includes('showBranchSwitchPanel'));
+  // 孤儿分支（原角色已删）仍显示，不藏聊天
+  assert.ok(list.includes('state.chats[chat.branchOf]'));
+  // 删除分支确认写清不可恢复，子分支改挂上一层
+  assert.ok(list.includes('不可恢复。主线和其他分支不受影响'));
+  assert.ok(list.includes('child.branchOf = chat.branchOf || root.id'));
+  const core = read('modules/chat/interface-core.js');
+  assert.ok(core.includes('window.updateBranchSwitchBtn?.(chat)'));
+  const html = read('src/html/chat-interface.html');
+  assert.ok(html.includes('id="branch-switch-btn"'));
 });
