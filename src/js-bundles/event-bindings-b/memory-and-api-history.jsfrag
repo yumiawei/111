@@ -1121,6 +1121,218 @@ window.initEventBindingsB = function(state, db) {
       }
     }
 
+    // 合并记忆：勾选多个存档/其他线，把各时间段的长期记忆去重补进当前线。
+    // 不勾不合并（全新的人设不受影响）；合并前自动存一份备份存档，可读档恢复。
+    const mergeMemoryBtn = document.getElementById('merge-memory-btn');
+    mergeMemoryBtn?.addEventListener('click', () => {
+      const chat = state.chats[state.activeChatId];
+      if (!chat || !window.MemoryMerge) return;
+      const MM = window.MemoryMerge;
+
+      const sources = [];
+      for (const archive of sortedMemoryArchives(chat)) {
+        const data = MM.memoryDataOf(archive);
+        sources.push({ group: '本线存档', name: archive.name || '未命名存档', data, count: MM.countOf(data) });
+      }
+      for (const other of Object.values(state.chats || {})) {
+        if (!other || String(other.id) === String(chat.id)) continue;
+        const current = MM.memoryDataOf(other);
+        sources.push({ group: '其他线（当前记忆）', name: other.name || '未命名', data: current, count: MM.countOf(current) });
+        for (const archive of sortedMemoryArchives(other)) {
+          const data = MM.memoryDataOf(archive);
+          sources.push({ group: '其他线存档', name: `${other.name || '未命名'} · ${archive.name || '未命名存档'}`, data, count: MM.countOf(data) });
+        }
+      }
+      const usable = sources.filter(source => source.count > 0);
+      if (!usable.length) {
+        showCustomAlert('合并记忆', '还没有可合并的记忆：先在别的线/时间段存个档，或者等其他线攒下长期记忆再来合并。');
+        return;
+      }
+
+      let dialog = document.getElementById('memory-merge-dialog');
+      if (!dialog) {
+        dialog = document.createElement('dialog');
+        dialog.id = 'memory-merge-dialog';
+        dialog.setAttribute('aria-labelledby', 'memory-merge-title');
+        document.body.appendChild(dialog);
+      }
+      dialog.innerHTML = `
+        <div class="memory-merge-header">
+          <h2 id="memory-merge-title">合并记忆</h2>
+          <button type="button" class="memory-merge-close" aria-label="关闭">✕</button>
+        </div>
+        <div class="memory-merge-body">
+          <p class="memory-merge-hint">勾选要补进当前线的时间段（初识/暧昧/恋爱等存档或其他线），
+          只合并长期记忆，不动聊天记录和人设；不勾就不会合并，全新的人设不受影响。
+          合并前会自动存一份备份，合并后想恢复读那份备份就行。</p>
+          <input type="search" class="memory-merge-search" placeholder="搜索存档/线名…" aria-label="搜索合并来源">
+          <div class="memory-merge-sources"></div>
+          <div class="memory-merge-preview" hidden></div>
+          <p class="memory-merge-error" role="alert" hidden></p>
+        </div>
+        <div class="memory-merge-footer">
+          <button type="button" class="memory-merge-cancel">取消</button>
+          <button type="button" class="memory-merge-next" disabled>预览合并</button>
+        </div>`;
+      const sourcesBox = dialog.querySelector('.memory-merge-sources');
+      const previewBox = dialog.querySelector('.memory-merge-preview');
+      const searchInput = dialog.querySelector('.memory-merge-search');
+      const errorBox = dialog.querySelector('.memory-merge-error');
+      const cancelBtn = dialog.querySelector('.memory-merge-cancel');
+      const nextBtn = dialog.querySelector('.memory-merge-next');
+      const selected = new Set();
+      let step = 'select';
+      let plan = null;
+
+      function renderSources() {
+        const query = searchInput.value.trim().toLowerCase();
+        sourcesBox.replaceChildren();
+        let lastGroup = '';
+        usable.forEach((source, index) => {
+          if (query && !source.name.toLowerCase().includes(query)) return;
+          if (source.group !== lastGroup) {
+            lastGroup = source.group;
+            const heading = document.createElement('div');
+            heading.className = 'memory-merge-group';
+            heading.textContent = source.group;
+            sourcesBox.appendChild(heading);
+          }
+          const row = document.createElement('label');
+          row.className = 'memory-merge-source-row';
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = selected.has(index);
+          checkbox.onchange = () => {
+            if (checkbox.checked) selected.add(index); else selected.delete(index);
+            nextBtn.disabled = selected.size === 0;
+            nextBtn.textContent = selected.size ? `预览合并（已选 ${selected.size}）` : '预览合并';
+          };
+          const name = document.createElement('span');
+          name.className = 'memory-merge-source-name';
+          name.textContent = source.name;
+          const count = document.createElement('span');
+          count.className = 'memory-merge-source-count';
+          count.textContent = `${source.count} 条记忆`;
+          row.append(checkbox, name, count);
+          sourcesBox.appendChild(row);
+        });
+        if (!sourcesBox.children.length) {
+          const empty = document.createElement('div');
+          empty.className = 'memory-merge-empty';
+          empty.textContent = '没有找到匹配的存档/线';
+          sourcesBox.appendChild(empty);
+        }
+      }
+      searchInput.addEventListener('input', renderSources);
+      renderSources();
+
+      function chosenSources() {
+        return [...selected].sort((a, b) => a - b)
+          .map(index => ({ name: usable[index].name, data: usable[index].data }));
+      }
+
+      function showSelect() {
+        step = 'select';
+        previewBox.hidden = true;
+        sourcesBox.hidden = false;
+        searchInput.hidden = false;
+        errorBox.hidden = true;
+        cancelBtn.textContent = '取消';
+        nextBtn.disabled = selected.size === 0;
+        nextBtn.textContent = selected.size ? `预览合并（已选 ${selected.size}）` : '预览合并';
+      }
+
+      function showPreview() {
+        const fingerprint = window.normalMemoryManager?.fingerprint;
+        plan = MM.merge(MM.memoryDataOf(chat), chosenSources(), { planOnly: true, fingerprint });
+        step = 'preview';
+        sourcesBox.hidden = true;
+        searchInput.hidden = true;
+        previewBox.hidden = false;
+        errorBox.hidden = true;
+        cancelBtn.textContent = '返回';
+        nextBtn.disabled = plan.added.length === 0;
+        nextBtn.textContent = plan.added.length ? `确认合并 ${plan.added.length} 条` : '没有新记忆可合并';
+        previewBox.replaceChildren();
+        const summary = document.createElement('p');
+        summary.className = 'memory-merge-summary';
+        summary.textContent = plan.added.length
+          ? `将补进当前线 ${plan.added.length} 条新记忆（重复/对不上证据的 ${plan.skipped} 条自动跳过）。合并前先自动备份当前状态。`
+          : `勾选的时间段记忆当前线都已经有了（${plan.skipped} 条重复），不用合并。`;
+        previewBox.appendChild(summary);
+        let lastSource = '';
+        for (const item of plan.added) {
+          if (item.source !== lastSource) {
+            lastSource = item.source;
+            const heading = document.createElement('div');
+            heading.className = 'memory-merge-group';
+            heading.textContent = `来自「${item.source}」`;
+            previewBox.appendChild(heading);
+          }
+          const row = document.createElement('div');
+          row.className = 'memory-merge-preview-row';
+          const tag = document.createElement('span');
+          tag.className = 'memory-merge-tag';
+          tag.textContent = item.label;
+          const text = document.createElement('span');
+          text.className = 'memory-merge-preview-text';
+          text.textContent = item.text;
+          row.append(tag, text);
+          previewBox.appendChild(row);
+        }
+        dialog.querySelector('.memory-merge-body').scrollTop = 0;
+      }
+
+      dialog.querySelector('.memory-merge-close').onclick = () => dialog.close();
+      cancelBtn.onclick = () => { if (step === 'preview') showSelect(); else dialog.close(); };
+      nextBtn.onclick = async () => {
+        if (step === 'select') { showPreview(); return; }
+        if (!plan?.added.length) return;
+        cancelBtn.disabled = nextBtn.disabled = true;
+        errorBox.hidden = true;
+        nextBtn.textContent = '合并中…';
+        try {
+          if (window.normalMemoryManager?.locks.has(chat)) throw new Error('请先暂停普通记忆梳理再合并');
+          if (window.GroupMemory?.locks.has(String(chat.id))) throw new Error('请先停止本群记忆总结再合并');
+          // 合并前自动备份：备份失败就不合并，当前记忆原样不动。
+          const backup = await createMemoryArchive(chat,
+            `合并记忆前自动备份 ${formatArchiveTime(Date.now())}`);
+          const snapshot = JSON.parse(JSON.stringify({
+            longTermMemory: chat.longTermMemory ?? null,
+            structuredMemory: chat.structuredMemory ?? null,
+            normalMemory: chat.normalMemory ?? null,
+            variableMemory: chat.variableMemory ?? null,
+            groupMemory: chat.groupMemory ?? null
+          }));
+          let result;
+          try {
+            result = MM.merge(chat, chosenSources(), {
+              fingerprint: window.normalMemoryManager?.fingerprint
+            });
+            await db.chats.put(chat);
+          } catch (mergeError) {
+            Object.assign(chat, snapshot);
+            throw mergeError;
+          }
+          window.normalMemoryManager?.notify?.(chat);
+          renderMemoryArchiveList();
+          dialog.close();
+          await showCustomAlert('合并完成',
+            `已把 ${result.added.length} 条记忆补进当前线（跳过重复 ${result.skipped} 条）。\n\n合并前的状态已存为「${backup.name}」，想恢复读那份存档就行。`);
+        } catch (error) {
+          console.error('合并记忆失败:', error);
+          errorBox.textContent = `合并失败：${error.message || '请重试'}。当前记忆没有被改动。`;
+          errorBox.hidden = false;
+          nextBtn.textContent = `确认合并 ${plan.added.length} 条`;
+        } finally {
+          cancelBtn.disabled = false;
+          nextBtn.disabled = !plan?.added.length;
+        }
+      };
+
+      dialog.showModal();
+    });
+
     // ==================== 记忆库功能结束 ====================
 
     // ==================== API调用历史查看功能 ====================
