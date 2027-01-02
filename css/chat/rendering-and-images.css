@@ -723,3 +723,5 @@
 #phone-screen .message-wrapper.user.offline-tavern .message-bubble { flex-direction: column !important; }
 #phone-screen .message-wrapper.user.offline-tavern .offline-tavern-header { justify-content: flex-start; text-align: left; }
 #phone-screen .message-wrapper.user.offline-tavern .message-bubble .content { text-align: left; }
+/* 同一轮拆分条的后续条（无头像头）贴紧上一条，像酒馆一条消息的续段 */
+#phone-screen .message-wrapper.offline-tavern-continuation { margin-top: -6px; }

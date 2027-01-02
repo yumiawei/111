@@ -699,24 +699,81 @@
     const myNickname = chat.settings.myNickname || '我';
     // 线下版式可切换：默认酒馆全宽版（头像名字在上、长文铺满、状态栏整行），
     // 设置里选原气泡版（offlineLayout='bubble'）就完全回到之前的样子。
-    // AI 线下长文是 offline_text；用户自己的线下消息是普通 text，和角色一样
-    // 全宽。靠前后最近的线下长文认出来：连发几条用户句也跳过同类继续找，
-    // 撞到线上 AI 消息就停，线上消息不受影响。
-    const nearOfflineText = dir => {
-      for (let i = historyIndex + dir; i >= 0 && i < historyList.length; i += dir) {
-        const m = historyList[i];
-        if (m.type === 'offline_text') return true;
-        if (!(m.role === 'user' && (!m.type || m.type === 'text'))) return false;
+    // 一轮线下会被拆成好几条存：首部 status(text) → 正文(offline_text)
+    // → 附加卡(text) → 尾部 status(text) → 图片(extras)，只有正文标了
+    // offline_text。只认这一条就会只有正文全宽、其余窄气泡（谈天序截图），
+    // 用户那条还被 status 隔开、邻居判定也断。所以按「整轮」判定：
+    // 角色侧以用户消息为界的连续角色块里只要有一条 offline_text，
+    // 整块（状态/卡片/图片/语音等拆分条）都全宽；用户侧看紧随其后的
+    // 角色块是不是线下轮，连发几条、发图片都算。线上轮没有锚点，
+    // 保持气泡。当前正处线下且是最后一轮时，即使正文没标 offline_text
+    // （归一没并成正文的旧轮次）也整轮全宽。
+    // offline-tavern-classifier:start
+    const isOfflineTavernMessage = (history, index, settings) => {
+      if (!settings || settings.offlineLayout === 'bubble') return false;
+      const current = history[index];
+      if (!current || current.actorType === 'pet') return current?.type === 'offline_text';
+      if (['narration', 'pat_message', 'recalled_message', 'post_deleted_notice',
+        'thought_chain_block', 'mcp_activity', 'pending_group_reply'].includes(current.type)) return false;
+      const transparent = m => !m || m.role === 'system' || m.isHidden
+        || ['narration', 'pat_message', 'recalled_message', 'post_deleted_notice',
+          'thought_chain_block', 'mcp_activity', 'pending_group_reply'].includes(m.type);
+      const isAnchor = m => m && (m.type === 'offline_text' || m.offlineTurn === true);
+      // 从 start 起向 dir 走完一个连续角色块（跳过系统/隐藏条），
+      // 撞到用户消息或历史两端停。返回 {anchor, end}：块内有无锚点、
+      // 停在哪（end 为块外第一条的下标，dir=1 时即块后第一条）。
+      const scanAssistantBlock = (start, dir) => {
+        let anchor = false;
+        let i = start;
+        while (i >= 0 && i < history.length) {
+          const m = history[i];
+          if (transparent(m)) { i += dir; continue; }
+          if (m.role !== 'assistant') break;
+          if (isAnchor(m)) anchor = true;
+          i += dir;
+        }
+        return { anchor, end: i };
+      };
+      if (current.role === 'assistant') {
+        const back = scanAssistantBlock(index, -1);
+        const fwd = scanAssistantBlock(index, 1);
+        if (back.anchor || fwd.anchor) return true;
+        // 当前线下模式的最后一轮：块后没有用户新消息，就算线下轮。
+        return settings.isOfflineMode === true
+          && !history.slice(fwd.end).some(m => m && m.role === 'user' && !transparent(m));
+      }
+      if (current.role === 'user') {
+        if (isAnchor(current)) return true;
+        // 跳过连发的用户条与系统条，看紧随的角色块是不是线下轮。
+        let i = index + 1;
+        while (i < history.length && (transparent(history[i]) || history[i].role === 'user')) i++;
+        if (i < history.length && history[i].role === 'assistant') {
+          return scanAssistantBlock(i, 1).anchor;
+        }
+        // 还没等到回复：正处线下模式的尾部用户条也全宽。
+        return settings.isOfflineMode === true;
       }
       return false;
     };
-    const offlineTavernLayout = chat.settings.offlineLayout !== 'bubble' && (
-      msg.type === 'offline_text'
-      || (isUser && (!msg.type || msg.type === 'text') && typeof msg.content === 'string' && (
-        (chat.settings.isOfflineMode === true && historyIndex === historyList.length - 1)
-        || nearOfflineText(1) || nearOfflineText(-1))));
+    // offline-tavern-classifier:end
+    const offlineTavernLayout = historyIndex >= 0
+      ? isOfflineTavernMessage(historyList, historyIndex, chat.settings)
+      : chat.settings.offlineLayout !== 'bubble' && msg.type === 'offline_text';
+    // 同一轮拆分条只在第一条出头像名字头，后面的状态/卡片/图片直接接上，
+    // 不每条重复一遍头。群聊换发言人仍出头。
+    const offlineTavernContinuation = offlineTavernLayout && historyIndex > 0 && (() => {
+      for (let i = historyIndex - 1; i >= 0; i--) {
+        const m = historyList[i];
+        if (!m || m.role === 'system' || m.isHidden
+          || ['narration', 'pat_message', 'thought_chain_block', 'mcp_activity'].includes(m.type)) continue;
+        return m.role === msg.role
+          && (isUser || (m.senderId || m.senderName || '') === (msg.senderId || msg.senderName || ''))
+          && isOfflineTavernMessage(historyList, i, chat.settings);
+      }
+      return false;
+    })();
     const wrapper = document.createElement('div');
-    wrapper.className = `message-wrapper ${isUser ? 'user' : 'ai'}${offlineTavernLayout ? ' offline-tavern' : ''}`;
+    wrapper.className = `message-wrapper ${isUser ? 'user' : 'ai'}${offlineTavernLayout ? ' offline-tavern' : ''}${offlineTavernContinuation ? ' offline-tavern-continuation' : ''}`;
     if (msg.actorType === 'pet') wrapper.classList.add('pet-message');
     if (msg.isHidden) {
       wrapper.classList.add('hidden-revealed');
@@ -1678,13 +1735,13 @@
         : (msg.senderName || chat.name || chat.originalName || '角色');
       const floor = historyIndex >= 0 ? `#${historyIndex + 1} · ` : '';
       bubble.innerHTML = `
-                <div class="offline-tavern-header">
+                ${offlineTavernContinuation ? '' : `<div class="offline-tavern-header">
                     ${avatarGroupHtml}
                     <div class="offline-tavern-head-text">
                         <div class="offline-tavern-name">${escapeHTML(headerName)}</div>
                         <div class="offline-tavern-meta">${escapeHTML(floor + timestampEl.textContent)}</div>
                     </div>
-                </div>
+                </div>`}
                 <div class="content">
                     ${quoteHtml}
                     ${contentHtml}
