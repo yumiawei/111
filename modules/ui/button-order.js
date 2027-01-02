@@ -24,7 +24,7 @@ const CHAT_BUTTON_ORDER_GROUPS = [
     container: '#message-actions-modal .custom-modal-footer',
     defaults: ['view-thought-chain-btn', 'edit-message-btn', 'copy-message-btn', 'copy-timestamp-btn',
       'recall-message-btn', 'publish-to-announcement-btn', 'translate-message-btn', 'quote-message-btn',
-      'forward-message-btn', 'select-message-btn', 'delete-message-btn', 'erase-message-btn',
+      'forward-message-btn', 'select-message-btn', 'reroll-from-message-btn', 'branch-from-message-btn', 'delete-message-btn', 'erase-message-btn',
       'discuss-message-btn', 'download-ai-voice-btn', 'regenerate-ai-voice-btn'] }
 ];
 

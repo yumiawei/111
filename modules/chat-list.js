@@ -563,17 +563,24 @@
 
 
 
-  async function copyPrivateChat(sourceId) {
+  async function copyPrivateChat(sourceId, options = {}) {
     const id = `chat_${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`;
     const tables = [db.chats, db.memories, db.callRecords, db.videoAttachments, db.imageReferences, db.generationPreferences];
     return db.transaction('rw', tables, async () => {
       // IndexedDB returns a detached record. Publish it to the list only after the transaction commits.
       const copied = await db.chats.get(sourceId);
-      if (!copied || copied.isGroup || copied.isOnlineFriend || copied.isGroupChat) throw new Error('只能复制单聊角色。');
+      if (!copied) throw new Error('找不到原聊天。');
+      if (!options.branch && (copied.isGroup || copied.isOnlineFriend || copied.isGroupChat)) throw new Error('只能复制单聊角色。');
 
       copied.id = id;
       copied.originalName ||= copied.name;
-      copied.name = '副本';
+      copied.name = options.name || '副本';
+      if (options.branch) {
+        copied.branchOf = sourceId;
+        copied.branchAtTimestamp = options.historyEndTimestamp ?? null;
+        copied.branchCreatedAt = Date.now();
+        delete copied.memoryArchives;
+      }
       copied.unreadCount = 0;
       copied.settings ||= {};
       if (!copied.settings.linkedWorldBookIds && copied.settings.linkedWorldBookId) {
@@ -587,6 +594,11 @@
       window.normalMemoryManager?.rebindCopiedSources(copied, sourceId);
 
       copied.history ||= [];
+      if (options.branch && options.historyEndTimestamp != null) {
+        const endIndex = copied.history.findIndex(message => message.timestamp === options.historyEndTimestamp);
+        if (endIndex < 0) throw new Error('找不到分支起点的消息。');
+        copied.history = copied.history.slice(0, endIndex + 1);
+      }
       const mediaIds = [...new Set(copied.history.map(message => message.video?.mediaId).filter(Boolean))];
       const mediaMap = new Map();
       const media = (await db.videoAttachments.bulkGet(mediaIds)).filter(Boolean).map((row, index) => {
@@ -652,6 +664,7 @@
   }
 
   // ========== 全局暴露 ==========
+  window.copyChatAsBranch = (sourceId, options) => copyPrivateChat(sourceId, { ...options, branch: true });
   window.renderChatList = renderChatList;
   window.loadMoreChats = loadMoreChats;
   window.switchToChatListView = switchToChatListView;

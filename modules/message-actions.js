@@ -150,6 +150,115 @@
     });
   });
 
+
+  // ========== 从这里重roll / 从这里建分支 ==========
+  // 纯计算部分单独放，方便测试：给定历史和选中时间戳，算截断点和删除条数。
+  function planRerollFromMessage(history, timestamp) {
+    const index = (history || []).findIndex(m => m.timestamp === timestamp);
+    if (index < 0) return null;
+    const message = history[index];
+    // 选 AI 消息：删这条及之后，重新生成这条回复；
+    // 选用户消息：保留这条，删它之后，重新生成回复。
+    const keepUntil = message.role === 'assistant' ? index : index + 1;
+    if (keepUntil <= 0) return null;
+    const hasUserContext = history.slice(0, keepUntil).some(m => m.role === 'user' && !m.isHidden);
+    if (!hasUserContext) return null;
+    return { index, keepUntil, removeCount: history.length - keepUntil, message };
+  }
+  window.planRerollFromMessage = planRerollFromMessage;
+
+  function branchTimeLabel(date = new Date()) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  async function autoArchiveBefore(chat, label) {
+    if (typeof window.createMemoryArchive !== 'function') throw new Error('存档功能还没准备好');
+    return window.createMemoryArchive(chat, `${label} ${branchTimeLabel()}`);
+  }
+
+  async function rerollFromMessage(timestamp) {
+    const chatId = state.activeChatId;
+    const chat = state.chats[chatId];
+    if (!chat) return;
+    if (window.GenerationAdjustments?.isBusy(chatId)) {
+      await showCustomAlert('正在生成', '等这一轮生成完再重roll哦。');
+      return;
+    }
+    const plan = planRerollFromMessage(chat.history, timestamp);
+    if (!plan) {
+      await showCustomAlert('不能从这里重roll', '这条前面没有可回复的用户消息，换一条试试。');
+      return;
+    }
+    const confirmed = await showCustomConfirm(
+      '从这里重roll',
+      `将删除这条${plan.message.role === 'assistant' ? '及' : '之后'}共 ${plan.removeCount} 条消息，然后重新生成回复。删除前会自动存一份档到记忆库，删错了可以读档回来。确定重roll吗？`,
+      { confirmButtonClass: 'btn-danger', confirmText: '存档并重roll' }
+    );
+    if (!confirmed || state.chats[chatId] !== chat) return;
+    // 重新核对位置，确认期间历史可能已变
+    const fresh = planRerollFromMessage(chat.history, timestamp);
+    if (!fresh) return;
+    try {
+      await autoArchiveBefore(chat, '重roll前自动存档');
+    } catch (error) {
+      console.error('重roll前自动存档失败:', error);
+      await showCustomAlert('存档失败', '自动存档没成功，为免删了找不回，这次没有重roll。');
+      return;
+    }
+    const previousHistory = chat.history;
+    chat.history = chat.history.slice(0, fresh.keepUntil);
+    const base = JSON.stringify(chat.history);
+    await db.chats.put(chat);
+    if (state.activeChatId === chatId) await renderChatInterface(chatId);
+    await triggerAiResponse({ chatId, manual: true, apiAction: '从这里重roll', apiTrigger: '点从这里重roll',
+      apiMessage: fresh.message.role === 'assistant' ? fresh.message : undefined });
+    // 生成失败/没新消息时恢复原历史，存档也还在，双保险
+    if (JSON.stringify(chat.history) === base) {
+      chat.history = previousHistory;
+      await db.chats.put(chat);
+      if (state.activeChatId === chatId) await renderChatInterface(chatId);
+    }
+    renderChatList();
+  }
+
+  async function branchFromMessage(timestamp) {
+    const chatId = state.activeChatId;
+    const chat = state.chats[chatId];
+    if (!chat || !chat.history.some(m => m.timestamp === timestamp)) return;
+    const afterCount = chat.history.length - chat.history.findIndex(m => m.timestamp === timestamp) - 1;
+    const confirmed = await showCustomConfirm(
+      '从这里建分支',
+      `先把当前整条线自动存档到记忆库，再从这条消息分出一条新线${afterCount > 0 ? `（这条之后的 ${afterCount} 条只留在旧线）` : ''}。旧线完整保留，随时能切回去。确定建分支吗？`,
+      { confirmText: '存档并建分支' }
+    );
+    if (!confirmed || state.chats[chatId] !== chat) return;
+    try {
+      await autoArchiveBefore(chat, '分支前自动存档');
+      const branch = await window.copyChatAsBranch(chatId, {
+        name: `${chat.name || '聊天'}·分支 ${branchTimeLabel()}`,
+        historyEndTimestamp: timestamp
+      });
+      state.chats[branch.id] = branch;
+      renderChatList();
+      await openChat(branch.id);
+      showToast('分支建好啦，旧线和存档都保留着', 'success');
+    } catch (error) {
+      console.error('建分支失败:', error);
+      await showCustomAlert('建分支失败', '自动存档或复制没成功，旧线没有动。');
+    }
+  }
+
+  [['reroll-from-message-btn', rerollFromMessage], ['branch-from-message-btn', branchFromMessage]]
+    .forEach(([id, handler]) => {
+      document.getElementById(id)?.addEventListener('click', () => {
+        const timestamp = activeMessageTimestamp;
+        if (timestamp == null) return;
+        hideMessageActions();
+        handler(timestamp);
+      });
+    });
+
   document.getElementById('download-ai-voice-btn')?.addEventListener('click', () => {
     const timestamp = activeMessageTimestamp;
     const chatId = state.activeChatId;

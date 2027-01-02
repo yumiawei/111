@@ -444,17 +444,8 @@ window.initEventBindingsB = function(state, db) {
       };
     }
 
-    // 保存记忆存档
-    document.getElementById('save-memory-archive-btn').addEventListener('click', async () => {
-      if (!state.activeChatId) return;
-      const chat = state.chats[state.activeChatId];
-
-      // 弹出输入框让用户命名
-      const archiveName = await showCustomPrompt('保存记忆存档', '请为这个存档命名：', '');
-      if (!archiveName || !archiveName.trim()) {
-        return; // 用户取消或未输入
-      }
-
+    // 保存记忆存档（整包快照；分支/重roll 前自动存档也走这里）
+    async function createMemoryArchive(chat, archiveName) {
       try {
         const personaBundle = capturePersonaBundle(chat);
         const offlineSettings = captureOfflineSettings(chat);
@@ -604,10 +595,23 @@ window.initEventBindingsB = function(state, db) {
         };
 
         await updateMemoryArchives(chat, archives => [...archives, archive]);
-
-        await showCustomAlert('保存成功', `存档"${archiveName}"已保存，人设、线下设置、心声、世界书、正则、预设和状况栏也一起存好啦！`);
+        return archive;
       } catch (error) {
         console.error('保存记忆存档失败:', error);
+        throw error;
+      }
+    }
+    window.createMemoryArchive = createMemoryArchive;
+
+    document.getElementById('save-memory-archive-btn').addEventListener('click', async () => {
+      if (!state.activeChatId) return;
+      const chat = state.chats[state.activeChatId];
+      const archiveName = await showCustomPrompt('保存记忆存档', '请为这个存档命名：', '');
+      if (!archiveName || !archiveName.trim()) return;
+      try {
+        await createMemoryArchive(chat, archiveName.trim());
+        await showCustomAlert('保存成功', `存档"${archiveName.trim()}"已保存，人设、线下设置、心声、世界书、正则、预设和状况栏也一起存好啦！`);
+      } catch (error) {
         await showCustomAlert('保存失败', '保存记忆存档时出错，请重试。');
       }
     });
