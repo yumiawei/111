@@ -1219,6 +1219,8 @@
       offlineMaxInput.value = chat.settings.offlineMaxLength || 2000;
       const offlineContinuousToggle = document.getElementById('offline-continuous-layout-toggle');
       if (offlineContinuousToggle) offlineContinuousToggle.checked = chat.settings.offlineContinuousLayout || false;
+      const offlineLayoutSelect = document.getElementById('offline-layout-select');
+      if (offlineLayoutSelect) offlineLayoutSelect.value = chat.settings.offlineLayout === 'bubble' ? 'bubble' : 'tavern';
       await renderOfflinePresetSelector(chat);
       await window.StatusBarPresets?.renderSelect(chat);
 

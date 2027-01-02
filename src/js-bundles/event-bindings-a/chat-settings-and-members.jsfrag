@@ -609,6 +609,8 @@
         chat.settings.offlinePresetId = document.getElementById('offline-preset-select').value || null;
         const offlineContinuousEl = document.getElementById('offline-continuous-layout-toggle');
         if (offlineContinuousEl) chat.settings.offlineContinuousLayout = offlineContinuousEl.checked;
+        const offlineLayoutEl = document.getElementById('offline-layout-select');
+        if (offlineLayoutEl) chat.settings.offlineLayout = offlineLayoutEl.value === 'bubble' ? 'bubble' : 'tavern';
         
         if (oldOfflineModeState === true && newOfflineModeState === false) {
           const switchInstruction = {
@@ -724,6 +726,8 @@
         chat.settings.offlinePresetId = document.getElementById('offline-preset-select').value || null;
         const offlineContinuousEl = document.getElementById('offline-continuous-layout-toggle');
         if (offlineContinuousEl) chat.settings.offlineContinuousLayout = offlineContinuousEl.checked;
+        const offlineLayoutEl = document.getElementById('offline-layout-select');
+        if (offlineLayoutEl) chat.settings.offlineLayout = offlineLayoutEl.value === 'bubble' ? 'bubble' : 'tavern';
 
         // 保存表情包识图设置
         chat.settings.enableStickerVision = document.getElementById('enable-sticker-vision-checkbox').checked;

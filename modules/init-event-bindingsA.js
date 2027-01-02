@@ -4439,6 +4439,8 @@ window.initEventBindingsA = async function(state, db) {
       offlineMaxInput.value = chat.settings.offlineMaxLength || 2000;
       const offlineContinuousToggle = document.getElementById('offline-continuous-layout-toggle');
       if (offlineContinuousToggle) offlineContinuousToggle.checked = chat.settings.offlineContinuousLayout || false;
+      const offlineLayoutSelect = document.getElementById('offline-layout-select');
+      if (offlineLayoutSelect) offlineLayoutSelect.value = chat.settings.offlineLayout === 'bubble' ? 'bubble' : 'tavern';
       await renderOfflinePresetSelector(chat);
       await window.StatusBarPresets?.renderSelect(chat);
 
@@ -5065,6 +5067,8 @@ window.initEventBindingsA = async function(state, db) {
         chat.settings.offlinePresetId = document.getElementById('offline-preset-select').value || null;
         const offlineContinuousEl = document.getElementById('offline-continuous-layout-toggle');
         if (offlineContinuousEl) chat.settings.offlineContinuousLayout = offlineContinuousEl.checked;
+        const offlineLayoutEl = document.getElementById('offline-layout-select');
+        if (offlineLayoutEl) chat.settings.offlineLayout = offlineLayoutEl.value === 'bubble' ? 'bubble' : 'tavern';
         
         if (oldOfflineModeState === true && newOfflineModeState === false) {
           const switchInstruction = {
@@ -5180,6 +5184,8 @@ window.initEventBindingsA = async function(state, db) {
         chat.settings.offlinePresetId = document.getElementById('offline-preset-select').value || null;
         const offlineContinuousEl = document.getElementById('offline-continuous-layout-toggle');
         if (offlineContinuousEl) chat.settings.offlineContinuousLayout = offlineContinuousEl.checked;
+        const offlineLayoutEl = document.getElementById('offline-layout-select');
+        if (offlineLayoutEl) chat.settings.offlineLayout = offlineLayoutEl.value === 'bubble' ? 'bubble' : 'tavern';
 
         // 保存表情包识图设置
         chat.settings.enableStickerVision = document.getElementById('enable-sticker-vision-checkbox').checked;

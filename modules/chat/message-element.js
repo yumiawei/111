@@ -697,8 +697,18 @@
 
     const isUser = msg.role === 'user';
     const myNickname = chat.settings.myNickname || '我';
+    // 线下版式可切换：默认酒馆全宽版（头像名字在上、长文铺满、状态栏整行），
+    // 设置里选原气泡版（offlineLayout='bubble'）就完全回到之前的样子。
+    // AI 线下长文是 offline_text；用户那条是普通 text，靠相邻的线下长文
+    // （或当前正处线下模式）认出来，线上消息不受影响。
+    const offlineTavernLayout = chat.settings.offlineLayout !== 'bubble' && (
+      msg.type === 'offline_text'
+      || (isUser && (!msg.type || msg.type === 'text') && typeof msg.content === 'string' && (
+        (chat.settings.isOfflineMode === true && historyIndex === historyList.length - 1)
+        || historyList[historyIndex + 1]?.type === 'offline_text'
+        || historyList[historyIndex - 1]?.type === 'offline_text')));
     const wrapper = document.createElement('div');
-    wrapper.className = `message-wrapper ${isUser ? 'user' : 'ai'}`;
+    wrapper.className = `message-wrapper ${isUser ? 'user' : 'ai'}${offlineTavernLayout ? ' offline-tavern' : ''}`;
     if (msg.actorType === 'pet') wrapper.classList.add('pet-message');
     if (msg.isHidden) {
       wrapper.classList.add('hidden-revealed');
@@ -1654,13 +1664,33 @@
     if (hasTavernScripts && typeof contentHtml === 'string') {
       contentHtml = renderBracketStatusInHtml(contentHtml);
     }
-    bubble.innerHTML = `
+    if (offlineTavernLayout) {
+      const headerName = isUser
+        ? (window.RemarkNames?.participantNames(chat).user || myNickname)
+        : (msg.senderName || chat.name || chat.originalName || '角色');
+      const floor = historyIndex >= 0 ? `#${historyIndex + 1} · ` : '';
+      bubble.innerHTML = `
+                <div class="offline-tavern-header">
+                    ${avatarGroupHtml}
+                    <div class="offline-tavern-head-text">
+                        <div class="offline-tavern-name">${escapeHTML(headerName)}</div>
+                        <div class="offline-tavern-meta">${escapeHTML(floor + timestampEl.textContent)}</div>
+                    </div>
+                </div>
+                <div class="content">
+                    ${quoteHtml}
+                    ${contentHtml}
+                </div>
+            `;
+    } else {
+      bubble.innerHTML = `
                 ${avatarGroupHtml}
                 <div class="content">
                     ${quoteHtml}
                     ${contentHtml}
                 </div>
             `;
+    }
     if (hasTavernScripts) {
       try {
         window.TavernHelperRuntime.attach(bubble, chat, msg, rawContent,

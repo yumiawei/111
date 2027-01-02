@@ -672,3 +672,42 @@
   object-fit: contain !important;
   box-sizing: border-box;
 }
+
+/* 线下酒馆全宽版：头像名字在上、长文铺满整行、状态栏卡整行不挤窄。
+   原气泡版不加 .offline-tavern，样式完全不变；线上消息也不受影响。 */
+#phone-screen .message-wrapper.offline-tavern {
+  max-width: 100%; width: 100%; align-self: stretch; align-items: stretch;
+  box-sizing: border-box; margin: 6px 0 14px;
+}
+#phone-screen .message-wrapper.offline-tavern .sender-name { display: none; }
+#phone-screen .message-wrapper.offline-tavern .message-content-row {
+  width: 100%; flex-direction: column; align-items: stretch; gap: 0;
+}
+#phone-screen .message-wrapper.offline-tavern .message-content-row > .timestamp { display: none; }
+#phone-screen .message-wrapper.offline-tavern .message-bubble {
+  flex: 1 1 auto; min-width: 0; max-width: 100%; width: 100%;
+  flex-direction: column; align-items: stretch; gap: 8px; box-sizing: border-box;
+}
+#phone-screen .offline-tavern-header {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 2px 2px 0;
+}
+#phone-screen .offline-tavern-header .avatar-group { flex-shrink: 0; }
+#phone-screen .offline-tavern-header .avatar { width: 44px; height: 44px; border-radius: 12px; }
+#phone-screen .offline-tavern-head-text { min-width: 0; }
+#phone-screen .offline-tavern-name {
+  font-size: 16px; font-weight: 700; line-height: 1.25;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#phone-screen .offline-tavern-meta { font-size: 12px; opacity: .55; line-height: 1.4; margin-top: 2px; }
+#phone-screen .message-wrapper.offline-tavern .message-bubble .content {
+  flex: 1 1 auto; min-width: 0; max-width: 100%; width: 100%; box-sizing: border-box;
+  padding: 14px 16px; border-radius: 14px; line-height: 1.75;
+  background-color: rgba(255, 255, 255, 0.85);
+  overflow-wrap: break-word; word-break: break-word;
+}
+/* 状态栏/整页卡/脚本 iframe 在全宽版里整行放下，不再被气泡内边距挤窄 */
+#phone-screen .message-wrapper.offline-tavern .message-bubble.is-card-like .content { padding: 0; background: transparent; }
+#phone-screen .message-wrapper.offline-tavern .content :is(.rr-card-scope, iframe[data-rr-card-frame], iframe[data-tavern-helper-frame], .tavern-helper-holder) {
+  width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box;
+}
+#phone-screen .message-wrapper.offline-tavern .content img { max-width: 100%; height: auto; }
