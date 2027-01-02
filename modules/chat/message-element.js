@@ -701,13 +701,13 @@
     // 设置里选原气泡版（offlineLayout='bubble'）就完全回到之前的样子。
     // 一轮线下会被拆成好几条存：首部 status(text) → 正文(offline_text)
     // → 附加卡(text) → 尾部 status(text) → 图片(extras)，只有正文标了
-    // offline_text。只认这一条就会只有正文全宽、其余窄气泡（谈天序截图），
-    // 用户那条还被 status 隔开、邻居判定也断。所以按「整轮」判定：
-    // 角色侧以用户消息为界的连续角色块里只要有一条 offline_text，
-    // 整块（状态/卡片/图片/语音等拆分条）都全宽；用户侧看紧随其后的
-    // 角色块是不是线下轮，连发几条、发图片都算。线上轮没有锚点，
-    // 保持气泡。当前正处线下且是最后一轮时，即使正文没标 offline_text
-    // （归一没并成正文的旧轮次）也整轮全宽。
+    // offline_text。但不能按「连续角色块」整块套全宽：切换模式后点推进/
+    // 继续时没有用户消息隔开，切换前的线上气泡和线下正文会落在同一块里，
+    // 整块判定就把线上也弄成全宽（谈天序截图）。所以按轮次判定：
+    // ①模式切换的隐藏系统指令是硬边界，不再当透明条跳过；
+    // ②新消息落库带 offlineTurn 模式戳，戳了线上的永不全宽；
+    // ③旧历史以 offline_text 为锚，只带它前面紧邻的 status 和后面
+    //   附加卡/尾栏/图片/语音，普通短气泡、引用、表情包是线上轮，停。
     // offline-tavern-classifier:start
     const isOfflineTavernMessage = (history, index, settings) => {
       if (!settings || settings.offlineLayout === 'bubble') return false;
@@ -715,41 +715,73 @@
       if (!current || current.actorType === 'pet') return current?.type === 'offline_text';
       if (['narration', 'pat_message', 'recalled_message', 'post_deleted_notice',
         'thought_chain_block', 'mcp_activity', 'pending_group_reply'].includes(current.type)) return false;
-      const transparent = m => !m || m.role === 'system' || m.isHidden
+      const isModeSwitch = m => !!m && (m.modeSwitch === 'online' || m.modeSwitch === 'offline'
+        || (m.role === 'system' && typeof m.content === 'string'
+          && /系统指令/.test(m.content) && /(模式已切换|场景已切换)/.test(m.content)));
+      const transparent = m => !!m && !isModeSwitch(m) && (m.role === 'system' || m.isHidden
         || ['narration', 'pat_message', 'recalled_message', 'post_deleted_notice',
-          'thought_chain_block', 'mcp_activity', 'pending_group_reply'].includes(m.type);
-      const isAnchor = m => m && (m.type === 'offline_text' || m.offlineTurn === true);
-      // 从 start 起向 dir 走完一个连续角色块（跳过系统/隐藏条），
-      // 撞到用户消息或历史两端停。返回 {anchor, end}：块内有无锚点、
-      // 停在哪（end 为块外第一条的下标，dir=1 时即块后第一条）。
-      const scanAssistantBlock = (start, dir) => {
-        let anchor = false;
-        let i = start;
-        while (i >= 0 && i < history.length) {
-          const m = history[i];
-          if (transparent(m)) { i += dir; continue; }
-          if (m.role !== 'assistant') break;
-          if (isAnchor(m)) anchor = true;
-          i += dir;
+          'thought_chain_block', 'mcp_activity', 'pending_group_reply'].includes(m.type));
+      const isAnchor = m => !!m && (m.type === 'offline_text' || m.offlineTurn === true);
+      const onlineOnly = m => ['quote_reply', 'sticker'].includes(m?.type);
+      const textOf = m => typeof m?.content === 'string' ? m.content.trim() : '';
+      // 正文前的首部 status：状态标签/管道字段/时间地点括号栏，普通气泡不算。
+      const statusLike = m => {
+        if (!m || (m.type && m.type !== 'text')) return false;
+        const t = textOf(m);
+        return /status|状态栏/i.test(t)
+          || /^\s*[\[【][^\]】]*(\||时间|地点|当前|Time|Location|Stage)/i.test(t);
+      };
+      // 正文后的附加件：卡片/尾栏/图片/语音/长文本，普通短气泡不算。
+      const extraLike = m => {
+        if (!m || onlineOnly(m) || m.offlineTurn === false) return false;
+        if (m.type && m.type !== 'text') return true;
+        const t = textOf(m);
+        return t.length >= 120 || /<div|<span|class\s*=|status|状态栏/i.test(t)
+          || /^\s*[\[【<]/.test(t);
+      };
+      // index 所在角色段的可见角色条下标：以用户消息/模式切换为界。
+      const assistantSegment = start => {
+        let lo = start;
+        while (lo > 0 && (transparent(history[lo - 1]) || history[lo - 1]?.role === 'assistant')) lo--;
+        let hi = start;
+        while (hi < history.length - 1
+          && (transparent(history[hi + 1]) || history[hi + 1]?.role === 'assistant')) hi++;
+        const rows = [];
+        for (let i = lo; i <= hi; i++) {
+          if (history[i]?.role === 'assistant' && !transparent(history[i])) rows.push(i);
         }
-        return { anchor, end: i };
+        return rows;
       };
       if (current.role === 'assistant') {
-        const back = scanAssistantBlock(index, -1);
-        const fwd = scanAssistantBlock(index, 1);
-        if (back.anchor || fwd.anchor) return true;
-        // 当前线下模式的最后一轮：块后没有用户新消息，就算线下轮。
-        return settings.isOfflineMode === true
-          && !history.slice(fwd.end).some(m => m && m.role === 'user' && !transparent(m));
+        if (isAnchor(current)) return true;
+        if (current.offlineTurn === false || onlineOnly(current)) return false;
+        const rows = assistantSegment(index);
+        const pos = rows.indexOf(index);
+        const anchors = rows.filter(i => isAnchor(history[i]));
+        if (pos < 0 || !anchors.length) return false;
+        const before = anchors.filter(i => i < index).pop();
+        const after = anchors.find(i => i > index);
+        if (after != null && (before == null || after - index <= index - before)) {
+          const pieces = rows.slice(pos, rows.indexOf(after)).map(i => history[i]);
+          if (pieces.length <= 2 && pieces.every(statusLike)) return true;
+        }
+        if (before != null) {
+          const pieces = rows.slice(rows.indexOf(before) + 1, pos + 1).map(i => history[i]);
+          if (pieces.length <= 8 && pieces.every(extraLike)) return true;
+        }
+        return false;
       }
       if (current.role === 'user') {
-        if (isAnchor(current)) return true;
-        // 跳过连发的用户条与系统条，看紧随的角色块是不是线下轮。
+        if (current.offlineTurn === true) return true;
+        if (current.offlineTurn === false || onlineOnly(current)) return false;
+        // 跳过连发的用户条与系统条，看紧随的角色段是不是线下轮；
+        // 中间隔了模式切换，说明这条是切换前发的，不跟下一轮走。
         let i = index + 1;
         while (i < history.length && (transparent(history[i]) || history[i].role === 'user')) i++;
         if (i < history.length && history[i].role === 'assistant') {
-          return scanAssistantBlock(i, 1).anchor;
+          return assistantSegment(i).some(j => isAnchor(history[j]));
         }
+        if (i < history.length) return false;
         // 还没等到回复：正处线下模式的尾部用户条也全宽。
         return settings.isOfflineMode === true;
       }
@@ -764,6 +796,9 @@
     const offlineTavernContinuation = offlineTavernLayout && historyIndex > 0 && (() => {
       for (let i = historyIndex - 1; i >= 0; i--) {
         const m = historyList[i];
+        if (m && (m.modeSwitch === 'online' || m.modeSwitch === 'offline'
+          || (m.role === 'system' && typeof m.content === 'string'
+            && /系统指令/.test(m.content) && /(模式已切换|场景已切换)/.test(m.content)))) return false;
         if (!m || m.role === 'system' || m.isHidden
           || ['narration', 'pat_message', 'thought_chain_block', 'mcp_activity'].includes(m.type)) continue;
         return m.role === msg.role

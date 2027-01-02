@@ -400,6 +400,7 @@ ${linkedContents}
         if (window.SmsEngine && await window.SmsEngine.qqAction(chat, msgData)) continue;
         const baseMessage = {
           rrOrigin: 'ai',
+          offlineTurn: chat.settings?.isOfflineMode === true,
           role: 'assistant',
           senderName: msgData.name || chat.originalName,
           senderId: msgData.actorId || null,

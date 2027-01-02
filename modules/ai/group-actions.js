@@ -515,6 +515,7 @@ ${qzoneOnly ? `
         let aiMessage = null;
         const baseMessage = {
           rrOrigin: 'ai',
+          offlineTurn: chat.settings?.isOfflineMode === true,
           role: 'assistant',
           senderName: action.name,
           senderId: action.actorId || null,

@@ -47,10 +47,11 @@ test('点胶囊切换当前聊天模式并落库，字数沿用已存设置', ()
 
 test('线下切回线上注入格式指令，与设置页保存一致', () => {
   const src = read('modules/chat/interface-core.js');
-  assert.match(src, /if \(wasOffline && !nowOffline\)/);
+  // 两个方向都落 modeSwitch 标记当版式轮次边界
+  assert.match(src, /modeSwitch: nowOffline \? 'offline' : 'online'/);
   assert.match(src, /你现在回到了线上聊天模式/);
   assert.match(src, /isHidden: true/);
-  assert.match(src, /content: buildOnlineSwitchInstruction\(\),/);
+  assert.match(src, /: buildOnlineSwitchInstruction\(\),/);
   assert.match(src, /content: buildOnlineSwitchInstruction\(true\),/);
 });
 

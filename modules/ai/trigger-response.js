@@ -3066,6 +3066,7 @@ ${await renderMacroPrompt(getActiveThoughtsPrompt(), 'thoughts')}
         const currentMessageTimestamp = messageTimestamp++;
         let baseMessage = {
           rrOrigin: 'ai',
+          offlineTurn: chat.settings?.isOfflineMode === true,
           role: 'assistant',
           senderName: msgData.name || chat.name,
           senderId: msgData.actorId || null,

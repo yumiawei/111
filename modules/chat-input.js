@@ -9,7 +9,7 @@
 
   async function addUserChatText(chat, content, quote) {
     if (window.PhoneWorks?.blocked(chat.id)) return;
-    const message = { role: 'user', content, timestamp: Date.now(), rrOrigin: 'user' };
+    const message = { role: 'user', content, timestamp: Date.now(), rrOrigin: 'user', offlineTurn: chat.settings?.isOfflineMode === true };
     if (quote) message.quote = quote;
     window.ReadingMemory?.tagMessage(chat, message);
     window.MemoryWorldTime?.capture(message, chat);
@@ -34,6 +34,7 @@
     const chat = state.chats[state.activeChatId];
     const msg = {
       role: 'user',
+      offlineTurn: false,
       content: sticker.url,
       meaning: sticker.name,
       timestamp: Date.now()

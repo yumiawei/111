@@ -91,6 +91,77 @@ test('系统/隐藏条不隔断线下轮，旁白和思维链本身不全宽', (
   assert.deepEqual(all(history), [true, false, true, false, true, false, true]);
 });
 
+test('切换前的线上不被带宽：切换标记是硬边界，无标记也不整块套', () => {
+  // 谈天序截图：线下轮 → 切回线上（隐藏切换指令）→ 点推进，
+  // 没有用户消息隔开，线上气泡/引用/表情/卡片保持气泡。
+  const toOnline = [
+    { role: 'user', type: 'text', content: '（进来）' },
+    { role: 'assistant', type: 'text', content: '<top_status>[Time|夜]</top_status>' },
+    { role: 'assistant', type: 'offline_text', content: '长文' },
+    { role: 'assistant', type: 'text', content: '<div>日记卡</div>' },
+    { role: 'system', content: '[系统指令：模式已切换！你现在回到了线上聊天模式。]', isHidden: true },
+    { role: 'assistant', type: 'text', content: '我人都在门外头了' },
+    { role: 'assistant', type: 'text', content: '外面确实有个磨人精' },
+    { role: 'assistant', type: 'sticker', content: 'x.png' },
+    { role: 'assistant', type: 'text', content: '<div>防盗门外卡</div>' },
+  ];
+  assert.deepEqual(all(toOnline), [true, true, true, true, false, false, false, false, false]);
+  // 反方向旧历史：线上气泡后直接推进出线下（旧版切线下没落标记），
+  // 只有紧邻正文的 status 跟着全宽，前面线上气泡不动。
+  const toOffline = [
+    { role: 'assistant', type: 'text', content: '在吗' },
+    { role: 'assistant', type: 'quote_reply', content: '引用回复' },
+    { role: 'assistant', type: 'text', content: '<div>线上卡</div>' },
+    { role: 'assistant', type: 'text', content: '[时间: 夜|地点: 家|当前想法: 等她]' },
+    { role: 'assistant', type: 'offline_text', content: '长文' },
+    { role: 'assistant', type: 'text', content: '<bottom_status>[Stage|初见]</bottom_status>' },
+    { role: 'assistant', type: 'ai_image', content: '' },
+  ];
+  assert.deepEqual(all(toOffline), [false, false, false, true, true, true, true]);
+  // 刚切到线下、还没回复：上一轮线上不因为当前模式变全宽。
+  const justSwitched = [
+    { role: 'user', type: 'text', content: '在吗' },
+    { role: 'assistant', type: 'text', content: '在的' },
+    { role: 'assistant', type: 'text', content: '怎么啦' },
+  ];
+  assert.deepEqual(all(justSwitched, { isOfflineMode: true }), [false, false, false]);
+});
+
+test('模式戳优先：戳了线上的永不全宽，戳了线下的整轮全宽', () => {
+  const history = [
+    { role: 'user', type: 'text', content: '线上问的', offlineTurn: false },
+    { role: 'assistant', type: 'text', content: '线上回的', offlineTurn: false },
+    { role: 'user', type: 'text', content: '（推门）', offlineTurn: true },
+    { role: 'assistant', type: 'text', content: '短旁白', offlineTurn: true },
+    { role: 'assistant', type: 'offline_text', content: '长文', offlineTurn: true },
+    { role: 'user', type: 'text', content: '切换前发的', offlineTurn: false },
+    { role: 'system', content: '[系统指令：模式已切换！进入线下模式。]', modeSwitch: 'offline', isHidden: true },
+    { role: 'assistant', type: 'offline_text', content: '长文', offlineTurn: true },
+  ];
+  assert.deepEqual(all(history), [false, false, true, true, true, false, false, true]);
+  // 旧历史用户条隔着切换标记，不跟下一轮线下走
+  const legacyUser = [
+    { role: 'user', type: 'text', content: '线上发的' },
+    { role: 'system', content: '[系统指令：场景已切换！进入线下模式。]', isHidden: true },
+    { role: 'assistant', type: 'offline_text', content: '长文' },
+  ];
+  assert.deepEqual(all(legacyUser), [false, false, true]);
+});
+
+test('切换落标记、新消息落模式戳', () => {
+  const core = read('modules/chat/interface-core.js');
+  assert.ok(core.includes("modeSwitch: nowOffline ? 'offline' : 'online'"));
+  assert.ok(core.includes("modeSwitch: 'offline'"));
+  assert.ok(core.includes("modeSwitch: 'online'"));
+  const save = read('src/js-bundles/event-bindings-a/chat-settings-and-members.jsfrag');
+  assert.equal(save.split("modeSwitch: 'online'").length - 1, 2);
+  assert.equal(save.split("modeSwitch: 'offline'").length - 1, 2);
+  for (const f of ['modules/ai/trigger-response.js', 'modules/ai/response-actions.js', 'modules/ai/group-actions.js']) {
+    assert.ok(read(f).includes('offlineTurn: chat.settings?.isOfflineMode === true'), f);
+  }
+  assert.ok(read('modules/chat-input.js').includes('offlineTurn: chat.settings?.isOfflineMode === true'));
+});
+
 test('全宽 CSS：整行、状态卡整行、原气泡样式不动', () => {
   const css = read('css/chat/rendering-and-images.css');
   assert.ok(css.includes('.message-wrapper.offline-tavern'));

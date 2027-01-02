@@ -298,17 +298,20 @@
         if (!(Number(chat.settings.offlineMinLength) > 0)) chat.settings.offlineMinLength = 1500;
         if (!(Number(chat.settings.offlineMaxLength) > 0)) chat.settings.offlineMaxLength = 2000;
       }
-      if (wasOffline && !nowOffline) {
-        // 与聊天设置页保存时一致：切回线上注入格式指令，免得角色还按线下长篇回。
-        // 指令必须明说保留原有线上格式要求（见 buildOnlineSwitchInstruction），
-        // 否则示例里只有一条 text，模型会把她原先要求的 2 个 HTML 等格式丢掉。
-        chat.history.push({
-          role: 'system',
-          content: buildOnlineSwitchInstruction(),
-          timestamp: Date.now(),
-          isHidden: true
-        });
-      }
+      // 两个方向都落一条带 modeSwitch 的隐藏切换标记：既是指令，
+      // 也是版式判定的轮次边界，切换前的线上气泡不会被线下轮带宽。
+      // 切回线上注入格式指令，免得角色还按线下长篇回；指令必须明说保留
+      // 原有线上格式要求（见 buildOnlineSwitchInstruction），否则示例里
+      // 只有一条 text，模型会把她原先要求的 2 个 HTML 等格式丢掉。
+      chat.history.push({
+        role: 'system',
+        content: nowOffline
+          ? '[系统指令：模式已切换！你们现在已经见面、同处一地，进入线下模式。请按线下模式用动作、神态、心理与对白描写当面互动，不要再写成隔着手机发消息。]'
+          : buildOnlineSwitchInstruction(),
+        modeSwitch: nowOffline ? 'offline' : 'online',
+        timestamp: Date.now(),
+        isHidden: true
+      });
       await db.chats.put(chat);
       // 设置页开关同步，避免之后打开设置看到旧状态
       const toggle = document.getElementById('offline-mode-toggle');
@@ -1036,6 +1039,7 @@
       chat.history.push({
         role: 'system',
         content: '[系统指令：场景已切换！你们现在已经见面、同处一地，进入线下模式。请按线下模式用动作、神态、心理与对白描写当面互动，不要再写成隔着手机发消息。]',
+        modeSwitch: 'offline',
         timestamp: Date.now(),
         isHidden: true
       });
@@ -1043,6 +1047,7 @@
       chat.history.push({
         role: 'system',
         content: buildOnlineSwitchInstruction(true),
+        modeSwitch: 'online',
         timestamp: Date.now(),
         isHidden: true
       });
