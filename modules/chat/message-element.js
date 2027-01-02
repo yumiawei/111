@@ -699,14 +699,22 @@
     const myNickname = chat.settings.myNickname || '我';
     // 线下版式可切换：默认酒馆全宽版（头像名字在上、长文铺满、状态栏整行），
     // 设置里选原气泡版（offlineLayout='bubble'）就完全回到之前的样子。
-    // AI 线下长文是 offline_text；用户那条是普通 text，靠相邻的线下长文
-    // （或当前正处线下模式）认出来，线上消息不受影响。
+    // AI 线下长文是 offline_text；用户自己的线下消息是普通 text，和角色一样
+    // 全宽。靠前后最近的线下长文认出来：连发几条用户句也跳过同类继续找，
+    // 撞到线上 AI 消息就停，线上消息不受影响。
+    const nearOfflineText = dir => {
+      for (let i = historyIndex + dir; i >= 0 && i < historyList.length; i += dir) {
+        const m = historyList[i];
+        if (m.type === 'offline_text') return true;
+        if (!(m.role === 'user' && (!m.type || m.type === 'text'))) return false;
+      }
+      return false;
+    };
     const offlineTavernLayout = chat.settings.offlineLayout !== 'bubble' && (
       msg.type === 'offline_text'
       || (isUser && (!msg.type || msg.type === 'text') && typeof msg.content === 'string' && (
         (chat.settings.isOfflineMode === true && historyIndex === historyList.length - 1)
-        || historyList[historyIndex + 1]?.type === 'offline_text'
-        || historyList[historyIndex - 1]?.type === 'offline_text')));
+        || nearOfflineText(1) || nearOfflineText(-1))));
     const wrapper = document.createElement('div');
     wrapper.className = `message-wrapper ${isUser ? 'user' : 'ai'}${offlineTavernLayout ? ' offline-tavern' : ''}`;
     if (msg.actorType === 'pet') wrapper.classList.add('pet-message');
