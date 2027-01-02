@@ -713,7 +713,7 @@
     actions.append(start);
     dialog().addEventListener('close', abort, { once: true });
     show('从世界书生成 NPC',
-      note(`会读取${observerName()}绑定的世界书生效条目（逐条关掉的不读），让模型抽取里面出现的人物，生成 NPC 并绑定到${observerName()}的人脉。条目很多时会分批读，太长只读前一部分并在结果里说明。生成后先预览勾选，确认了才建。`),
+      note(`会读取${observerName()}绑定的世界书生效条目（逐条关掉的不读），让模型只负责认人，人设正文把世界书里与这个人相关的条目原文完整带入，不概括缩水；生成 NPC 并绑定到${observerName()}的人脉。已有同名 NPC 重新生成会补全人设，保留头像和分组。条目很多时会分批读，太长只读前一部分并在结果里说明。生成后先预览勾选，确认了才建。`),
       status, actions);
   }
 
@@ -726,7 +726,13 @@
     const list = element('div', '', 'cn-list cn-people-list');
     planned.forEach((candidate, index) => {
       const detail = [candidate.identity, candidate.relation && `与${observerName()}：${candidate.relation}`,
-        candidate.personality, candidate.existing && '已有同名 NPC，只补绑定'].filter(Boolean).join(' · ');
+        candidate.personality && candidate.personality !== '材料未提及' && candidate.personality,
+        candidate.personaChars && `人设约 ${candidate.personaChars} 字`,
+        candidate.sources?.length && `来源 ${candidate.sources.length} 条：${candidate.sources.join('、')}`,
+        candidate.omittedEntries && `另有 ${candidate.omittedEntries} 条超上限未带入`,
+        candidate.existing && (candidate.willComplete
+          ? `已有同名 NPC，补全人设（现约 ${String(candidate.existing.persona || '').length} 字）并绑定，保留头像分组`
+          : '已有同名 NPC，只补绑定')].filter(Boolean).join(' · ');
       const line = check('', true, checked => {
         if (checked) picked.add(index);
         else picked.delete(index);
@@ -747,20 +753,24 @@
       try {
         let created = 0;
         let linked = 0;
+        let completed = 0;
         for (const candidate of chosen) {
           let npcId;
           if (candidate.existing) {
             npcId = candidate.existing.id;
             const associated = Array.isArray(candidate.existing.associatedWith) ? [...candidate.existing.associatedWith] : [];
-            if (!associated.some(id => String(id) === String(chat.id))) {
-              associated.push(chat.id);
-              await db.npcs.update(npcId, { associatedWith: associated });
+            if (!associated.some(id => String(id) === String(chat.id))) associated.push(chat.id);
+            const patch = { associatedWith: associated };
+            if (candidate.willComplete && candidate.persona) {
+              patch.persona = candidate.persona;
+              completed++;
             }
+            await db.npcs.update(npcId, patch);
             linked++;
           } else {
             npcId = await db.npcs.add({
               name: candidate.name,
-              persona: N.npcPersona(candidate, chat),
+              persona: candidate.persona || N.npcPersona(candidate, chat),
               avatar: typeof defaultGroupMemberAvatar !== 'undefined' ? defaultGroupMemberAvatar : '',
               associatedWith: [chat.id],
               enableBackgroundActivity: true,
@@ -782,7 +792,7 @@
         }
         refreshSummary();
         show('生成完成',
-          note(`新建 NPC ${created} 位，已有同名补绑定 ${linked} 位，都已挂到${observerName()}的人脉里。记得保存角色设置，人脉关系才会落盘；NPC 本身已经建好，在 NPC 管理里能看到。`),
+          note(`新建 NPC ${created} 位，已有同名补绑定 ${linked} 位（其中补全人设 ${completed} 位），都已挂到${observerName()}的人脉里。记得保存角色设置，人脉关系才会落盘；NPC 本身已经建好，在 NPC 管理里能看到。`),
           bottomBar(button('回到人脉', showList, 'cn-primary')));
       } catch (error) {
         status.textContent = error.message || '建 NPC 失败，请重试。';
@@ -790,7 +800,7 @@
       }
     }, 'cn-primary');
     show('预览生成的人物',
-      note(`从 ${result.bookCount} 本世界书 ${result.entryCount} 条里抽到 ${planned.length} 位${result.truncated ? '（世界书太长，只读了前一部分）' : ''}。默认全勾，取消不想留的。`),
+      note(`从 ${result.bookCount} 本世界书 ${result.entryCount} 条里抽到 ${planned.length} 位${result.truncated ? '（认人只读了前一部分，人设原文按名字在全部条目里找）' : ''}。每位人设是世界书相关条目原文，字数和来源写在下面。默认全勾，取消不想留的。`),
       list, status,
       bottomBar(button('返回', showList), confirm));
   }
