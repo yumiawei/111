@@ -444,8 +444,10 @@ window.initEventBindingsB = function(state, db) {
       };
     }
 
-    // 保存记忆存档（整包快照；分支/重roll 前自动存档也走这里）
-    async function createMemoryArchive(chat, archiveName) {
+    // 保存记忆存档（整包快照；分支/重roll 前自动存档也走这里）。
+    // overwriteArchive 传入时覆盖该存档：名字和 id 不变，内容和时间换成现在，
+    // 不新建一份；快照抓取失败时原存档不动。
+    async function createMemoryArchive(chat, archiveName, overwriteArchive = null) {
       try {
         const personaBundle = capturePersonaBundle(chat);
         const offlineSettings = captureOfflineSettings(chat);
@@ -455,8 +457,8 @@ window.initEventBindingsB = function(state, db) {
           ? await window.StatusBarPresets.capture(chat) : null;
         // 创建存档对象
         const archive = {
-          id: Date.now(),
-          name: archiveName.trim(),
+          id: overwriteArchive ? overwriteArchive.id : Date.now(),
+          name: overwriteArchive ? overwriteArchive.name : archiveName.trim(),
           timestamp: Date.now(),
           chatId: chat.id,
           data: {
@@ -594,7 +596,17 @@ window.initEventBindingsB = function(state, db) {
           }
         };
 
-        await updateMemoryArchives(chat, archives => [...archives, archive]);
+        if (overwriteArchive) {
+          let replaced = false;
+          await updateMemoryArchives(chat, archives => archives.map(item => {
+            if (item.id !== overwriteArchive.id) return item;
+            replaced = true;
+            return archive;
+          }));
+          if (!replaced) throw new Error('要覆盖的存档已不存在');
+        } else {
+          await updateMemoryArchives(chat, archives => [...archives, archive]);
+        }
         return archive;
       } catch (error) {
         console.error('保存记忆存档失败:', error);
@@ -841,6 +853,31 @@ window.initEventBindingsB = function(state, db) {
       }
     }
 
+    // 覆盖存档：接着一个存档玩时，用当前状态覆盖原存档，不用新建。
+    // 名字不变，内容和时间更新为现在；原内容不可恢复，先确认写清。
+    async function overwriteMemoryArchive(archiveId) {
+      if (!state.activeChatId) return;
+      const chat = state.chats[state.activeChatId];
+      const archive = chat.memoryArchives.find(a => a.id === archiveId);
+      if (!archive) {
+        await showCustomAlert('错误', '找不到该存档');
+        return;
+      }
+      const confirmed = await showCustomConfirm(
+        '覆盖存档',
+        `确定要用当前状态覆盖存档“${escapeHTML(archive.name)}”吗？<br><br>存档名字不变，内容和时间将更新为现在。原存档内容将被覆盖，不可恢复。`,
+        { confirmButtonClass: 'btn-danger', confirmText: '确认覆盖' }
+      );
+      if (!confirmed) return;
+      try {
+        await createMemoryArchive(chat, archive.name, archive);
+        showToast(`存档“${archive.name}”已覆盖为当前状态`, 'success');
+      } catch (error) {
+        console.error('覆盖记忆存档失败:', error);
+        await showCustomAlert('覆盖失败', '覆盖存档时出错，原存档未改动，请重试。');
+      }
+    }
+
     // 渲染记忆存档列表
     function renderMemoryArchiveList() {
       if (!state.activeChatId) return;
@@ -866,6 +903,7 @@ window.initEventBindingsB = function(state, db) {
             </button>
             <div class="memory-archive-actions">
               <button type="button" class="memory-archive-btn rename">改名</button>
+              <button type="button" class="memory-archive-btn overwrite">覆盖</button>
               <button type="button" class="memory-archive-btn load">读档</button>
               <button type="button" class="memory-archive-btn delete">删除</button>
             </div>
@@ -878,6 +916,7 @@ window.initEventBindingsB = function(state, db) {
         preview.setAttribute('aria-label', `预览存档 ${archive.name}`);
         preview.onclick = () => openArchivePreview(archive);
         row.querySelector('.rename').onclick = () => renameMemoryArchive(archive.id);
+        row.querySelector('.overwrite').onclick = () => overwriteMemoryArchive(archive.id);
         row.querySelector('.load').onclick = () => loadMemoryArchive(archive.id);
         row.querySelector('.delete').onclick = () => deleteMemoryArchive(archive.id);
       });

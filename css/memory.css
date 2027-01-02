@@ -65,9 +65,9 @@
            }
 
            .memory-archive-actions {
-               display: flex;
-               flex-wrap: wrap;
-               justify-content: flex-end;
+               display: grid;
+               grid-template-columns: repeat(2, minmax(52px, auto));
+               justify-content: end;
                gap: 8px;
                flex-shrink: 0;
            }
@@ -105,6 +105,11 @@
            .memory-archive-btn.delete {
                color: #ff3b30;
                border-color: #ff3b30;
+           }
+
+           .memory-archive-btn.overwrite {
+               color: #e67e00;
+               border-color: #e67e00;
            }
 
 #batch-delete-memory-archives-btn,
